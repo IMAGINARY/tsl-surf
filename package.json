@@ -1,0 +1,20 @@
+{
+  "name": "tsl-surfer",
+  "version": "0.1.0",
+  "description": "Ray-traced implicit algebraic surface renderer using Three.js TSL",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild test/algorithm.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/algo-test.mjs && node node_modules/.cache/algo-test.mjs"
+  },
+  "dependencies": {
+    "three": "^0.185.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0"
+  }
+}
