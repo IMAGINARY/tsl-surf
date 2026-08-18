@@ -33,8 +33,10 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 - **Constraints (so a polynomial degree stays well-defined):**
   - Division only by constants/parameters — `x/2` and `x/a` are fine, `1/x` is not.
   - `^` exponents must be non-negative integer literals.
-  - `sqrt(...)` is allowed but only on constant/parameter arguments (e.g.
-    `sqrt(a)`, `sqrt(a*a+1)`), never on `x`, `y`, `z`.
+  - Math functions (`sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `abs`, `sign`,
+    `floor`, `tanh`, … see `FUNCTIONS` in `src/expression/ast.ts`) are allowed
+    but only on constant/parameter arguments (e.g. `sin(a)`, `sqrt(a*a+1)`),
+    never on `x`, `y`, `z` — that would break the polynomial degree.
 - Invalid input shows an inline message and keeps the last valid surface.
 
 Controls: **drag** to rotate (with inertia); `zoom` frames the surface (the
@@ -43,7 +45,7 @@ the surface translucent; the *Material & algorithm* panel exposes base
 color/metalness/roughness, two-sidedness, and the interpolation node type.
 
 Examples to try: `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
-negative), `x^2+y^2+z^2-sqrt(a)`.
+negative), `x^2+y^2+z^2-sin(a)`.
 
 ## How it works
 

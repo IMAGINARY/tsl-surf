@@ -149,9 +149,9 @@ class Parser {
         const base = this.evalNumeric(node.base);
         return base === null ? null : base ** node.exp;
       }
-      case 'sqrt': {
+      case 'func': {
         const a = this.evalNumeric(node.arg);
-        return a === null ? null : Math.sqrt(a);
+        return a === null ? null : A.FUNCTIONS[node.name].math(a);
       }
       default:
         return null; // var or param
@@ -166,7 +166,7 @@ class Parser {
     }
     if (t.type === 'ident') {
       this.next();
-      // Function call: currently only sqrt(...) is supported.
+      // Function call, e.g. sqrt(...), sin(...): the identifier is followed by '('.
       if (this.peek().type === 'lparen') {
         return this.parseCall(t.value);
       }
@@ -188,9 +188,11 @@ class Parser {
     this.expect('lparen');
     const arg = this.parseExpr();
     this.expect('rparen');
-    if (name !== 'sqrt')
-      throw new ParseError(`Unknown function '${name}' (only sqrt is supported).`);
-    return A.sqrt(arg);
+    if (!A.isFuncName(name))
+      throw new ParseError(
+        `Unknown function '${name}'. Supported: ${Object.keys(A.FUNCTIONS).join(', ')}.`,
+      );
+    return A.func(name, arg);
   }
 }
 
@@ -207,10 +209,10 @@ function validatePolynomial(node: Node): void {
     case 'pow':
       validatePolynomial(node.base);
       return;
-    case 'sqrt':
+    case 'func':
       if (!A.isConstantInSpace(node.arg))
         throw new ParseError(
-          'sqrt() may only be applied to constants or parameters, not to x, y or z.',
+          `${node.name}() may only be applied to constants or parameters, not to x, y or z.`,
         );
       validatePolynomial(node.arg);
       return;

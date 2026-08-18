@@ -80,7 +80,7 @@ export function differentiate(node: Node, v: Var): Node {
       const dbase = differentiate(node.base, v);
       return sMul(sMul(A.num(node.exp), sPow(node.base, node.exp - 1)), dbase);
     }
-    case 'sqrt':
+    case 'func':
       // arg is free of x/y/z, so the derivative w.r.t. x/y/z is 0.
       return A.num(0);
   }

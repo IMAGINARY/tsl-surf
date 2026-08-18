@@ -1,5 +1,6 @@
 import { float } from 'three/tsl';
 import type { Node } from './ast';
+import { FUNCTIONS } from './ast';
 
 /** Anything TSL treats as a node/number. Kept loose to avoid TSL type friction. */
 export type TSLNode = any;
@@ -48,7 +49,9 @@ export function compileToTSL(node: Node, ctx: CompileContext): TSLNode {
       return compileToTSL(node.a, ctx).div(compileToTSL(node.b, ctx));
     case 'pow':
       return powInt(compileToTSL(node.base, ctx), node.exp);
-    case 'sqrt':
-      return compileToTSL(node.arg, ctx).sqrt();
+    case 'func': {
+      const arg = compileToTSL(node.arg, ctx);
+      return arg[FUNCTIONS[node.name].tsl]();
+    }
   }
 }

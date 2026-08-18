@@ -1,5 +1,5 @@
 import { parseExpression } from '../src/expression/parser.ts';
-import { collectParams } from '../src/expression/ast.ts';
+import { collectParams, FUNCTIONS } from '../src/expression/ast.ts';
 import { totalDegree } from '../src/expression/degree.ts';
 import { gradient, differentiate } from '../src/expression/differentiate.ts';
 import {
@@ -33,7 +33,7 @@ function evalAst(node, env) {
     case 'mul': return evalAst(node.a, env) * evalAst(node.b, env);
     case 'div': return evalAst(node.a, env) / evalAst(node.b, env);
     case 'pow': return evalAst(node.base, env) ** node.exp;
-    case 'sqrt': return Math.sqrt(evalAst(node.arg, env));
+    case 'func': return FUNCTIONS[node.name].math(evalAst(node.arg, env));
   }
 }
 
@@ -64,8 +64,40 @@ check('reject 1/x (non-polynomial)', rejected);
   try { parseExpression('sqrt(x) + y'); } catch { sqrtRejected = true; }
   check('sqrt: reject sqrt(x)', sqrtRejected);
   let fnRejected = false;
-  try { parseExpression('sin(a) + x'); } catch { fnRejected = true; }
-  check('reject unknown function sin()', fnRejected);
+  try { parseExpression('bogus(a) + x'); } catch { fnRejected = true; }
+  check('reject unknown function bogus()', fnRejected);
+}
+
+// --- generic unary functions on constant/parameter arguments ---
+{
+  const env = { x: 0.5, y: -0.2, z: 0.1, a: 0.5, b: 2 };
+  const cases = [
+    ['x - sin(a)', 0.5 - Math.sin(0.5)],
+    ['y + cos(a)', -0.2 + Math.cos(0.5)],
+    ['z*exp(b)', 0.1 * Math.exp(2)],
+    ['x + log(b)', 0.5 + Math.log(2)],
+    ['x + abs(0-b)', 0.5 + 2],
+    ['y + tanh(a)', -0.2 + Math.tanh(0.5)],
+    ['z + atan(b)', 0.1 + Math.atan(2)],
+    ['x + floor(b*1.4)', 0.5 + Math.floor(2.8)],
+  ];
+  for (const [src, want] of cases) {
+    const s = parseExpression(src);
+    check(`fn: ${src} degree stays 1`, totalDegree(s) === 1);
+    check(`fn: ${src} evaluates`, approx(evalAst(s, env), want, 1e-12));
+    const [gx] = gradient(s);
+    // spatial derivative must ignore the constant-in-space function term
+    const expectDx = src.startsWith('x') ? 1 : 0;
+    check(`fn: ${src} d/dx correct`, approx(evalAst(gx, env), expectDx, 1e-12));
+  }
+  // numeric folding through a function still yields a constant AST
+  check('fn: fold cos(0)=1', approx(evalAst(parseExpression('x + cos(0)'), env), 0.5 + 1, 1e-12));
+  // functions of x/y/z are rejected
+  for (const bad of ['sin(x)+y', 'exp(x*y)', 'log(z)']) {
+    let rej = false;
+    try { parseExpression(bad); } catch { rej = true; }
+    check(`fn: reject ${bad}`, rej);
+  }
 }
 
 // --- differentiation vs finite differences ---

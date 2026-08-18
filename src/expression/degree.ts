@@ -26,7 +26,7 @@ export function totalDegree(node: Node): number {
       return totalDegree(node.a);
     case 'pow':
       return totalDegree(node.base) * node.exp;
-    case 'sqrt':
+    case 'func':
       // Argument is guaranteed free of x/y/z by the parser, so degree 0.
       return 0;
   }
