@@ -53,31 +53,43 @@ wrong. Keep lighting in our own loop.
 
 ## Expression language invariants
 
-The AST must stay a **polynomial in x, y, z with a well-defined total degree**
-(`src/expression/degree.ts` feeds the whole intersection algorithm). Enforced by
-the parser/validator:
+The AST is a three-level hierarchy (`src/expression/ast.ts`):
+`ConstNode` ⊂ `PolyNode` ⊂ `GenNode`. The parser always narrows to the
+tightest category the expression fits:
 - `parseExpression` returns an `Expression` discriminated union:
   `{type:'constant', node: ConstNode}` (numbers/parameters only — these become
-  uniforms at render time) or `{type:'polynomial', node: PolyNode}` (contains
-  x/y/z). `ConstNode` ⊂ `PolyNode`; constness of division denominators, `^`
-  exponent bases and function arguments is enforced at parse time via
-  `A.asConst` narrowing, not by a post-pass.
-- Division only by space-constant subtrees; `^` exponents are non-negative
-  integer literals; functions only on space-constant arguments; unknown
-  functions rejected.
+  uniforms at render time), `{type:'polynomial', node: PolyNode}` (contains
+  x/y/z, well-defined total degree), or `{type:'general', node: GenNode}`
+  (anything else: division by non-constants, functions on x/y/z, `^` with
+  non-integer or parameter exponents).
+- Constness/polynomial narrowing happens at parse time via `A.asConst` /
+  `A.asPoly`, not by a post-pass. `pow` keeps a non-negative **integer literal**
+  fast path (`exp: number`, repeated multiplication — robust for negative
+  bases); any other exponent becomes `exp: GenNode` compiled to TSL `pow`
+  (undefined for negative bases — documented user caveat).
+- A polynomial degree only exists for `PolyNode`s. `polyDegree` (`degree.ts`)
+  returns `number | null`; for general expressions `main.ts` falls back to the
+  configurable `approxDegree` (default 8). The Bernstein sign count then
+  classifies the degree-N **interpolant** of f through the nodes — an
+  approximation that can miss narrow features; bisection still refines on the
+  true f. Keep this distinction in mind: exact for polynomials, heuristic for
+  general expressions.
 - Identifiers other than `x`/`y`/`z` are parameters. Multi-letter names are
   parameters too (e.g. `sin(a)` parses as parameter `sin` times `a`) — this is
-  intentional, not a bug.
+  intentional, not a bug. Wait — no: `sin(` followed by `(` is a call; only
+  bare identifiers are parameters. The juxtaposition note applies to unknown
+  functions, which are rejected.
 
 ### Adding a function or operator
 
 Touch these files in order; the `sqrt` commit is the reference precedent:
-`ast.ts` (node kind + `collectParams` + `asConst` — on both `ConstNode` and
-`PolyNode` if the construct can be non-constant) → `parser.ts` (parse +
-numeric fold + parse-time constness check) → `degree.ts` → `differentiate.ts`
-(symbolic derivative — remember the normal needs it) → `compile-tsl.ts` (emit
-TSL). Then add CPU cases to `test/algorithm.test.mjs`. If a construct is not a
-polynomial in x/y/z, reject it in the parser instead of trying to support it.
+`ast.ts` (node kind + `collectParams` + `asConst`/`asPoly` — on every node
+category the construct can appear in) → `parser.ts` (parse + numeric fold +
+parse-time narrowing) → `degree.ts` (`polyDegree` — return null if the
+construct is not a polynomial in x/y/z) → `differentiate.ts` (symbolic
+derivative; for a function add its derivative to `FUNCDERIV` — remember the
+normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
+`test/algorithm.test.mjs`.
 
 ## Verification workflow
 

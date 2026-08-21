@@ -1,6 +1,6 @@
 import { Fn, vec2, vec3, vec4, float, uv, Loop, If, select } from 'three/tsl';
 import { compileToTSL, type TSLNode } from './expression/compile-tsl';
-import type { PolyNode } from './expression/ast';
+import type { GenNode } from './expression/ast';
 import { faceForwardNormal } from './shading/normal';
 import { accumulateLighting } from './shading/lights';
 import type { MaterialParams } from './shading/material-params';
@@ -8,8 +8,8 @@ import type { MaterialParams } from './shading/material-params';
 const CAMERA_DIST = 2.2; // fixed camera distance, as in the reference ray()
 
 export interface SurfaceConfig {
-  ast: PolyNode;
-  gradAst: [PolyNode, PolyNode, PolyNode];
+  ast: GenNode;
+  gradAst: [GenNode, GenNode, GenNode];
   /** Parameter name → TSL uniform node. */
   params: Record<string, TSLNode>;
   zoom: TSLNode; // float uniform
@@ -36,7 +36,11 @@ export interface SurfaceConfig {
  *   4. Shading via composable Three.js BSDF modules; premultiplied-alpha blend.
  *
  * The degree N is a build-time constant, so all N-dependent work is unrolled in
- * JavaScript into straight-line TSL; only the DFS is a runtime Loop.
+ * JavaScript into straight-line TSL; only the DFS is a runtime Loop. For
+ * general (non-polynomial) expressions, N is the fixed approximation degree:
+ * the Bernstein sign count then classifies the degree-N interpolant of f
+ * through the nodes, an approximation whose accuracy grows with N — bisection
+ * still refines on the true f.
  *
  * Returns a vec4 node with straight (non-premultiplied) alpha.
  */

@@ -77,7 +77,15 @@
             <option value="chebyshev">chebyshev</option>
           </select>
         </div>
+        <div class="row">
+          <label for="approx-degree">approximation degree (non-polynomial)</label>
+          <input id="approx-degree" type="range" min="2" max="16" step="1" value="8" />
+        </div>
       </details>
+      <div class="hint" id="approx-note" style="display:none">
+        Non-polynomial expression: approximated by a degree-N interpolant along each
+        ray. Raise the approximation degree if roots are missed.
+      </div>
       <div class="hint">Drag to rotate. Variables x, y, z; any other letter is a live parameter with its own slider.</div>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -1,5 +1,5 @@
 import { float } from 'three/tsl';
-import type { PolyNode } from './ast';
+import type { GenNode } from './ast';
 import { FUNCTIONS } from './ast';
 
 /** Anything TSL treats as a node/number. Kept loose to avoid TSL type friction. */
@@ -22,10 +22,12 @@ function powInt(base: TSLNode, exp: number): TSLNode {
 }
 
 /**
- * Compile a polynomial AST into a TSL expression tree evaluated at the point
- * (ctx.x, ctx.y, ctx.z) with parameters bound from ctx.params.
+ * Compile an expression AST into a TSL expression tree evaluated at the point
+ * (ctx.x, ctx.y, ctx.z) with parameters bound from ctx.params. Integer
+ * exponents unroll to repeated multiplication; general (non-integer or
+ * non-literal) exponents lower to TSL `pow` (undefined for negative bases).
  */
-export function compileToTSL(node: PolyNode, ctx: CompileContext): TSLNode {
+export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
   switch (node.kind) {
     case 'num':
       return float(node.value);
@@ -47,8 +49,12 @@ export function compileToTSL(node: PolyNode, ctx: CompileContext): TSLNode {
       return compileToTSL(node.a, ctx).mul(compileToTSL(node.b, ctx));
     case 'div':
       return compileToTSL(node.a, ctx).div(compileToTSL(node.b, ctx));
-    case 'pow':
-      return powInt(compileToTSL(node.base, ctx), node.exp);
+    case 'pow': {
+      const base = compileToTSL(node.base, ctx);
+      return typeof node.exp === 'number'
+        ? powInt(base, node.exp)
+        : base.pow(compileToTSL(node.exp, ctx));
+    }
     case 'func': {
       const arg = compileToTSL(node.arg, ctx);
       return arg[FUNCTIONS[node.name].tsl]();

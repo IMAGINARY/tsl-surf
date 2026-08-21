@@ -1,4 +1,4 @@
-import type { ConstNode, Expression, PolyNode, Var } from './ast';
+import type { Expression, GenNode, Var } from './ast';
 import * as A from './ast';
 import { tokenize, type Token } from './tokenizer';
 
@@ -7,20 +7,21 @@ export class ParseError extends Error {}
 const VARS: ReadonlySet<string> = new Set(['x', 'y', 'z']);
 
 /**
- * Recursive-descent parser producing a polynomial AST.
+ * Recursive-descent parser producing an expression AST.
  *
  * Grammar (precedence low → high):
  *   expr   := term (('+' | '-') term)*
  *   term   := factor (('*' | '/') factor | factor)*   // juxtaposition = multiply
  *   factor := '-' factor | power
- *   power  := atom ('^' factor)?                       // exponent must be int ≥ 0
+ *   power  := atom ('^' factor)?
  *   atom   := number | ident | '(' expr ')'
  *
  * Identifiers x, y, z are spatial variables; every other identifier is a free
- * scalar parameter. Constness is enforced at parse time: division
- * denominators, `^` exponents and function arguments must be constant in
- * space (ConstNode), keeping the result a polynomial with a well-defined
- * total degree.
+ * scalar parameter. The parser always builds the narrowest node category the
+ * expression fits: division by a constant, `^` with a non-negative integer
+ * literal exponent and functions on constant arguments stay polynomial;
+ * anything else (division by x/y/z, sin(x), x^a, x^2.5, …) yields a `GenNode`
+ * and the whole expression is classified `general`.
  */
 class Parser {
   private tokens: Token[];
@@ -47,7 +48,7 @@ class Parser {
     return this.next();
   }
 
-  parse(): PolyNode {
+  parse(): GenNode {
     const node = this.parseExpr();
     if (this.peek().type !== 'eof')
       throw new ParseError(
@@ -56,7 +57,7 @@ class Parser {
     return node;
   }
 
-  private parseExpr(): PolyNode {
+  private parseExpr(): GenNode {
     let node = this.parseTerm();
     for (;;) {
       const t = this.peek();
@@ -76,7 +77,7 @@ class Parser {
     return t.type === 'num' || t.type === 'ident' || t.type === 'lparen';
   }
 
-  private parseTerm(): PolyNode {
+  private parseTerm(): GenNode {
     let node = this.parseFactor();
     for (;;) {
       const t = this.peek();
@@ -85,12 +86,9 @@ class Parser {
         node = A.mul(node, this.parseFactor());
       } else if (t.type === 'slash') {
         this.next();
-        const divisor = A.asConst(this.parseFactor());
-        if (!divisor)
-          throw new ParseError(
-            'Division is only allowed by constants or parameters (result must be a polynomial in x, y, z).',
-          );
-        node = A.div(node, divisor);
+        const divisor = this.parseFactor();
+        // Constant denominator → stays polynomial; otherwise general division.
+        node = A.div(node, A.asConst(divisor) ?? divisor);
       } else if (this.startsFactor(t)) {
         // implicit multiplication, e.g. 4a, xyz, 2(x+1)
         node = A.mul(node, this.parseFactor());
@@ -100,7 +98,7 @@ class Parser {
     }
   }
 
-  private parseFactor(): PolyNode {
+  private parseFactor(): GenNode {
     if (this.peek().type === 'minus') {
       this.next();
       return A.neg(this.parseFactor());
@@ -108,29 +106,31 @@ class Parser {
     return this.parsePower();
   }
 
-  private parsePower(): PolyNode {
+  private parsePower(): GenNode {
     const base = this.parseAtom();
     if (this.peek().type === 'caret') {
       this.next();
       const expNode = this.parseFactor();
+      // Non-negative integer literal → fast path (repeated multiplication,
+      // robust for negative bases). Anything else → general TSL `pow`.
       const exp = this.constExponent(expNode);
-      return A.pow(base, exp);
+      return exp === null ? A.pow(base, expNode) : A.pow(base, exp);
     }
     return base;
   }
 
-  /** Evaluate an exponent subtree; it must be a non-negative integer literal. */
-  private constExponent(node: PolyNode): number {
+  /**
+   * Evaluate an exponent subtree as a non-negative integer literal; returns
+   * null if it is not one (the power then becomes a general TSL `pow`).
+   */
+  private constExponent(node: GenNode): number | null {
     const v = this.evalNumeric(node);
-    if (v === null)
-      throw new ParseError('Exponents must be constant integers (no variables or parameters).');
-    if (!Number.isInteger(v) || v < 0)
-      throw new ParseError(`Exponent must be a non-negative integer, got ${v}.`);
+    if (v === null || !Number.isInteger(v) || v < 0) return null;
     return v;
   }
 
   /** Evaluate a subtree if it is purely numeric (no vars, no params). */
-  private evalNumeric(node: PolyNode): number | null {
+  private evalNumeric(node: GenNode): number | null {
     switch (node.kind) {
       case 'num':
         return node.value;
@@ -155,7 +155,10 @@ class Parser {
       }
       case 'pow': {
         const base = this.evalNumeric(node.base);
-        return base === null ? null : base ** node.exp;
+        if (base === null) return null;
+        const exp =
+          typeof node.exp === 'number' ? node.exp : this.evalNumeric(node.exp);
+        return exp === null ? null : base ** exp;
       }
       case 'func': {
         const a = this.evalNumeric(node.arg);
@@ -166,7 +169,7 @@ class Parser {
     }
   }
 
-  private parseAtom(): PolyNode {
+  private parseAtom(): GenNode {
     const t = this.peek();
     if (t.type === 'num') {
       this.next();
@@ -192,32 +195,33 @@ class Parser {
     );
   }
 
-  private parseCall(name: string): ConstNode {
+  private parseCall(name: string): GenNode {
     this.expect('lparen');
-    const arg = A.asConst(this.parseExpr());
+    const argExpr = this.parseExpr();
     this.expect('rparen');
     if (!A.isFuncName(name))
       throw new ParseError(
         `Unknown function '${name}'. Supported: ${Object.keys(A.FUNCTIONS).join(', ')}.`,
       );
-    if (!arg)
-      throw new ParseError(
-        `${name}() may only be applied to constants or parameters, not to x, y or z.`,
-      );
-    return A.func(name, arg);
+    // Constant argument → ConstNode; argument involving x/y/z → GenNode.
+    return A.func(name, A.asConst(argExpr) ?? argExpr);
   }
 }
 
 /**
- * Parses `input` and classifies the result: a `constant` expression contains
- * only numbers and parameters (substituted with real numbers at render time);
- * a `polynomial` expression additionally depends on x, y or z.
+ * Parses `input` and classifies the result into the narrowest category:
+ * a `constant` expression contains only numbers and parameters (substituted
+ * with real numbers at render time); a `polynomial` additionally depends on
+ * x, y or z but keeps a well-defined total degree; anything else is a
+ * `general` implicit expression, which the renderer approximates with a
+ * fixed-degree polynomial interpolant along each ray.
  */
 export function parseExpression(input: string): Expression {
   if (input.trim() === '') throw new ParseError('Empty expression.');
   const node = new Parser(input).parse();
   const constant = A.asConst(node);
-  return constant
-    ? { type: 'constant', node: constant }
-    : { type: 'polynomial', node };
+  if (constant) return { type: 'constant', node: constant };
+  const polynomial = A.asPoly(node);
+  if (polynomial) return { type: 'polynomial', node: polynomial };
+  return { type: 'general', node };
 }

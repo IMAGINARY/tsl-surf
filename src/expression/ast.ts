@@ -1,16 +1,22 @@
 /**
- * Abstract syntax tree for trivariate polynomials in x, y, z with named
- * scalar parameters. Two node categories:
+ * Abstract syntax tree for trivariate scalar expressions in x, y, z with named
+ * scalar parameters. Three node categories, each a superset of the previous:
  *
  * - `ConstNode`: constant in space — numbers and parameters only. Parameters
  *   become uniforms at render time, so these subtrees act as scalar
- *   coefficients. Division denominators, `^` bases/exponents (via the parser)
- *   and function arguments must be constant.
- * - `PolyNode`: a polynomial in x, y, z with `ConstNode` coefficients. Every
- *   `ConstNode` is also a (degree-0) `PolyNode`.
+ *   coefficients.
+ * - `PolyNode`: a polynomial in x, y, z with `ConstNode` coefficients. Division
+ *   denominators, `^` exponents and function arguments are constant, so a
+ *   well-defined total degree always exists. Every `ConstNode` is also a
+ *   (degree-0) `PolyNode`.
+ * - `GenNode`: a general implicit expression — any `PolyNode`, plus division
+ *   by non-constant subtrees, math functions applied to x/y/z, and `^` with a
+ *   non-integer or non-literal exponent (TSL `pow`). Has no well-defined
+ *   polynomial degree; the renderer approximates it with a configurable
+ *   fixed-degree polynomial interpolant along each ray.
  *
- * The parser enforces the constness invariants when building the tree, so a
- * well-defined total degree always exists for `PolyNode`s.
+ * The parser enforces the constness invariants when building the tree: it
+ * always produces the narrowest category the expression fits.
  */
 
 export type Var = 'x' | 'y' | 'z';
@@ -36,22 +42,40 @@ export type PolyNode =
   | { kind: 'div'; a: PolyNode; b: ConstNode }
   | { kind: 'pow'; base: PolyNode; exp: number }; // exp is a non-negative integer
 
+/**
+ * General implicit expression. Widens the `PolyNode` constructors and adds:
+ * - `div` with a non-constant denominator,
+ * - `func` applied to a non-constant argument,
+ * - `pow` with a non-integer or non-literal exponent (`exp: GenNode`).
+ */
+export type GenNode =
+  | PolyNode
+  | { kind: 'neg'; arg: GenNode }
+  | { kind: 'add'; a: GenNode; b: GenNode }
+  | { kind: 'sub'; a: GenNode; b: GenNode }
+  | { kind: 'mul'; a: GenNode; b: GenNode }
+  | { kind: 'div'; a: GenNode; b: GenNode }
+  | { kind: 'pow'; base: GenNode; exp: number | GenNode }
+  | { kind: 'func'; name: FuncName; arg: GenNode };
+
 /** Backwards-compatible alias: any expression node. */
-export type Node = PolyNode;
+export type Node = GenNode;
 
 /**
  * Result of parsing: discriminated by whether the expression is constant in
- * space (only numbers/parameters) or a genuine polynomial in x, y, z.
+ * space (only numbers/parameters), a genuine polynomial in x, y, z, or a
+ * general implicit expression (no polynomial degree — approximated at render
+ * time with a fixed-degree interpolant).
  */
 export type Expression =
   | { type: 'constant'; node: ConstNode }
-  | { type: 'polynomial'; node: PolyNode };
+  | { type: 'polynomial'; node: PolyNode }
+  | { type: 'general'; node: GenNode };
 
 /**
- * Unary math functions usable in expressions. Because the surface must stay a
- * polynomial in x, y, z with a well-defined total degree, every such function
- * may only be applied to a subtree that is constant in space (numbers and
- * parameters). Then it contributes degree 0 and its spatial derivative is 0.
+ * Unary math functions usable in expressions. In a `PolyNode`/`ConstNode` they
+ * may only be applied to subtrees constant in space (contributing degree 0);
+ * in a `GenNode` they may also wrap x/y/z (making the expression general).
  *
  * Each entry pairs a CPU implementation (used for constant folding and the test
  * suite) with the name of the matching TSL node method (used by compile-tsl).
@@ -104,47 +128,64 @@ export const variable = (name: Var): PolyNode => ({ kind: 'var', name });
 
 export function neg(arg: ConstNode): ConstNode;
 export function neg(arg: PolyNode): PolyNode;
-export function neg(arg: PolyNode): PolyNode {
+export function neg(arg: GenNode): GenNode;
+export function neg(arg: GenNode): GenNode {
   return { kind: 'neg', arg };
 }
 
 export function add(a: ConstNode, b: ConstNode): ConstNode;
 export function add(a: PolyNode, b: PolyNode): PolyNode;
-export function add(a: PolyNode, b: PolyNode): PolyNode {
+export function add(a: GenNode, b: GenNode): GenNode;
+export function add(a: GenNode, b: GenNode): GenNode {
   return { kind: 'add', a, b };
 }
 
 export function sub(a: ConstNode, b: ConstNode): ConstNode;
 export function sub(a: PolyNode, b: PolyNode): PolyNode;
-export function sub(a: PolyNode, b: PolyNode): PolyNode {
+export function sub(a: GenNode, b: GenNode): GenNode;
+export function sub(a: GenNode, b: GenNode): GenNode {
   return { kind: 'sub', a, b };
 }
 
 export function mul(a: ConstNode, b: ConstNode): ConstNode;
 export function mul(a: PolyNode, b: PolyNode): PolyNode;
-export function mul(a: PolyNode, b: PolyNode): PolyNode {
+export function mul(a: GenNode, b: GenNode): GenNode;
+export function mul(a: GenNode, b: GenNode): GenNode {
   return { kind: 'mul', a, b };
 }
 
-/** Division: the denominator must be constant in space (enforced by parser). */
+/**
+ * Division. Constant denominator → ConstNode/PolyNode; non-constant
+ * denominator → GenNode (general expression, no polynomial degree).
+ */
 export function div(a: ConstNode, b: ConstNode): ConstNode;
 export function div(a: PolyNode, b: ConstNode): PolyNode;
-export function div(a: PolyNode, b: ConstNode): PolyNode {
+export function div(a: GenNode, b: GenNode): GenNode;
+export function div(a: GenNode, b: GenNode): GenNode {
   return { kind: 'div', a, b };
 }
 
+/**
+ * Power. A non-negative integer-literal exponent stays a PolyNode/ConstNode
+ * (repeated multiplication, robust for negative bases); any other exponent
+ * yields a GenNode compiled to TSL `pow` (undefined for negative bases).
+ */
 export function pow(base: ConstNode, exp: number): ConstNode;
 export function pow(base: PolyNode, exp: number): PolyNode;
-export function pow(base: PolyNode, exp: number): PolyNode {
+export function pow(base: GenNode, exp: number | GenNode): GenNode;
+export function pow(base: GenNode, exp: number | GenNode): GenNode {
   return { kind: 'pow', base, exp };
 }
 
-/** Function application: the argument must be constant in space. */
-export const func = (name: FuncName, arg: ConstNode): ConstNode => ({
-  kind: 'func',
-  name,
-  arg,
-});
+/**
+ * Function application. Constant argument → ConstNode; non-constant argument
+ * → GenNode (general expression).
+ */
+export function func(name: FuncName, arg: ConstNode): ConstNode;
+export function func(name: FuncName, arg: GenNode): GenNode;
+export function func(name: FuncName, arg: GenNode): GenNode {
+  return { kind: 'func', name, arg };
+}
 
 /** Backwards-compatible helper for the common sqrt case. */
 export const sqrt = (arg: ConstNode): ConstNode => func('sqrt', arg);
@@ -163,6 +204,7 @@ export function collectParams(node: Node, out: Set<string> = new Set()): Set<str
       break;
     case 'pow':
       collectParams(node.base, out);
+      if (typeof node.exp !== 'number') collectParams(node.exp, out);
       break;
     case 'func':
       collectParams(node.arg, out);
@@ -179,10 +221,10 @@ export function collectParams(node: Node, out: Set<string> = new Set()): Set<str
 }
 
 /**
- * Narrows a `PolyNode` to `ConstNode` if the subtree contains no x/y/z
+ * Narrows a `GenNode` to `ConstNode` if the subtree contains no x/y/z
  * variables (i.e. it is a scalar coefficient). Returns null otherwise.
  */
-export function asConst(node: PolyNode): ConstNode | null {
+export function asConst(node: GenNode): ConstNode | null {
   switch (node.kind) {
     case 'num':
     case 'param':
@@ -195,19 +237,20 @@ export function asConst(node: PolyNode): ConstNode | null {
     }
     case 'pow': {
       const b = asConst(node.base);
-      return b && pow(b, node.exp);
+      if (!b || typeof node.exp !== 'number') return null;
+      return pow(b, node.exp);
     }
-    case 'func':
-      return node; // func arg is ConstNode by construction
+    case 'func': {
+      const a = asConst(node.arg);
+      return a && func(node.name, a);
+    }
     case 'add':
     case 'sub':
     case 'mul':
     case 'div': {
       const a = asConst(node.a);
       if (!a) return null;
-      // div denominators are ConstNode by construction; for the other
-      // operators both sides may still be polynomial.
-      const b = node.kind === 'div' ? node.b : asConst(node.b);
+      const b = asConst(node.b);
       if (!b) return null;
       switch (node.kind) {
         case 'add':
@@ -219,6 +262,46 @@ export function asConst(node: PolyNode): ConstNode | null {
         case 'div':
           return div(a, b);
       }
+    }
+  }
+}
+
+/**
+ * Narrows a `GenNode` to `PolyNode` if the subtree is a genuine polynomial in
+ * x, y, z (constant denominators, integer-literal exponents, functions only on
+ * constants). Returns null for general expressions.
+ */
+export function asPoly(node: GenNode): PolyNode | null {
+  switch (node.kind) {
+    case 'num':
+    case 'param':
+    case 'var':
+      return node;
+    case 'neg': {
+      const a = asPoly(node.arg);
+      return a && neg(a);
+    }
+    case 'pow': {
+      const b = asPoly(node.base);
+      if (!b || typeof node.exp !== 'number') return null;
+      return pow(b, node.exp);
+    }
+    case 'func':
+      // polynomial functions must have constant arguments
+      return asConst(node) as PolyNode | null;
+    case 'add':
+    case 'sub':
+    case 'mul': {
+      const a = asPoly(node.a);
+      const b = asPoly(node.b);
+      if (!a || !b) return null;
+      return node.kind === 'add' ? add(a, b) : node.kind === 'sub' ? sub(a, b) : mul(a, b);
+    }
+    case 'div': {
+      const a = asPoly(node.a);
+      const b = asConst(node.b);
+      if (!a || !b) return null;
+      return div(a, b);
     }
   }
 }

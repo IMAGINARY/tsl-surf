@@ -1,10 +1,13 @@
 # TSL Surfer
 
-Real-time ray tracer for **implicit algebraic surfaces** `f(x, y, z) = 0`, running
+Real-time ray tracer for **implicit surfaces** `f(x, y, z) = 0`, running
 entirely in a fragment shader written with Three.js' node system (**TSL**) on
-**WebGPU** (with automatic WebGL2 fallback).
+**WebGPU** (with automatic WebGL2 fallback). Algebraic (polynomial) surfaces
+are rendered exactly; arbitrary non-polynomial expressions (`sin(x)`, `1/x`,
+`x^a`, …) are approximated by a fixed-degree polynomial interpolant along each
+ray.
 
-The intersection algorithm isolates polynomial roots along each camera ray using
+The intersection algorithm isolates roots along each camera ray using
 Bernstein sign counting (Descartes' rule) with a binary-subdivision search,
 refined by bisection.
 
@@ -30,22 +33,30 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
   **live parameter** with its own slider.
 - **Operators:** `+ - * / ^`, unary minus, parentheses, and implicit
   multiplication (`4a`, `2(x+1)`, `xyz`).
-- **Constraints (so a polynomial degree stays well-defined):**
-  - Division only by constants/parameters — `x/2` and `x/a` are fine, `1/x` is not.
-  - `^` exponents must be non-negative integer literals.
-  - Math functions (`sqrt`, `sin`, `cos`, `tan`, `exp`, `log`, `abs`, `sign`,
-    `floor`, `tanh`, … see `FUNCTIONS` in `src/expression/ast.ts`) are allowed
-    but only on constant/parameter arguments (e.g. `sin(a)`, `sqrt(a*a+1)`),
-    never on `x`, `y`, `z` — that would break the polynomial degree.
+- **Polynomials** are exact: division by constants/parameters (`x/2`, `x/a`),
+  `^` with non-negative integer literal exponents, and math functions on
+  constant/parameter arguments (`sin(a)`, `sqrt(a*a+1)`) keep a well-defined
+  total degree that drives the root isolation.
+- **Everything else also works**, but is *approximated*: division by `x/y/z`
+  (`1/(1+x^2)`), functions on variables (`sin(x)`, `tanh(x*y)`), and `^` with
+  non-integer or parameter exponents (`x^0.5`, `x^a` — undefined for negative
+  bases). The renderer then samples the expression at the interpolation nodes
+  and classifies the degree-N polynomial through those samples instead.
+  Bisection still refines roots on the true expression, but the *sign count*
+  comes from the approximant and can miss narrow or highly oscillatory
+  features — raise the *approximation degree* (default 8) in the
+  *Material & algorithm* panel if that happens.
 - Invalid input shows an inline message and keeps the last valid surface.
 
 Controls: **drag** to rotate (with inertia); `zoom` frames the surface (the
 visible region in surface space has radius `1/zoom`); `alpha` below ~0.99 turns
 the surface translucent; the *Material & algorithm* panel exposes base
-color/metalness/roughness, two-sidedness, and the interpolation node type.
+color/metalness/roughness, two-sidedness, the interpolation node type, and the
+approximation degree used for non-polynomial expressions.
 
 Examples to try: `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
-negative), `x^2+y^2+z^2-sin(a)`.
+negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
+`sin(4*x)+y^2+z^2-0.5`, `x^2+y^2+tanh(3*z)-z` or `(x^2+y^2-0.3)/(z^2+0.1)-1`.
 
 ## How it works
 
@@ -68,7 +79,9 @@ draw it. All geometry lives in the fragment shader:
    Three.js' own BSDF nodes. Layers are composited with premultiplied alpha.
 
 The polynomial degree `N` determines everything else (node count, matrix `B`).
-Changing the **equation** recomputes `N`/nodes/`B` and rebuilds the material;
+For a polynomial expression `N` is exact; for a general expression it is the
+configurable approximation degree. Changing the **equation** or the
+**approximation degree** recomputes `N`/nodes/`B` and rebuilds the material;
 changing a **parameter/zoom/material** value only updates a uniform.
 
 The `src/` tree is organized by concern: `expression/` (text → AST → TSL and

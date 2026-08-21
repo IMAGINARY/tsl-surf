@@ -1,6 +1,6 @@
 import { parseExpression } from '../src/expression/parser.ts';
 import { collectParams, FUNCTIONS } from '../src/expression/ast.ts';
-import { totalDegree } from '../src/expression/degree.ts';
+import { totalDegree, polyDegree } from '../src/expression/degree.ts';
 import { gradient, differentiate } from '../src/expression/differentiate.ts';
 import {
   buildInterpolation,
@@ -32,7 +32,11 @@ function evalAst(node, env) {
     case 'sub': return evalAst(node.a, env) - evalAst(node.b, env);
     case 'mul': return evalAst(node.a, env) * evalAst(node.b, env);
     case 'div': return evalAst(node.a, env) / evalAst(node.b, env);
-    case 'pow': return evalAst(node.base, env) ** node.exp;
+    case 'pow': {
+      const b = evalAst(node.base, env);
+      const e = typeof node.exp === 'number' ? node.exp : evalAst(node.exp, env);
+      return b ** e;
+    }
     case 'func': return FUNCTIONS[node.name].math(evalAst(node.arg, env));
   }
 }
@@ -72,10 +76,9 @@ check('sphere degree 2', totalDegree(poly('x^2+y^2+z^2-1')) === 2);
   check('polynomial: node usable', approx(evalAst(p.node, { x: 2, a: 1 }), 3, 1e-12));
 }
 
-// division by variable rejected
-let rejected = false;
-try { parseExpression('1/x'); } catch { rejected = true; }
-check('reject 1/x (non-polynomial)', rejected);
+// division by variable is now a general expression (was previously rejected)
+check('1/x classifies as general', parseExpression('1/x').type === 'general');
+check('1/x evaluates', approx(evalAst(parseExpression('1/x').node, { x: 2 }), 0.5, 1e-12));
 
 // --- sqrt() on parameters ---
 {
@@ -88,9 +91,10 @@ check('reject 1/x (non-polynomial)', rejected);
   check('sqrt: d/dx ignores sqrt term', approx(evalAst(gx, env), 2 * env.x, 1e-12));
   const s2 = poly('x*y - sqrt(a*a + 1)');
   check('sqrt: compound arg ok', approx(evalAst(s2, { x: 2, y: 3, a: 2 }), 6 - Math.sqrt(5), 1e-12));
-  let sqrtRejected = false;
-  try { parseExpression('sqrt(x) + y'); } catch { sqrtRejected = true; }
-  check('sqrt: reject sqrt(x)', sqrtRejected);
+  let sqrtGeneral = parseExpression('sqrt(x) + y');
+  check('sqrt: sqrt(x) is general, not an error', sqrtGeneral.type === 'general');
+  check('sqrt: general sqrt(x)+y evaluates',
+    approx(evalAst(sqrtGeneral.node, { x: 4, y: 1 }), 3, 1e-12));
   let fnRejected = false;
   try { parseExpression('bogus(a) + x'); } catch { fnRejected = true; }
   check('reject unknown function bogus()', fnRejected);
@@ -120,11 +124,9 @@ check('reject 1/x (non-polynomial)', rejected);
   }
   // numeric folding through a function still yields a constant AST
   check('fn: fold cos(0)=1', approx(evalAst(poly('x + cos(0)'), env), 0.5 + 1, 1e-12));
-  // functions of x/y/z are rejected
-  for (const bad of ['sin(x)+y', 'exp(x*y)', 'log(z)']) {
-    let rej = false;
-    try { parseExpression(bad); } catch { rej = true; }
-    check(`fn: reject ${bad}`, rej);
+  // functions of x/y/z classify as general (no longer rejected)
+  for (const src of ['sin(x)+y', 'exp(x*y)', 'log(z)']) {
+    check(`fn: ${src} is general`, parseExpression(src).type === 'general');
   }
 }
 
@@ -223,6 +225,115 @@ check('reject 1/x (non-polynomial)', rejected);
   }
   const hitZ = (m + 2.2) * 1 - 2.2;
   check('bisected root at sphere front z=-0.5', approx(Math.abs(hitZ), 0.5, 1e-4));
+}
+
+// --- general (non-polynomial) expressions ---
+{
+  // classification
+  check('general: sin(x)+y', parseExpression('sin(x)+y').type === 'general');
+  check('general: 1/(1+x^2)', parseExpression('1/(1+x^2)').type === 'general');
+  check('general: x^a (param exponent)', parseExpression('x^a').type === 'general');
+  check('general: x^0.5 (non-integer exponent)', parseExpression('x^0.5').type === 'general');
+  check('general: x^(1/2) folds to non-integer', parseExpression('x^(1/2)').type === 'general');
+  check('general: x^-1 folds to negative int', parseExpression('x^-1').type === 'general');
+  check('polynomial: x^2 stays polynomial', parseExpression('x^2-y').type === 'polynomial');
+  check('polynomial: x^(1+1) folds to int', parseExpression('x^(1+1)-y').type === 'polynomial');
+  check('polynomial: div by param', parseExpression('x/a - y').type === 'polynomial');
+
+  // polyDegree: null for general, degree for polynomial
+  check('polyDegree: sin(x)+y → null', polyDegree(parseExpression('sin(x)+y').node) === null);
+  check('polyDegree: 1/x → null', polyDegree(parseExpression('1/x').node) === null);
+  check('polyDegree: x^a → null', polyDegree(parseExpression('x^a').node) === null);
+  check('polyDegree: x^2+y → 2', polyDegree(parseExpression('x^2+y').node) === 2);
+  check('totalDegree: still works on polynomials', totalDegree(poly('x^2*y+z')) === 3);
+
+  // params collected through general constructs
+  check('general: params through func/div/pow',
+    [...collectParams(parseExpression('sin(a*x) + 1/(b+y) + z^c').node)].sort().join(',') === 'a,b,c');
+
+  // unknown function still rejected
+  let fnRejected = false;
+  try { parseExpression('bogus(x)'); } catch { fnRejected = true; }
+  check('reject unknown function bogus(x)', fnRejected);
+
+  // evaluation
+  const env = { x: 0.5, y: -0.2, z: 0.1, a: 2 };
+  const cases = [
+    ['sin(x)+y', Math.sin(0.5) - 0.2],
+    ['1/(1+x^2)', 1 / 1.25],
+    ['x^a', 0.25],
+    ['x^0.5', Math.sqrt(0.5)],
+    ['tanh(x*y) + z', Math.tanh(-0.1) + 0.1],
+  ];
+  for (const [src, want] of cases) {
+    check(`general: ${src} evaluates`, approx(evalAst(parseExpression(src).node, env), want, 1e-12));
+  }
+
+  // differentiation vs finite differences on general expressions
+  const fd = (node, env, v) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...env, [v]: env[v] + h }) -
+        evalAst(node, { ...env, [v]: env[v] - h })) / (2 * h)
+    );
+  };
+  const diffCases = [
+    'sin(x*y)+z',
+    '1/(1+x^2)',
+    'x^2.5',        // positive base at env
+    'tanh(x) + cos(y*z)',
+    'exp(x) / (1 + y^2)',
+    'sqrt(x + 1)',
+  ];
+  const denv = { x: 0.7, y: 0.4, z: -0.3, a: 2 };
+  for (const src of diffCases) {
+    const e = parseExpression(src);
+    const [gx, gy, gz] = gradient(e.node);
+    check(`grad ${src}: dx`, approx(evalAst(gx, denv), fd(e.node, denv, 'x'), 1e-4));
+    check(`grad ${src}: dy`, approx(evalAst(gy, denv), fd(e.node, denv, 'y'), 1e-4));
+    check(`grad ${src}: dz`, approx(evalAst(gz, denv), fd(e.node, denv, 'z'), 1e-4));
+  }
+  // general pow with variable exponent
+  const pe = parseExpression('(x+1)^a');
+  const [pgx] = gradient(pe.node);
+  check('grad (x+1)^a: dx',
+    approx(evalAst(pgx, denv), fd(pe.node, denv, 'x'), 1e-4));
+}
+
+// --- CPU replica: general surface approximated with fixed degree ---
+// Ray restriction F(t) = sin(3t) - 0.5 (wavy sheet crossing), approximated at
+// degree 8 on [-1,1]: the Bernstein sign count of the interpolant must find
+// the roots, and bisection on the true F refines them.
+{
+  const surf = parseExpression('sin(3*x) - 0.5').node;
+  check('sin sheet: no polynomial degree', polyDegree(surf) === null);
+  const N = 8; // fallback approximation degree
+  const { nodes, B } = buildInterpolation('equidistant', N);
+  const F = (t) => evalAst(surf, { x: t });
+  const nsign = (a, b) => {
+    const samples = nodes.map((nd) => F(a + nd * (b - a)));
+    const polyC = B.map((row) => row.reduce((sacc, bij, j) => sacc + bij * samples[j], 0));
+    let cnt = 0;
+    for (let k = 1; k <= N; k++)
+      if (Math.min(polyC[k - 1], polyC[k]) <= 0 && 0 <= Math.max(polyC[k - 1], polyC[k])) cnt++;
+    return cnt;
+  };
+  // sin(3t)=0.5 on [-1,1] has exactly 2 roots: t = asin(0.5)/3 ≈ 0.175 and
+  // t = (π-asin(0.5))/3 ≈ 0.873. The degree-8 interpolant must find both.
+  const cnt = nsign(-1, 1);
+  check('sin sheet: approximation finds the 2 roots', cnt === 2);
+
+  // bisect one bracket around the known root t ≈ 0.17, verify F≈0
+  let x0 = 0.1, x1 = 0.3, v0 = F(x0), m = x0;
+  for (let i = 0; i < 40; i++) {
+    m = (x0 + x1) / 2;
+    const vm = F(m);
+    if (Math.min(v0, vm) <= 0 && 0 <= Math.max(v0, vm)) x1 = m;
+    else { x0 = m; v0 = vm; }
+  }
+  check('sin sheet: bisected root at asin(0.5)/3',
+    approx(m, Math.asin(0.5) / 3, 1e-6));
+  check('sin sheet: F(root) ≈ 0', approx(F(m), 0, 1e-6));
 }
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);

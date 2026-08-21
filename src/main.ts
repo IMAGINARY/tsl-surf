@@ -3,7 +3,7 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 
 import { parseExpression, ParseError } from './expression/parser';
 import { collectParams } from './expression/ast';
-import { totalDegree } from './expression/degree';
+import { polyDegree } from './expression/degree';
 import { gradient } from './expression/differentiate';
 import {
   buildInterpolation,
@@ -38,6 +38,8 @@ const metalInput = document.getElementById('metalness') as HTMLInputElement;
 const roughInput = document.getElementById('roughness') as HTMLInputElement;
 const twoSidedInput = document.getElementById('twosided') as HTMLInputElement;
 const nodesSelect = document.getElementById('nodes') as HTMLSelectElement;
+const approxDegInput = document.getElementById('approx-degree') as HTMLInputElement;
+const approxNote = document.getElementById('approx-note')!;
 
 const zoomVal = document.getElementById('zoom-val')!;
 const alphaVal = document.getElementById('alpha-val')!;
@@ -53,6 +55,7 @@ const paramUniforms = new Map<string, ReturnType<typeof uniform>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
+let approxDegree = Number(approxDegInput.value);
 let currentMaterial: any = null;
 
 const panel = new ParameterPanel(paramsEl, (name, value) => {
@@ -72,7 +75,10 @@ function rebuild(): void {
     if (expr.type === 'constant')
       throw new ParseError('Expression must contain x, y or z (degree ≥ 1).');
     const ast = expr.node;
-    const N = totalDegree(ast);
+    // General (non-polynomial) expressions are approximated by a fixed-degree
+    // polynomial interpolant along each ray; N is the configurable fallback.
+    const N = polyDegree(ast) ?? approxDegree;
+    approxNote.style.display = expr.type === 'general' ? '' : 'none';
 
     const paramNames = [...collectParams(ast)].sort();
     panel.sync(paramNames);
@@ -141,6 +147,15 @@ exprInput.addEventListener('change', rebuild);
 nodesSelect.addEventListener('change', () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
+});
+approxDegInput.addEventListener('change', () => {
+  const v = Math.round(Number(approxDegInput.value));
+  const clamped = Math.min(16, Math.max(2, v));
+  approxDegInput.value = String(clamped);
+  if (clamped !== approxDegree) {
+    approxDegree = clamped;
+    rebuild();
+  }
 });
 
 zoomInput.addEventListener('input', () => {
