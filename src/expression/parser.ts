@@ -28,7 +28,7 @@ const spanBetween = (a: PNode, b: PNode): SpanData => ({
  *
  * Grammar (precedence low → high):
  *   expr   := term (('+' | '-') term)*
- *   term   := factor (('*' | '/') factor | factor)*   // juxtaposition = multiply
+ *   term   := factor (('*' | '/') factor)*
  *   factor := '-' factor | power
  *   power  := atom ('^' factor)?
  *   atom   := number | ident | '(' expr ')'
@@ -121,9 +121,12 @@ class Parser {
         // Constant denominator → stays polynomial; otherwise general division.
         node = A.div(node, A.asConst(rhs) ?? rhs, spanBetween(node, rhs));
       } else if (this.startsFactor(t)) {
-        // implicit multiplication, e.g. 4a, xyz, 2(x+1)
-        const rhs = this.parseFactor();
-        node = A.mul(node, rhs, spanBetween(node, rhs));
+        // No implicit multiplication: juxtaposition is a syntax error.
+        this.fail(
+          `Missing operator before '${t.value}' — write '*' explicitly (e.g. 4*a, x*y)`,
+          ErrorCode.MissingOperator,
+          t.start,
+        );
       } else {
         return node;
       }

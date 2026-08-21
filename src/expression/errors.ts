@@ -14,6 +14,8 @@ export enum ErrorCode {
   UnexpectedToken = 'unexpected-token',
   /** Parser: a specific token kind was required but something else was found. */
   ExpectedToken = 'expected-token',
+  /** Parser: two factors placed side by side without an explicit operator. */
+  MissingOperator = 'missing-operator',
   /** Parser: call to a function that is not in the supported list. */
   UnknownFunction = 'unknown-function',
   /** Parser: the input is empty or only whitespace. */

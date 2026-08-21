@@ -54,7 +54,7 @@ function poly(src) {
 const ast = poly('x^2+y^2+z^2+x*y*z-4*a');
 check('degree cubic = 3', totalDegree(ast) === 3);
 check('params = {a}', [...collectParams(ast)].join(',') === 'a');
-check('implicit mult 4a', totalDegree(poly('4a x')) === 1);
+check('explicit mult 4*a*x', totalDegree(poly('4*a*x')) === 1);
 check('sphere degree 2', totalDegree(poly('x^2+y^2+z^2-1')) === 2);
 
 // --- expression classification (constant vs polynomial) ---
@@ -381,8 +381,22 @@ check('1/x evaluates', approx(evalAst(parseExpression('1/x').node, { x: 2 }), 0.
   check('err: bogus unknown fn', e.code === ErrorCode.UnknownFunction && e.pos === 0);
   check('err: bogus lists supported', /sqrt/.test(e.message));
 
+  // No implicit multiplication: juxtaposed factors are a syntax error.
   e = grab('x*x y^');
-  check('err: trailing ^ unexpected', e.code === ErrorCode.UnexpectedToken && e.pos === 6);
+  check('err: x y missing operator', e.code === ErrorCode.MissingOperator && e.pos === 4);
+
+  e = grab('4a');
+  check('err: 4a missing operator', e.code === ErrorCode.MissingOperator && e.pos === 1);
+
+  e = grab('2 3');
+  check('err: 2 3 missing operator', e.code === ErrorCode.MissingOperator && e.pos === 2);
+
+  e = grab('2(x+1)');
+  check('err: 2(x+1) missing operator', e.code === ErrorCode.MissingOperator && e.pos === 1);
+
+  // 'xyz' parses as ONE multi-letter parameter (constant), not x*y*z —
+  // multiplication must be explicit: x*y*z.
+  check('xyz is a single param (constant)', parseExpression('xyz').type === 'constant');
 
   e = grab('   ');
   check('err: whitespace-only is empty', e.code === ErrorCode.EmptyExpression && e.pos === undefined);

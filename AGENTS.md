@@ -81,10 +81,10 @@ preserves each node's `data`.
   true f. Keep this distinction in mind: exact for polynomials, heuristic for
   general expressions.
 - Identifiers other than `x`/`y`/`z` are parameters. Multi-letter names are
-  parameters too (e.g. `sin(a)` parses as parameter `sin` times `a`) — this is
-  intentional, not a bug. Wait — no: `sin(` followed by `(` is a call; only
-  bare identifiers are parameters. The juxtaposition note applies to unknown
-  functions, which are rejected.
+  parameters too (`xyz` is ONE parameter, not `x*y*z`). There is **no implicit
+  multiplication**: juxtaposed factors raise `MissingOperator` — operators must
+  always be explicit (`4*a`, `x*y`). An identifier followed by `(` is a call;
+  unknown functions are rejected.
 
 ### Error reporting
 

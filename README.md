@@ -31,8 +31,9 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 
 - **Variables:** `x`, `y`, `z`. Any other letter (`a`, `b`, `t`, …) becomes a
   **live parameter** with its own slider.
-- **Operators:** `+ - * / ^`, unary minus, parentheses, and implicit
-  multiplication (`4a`, `2(x+1)`, `xyz`).
+- **Operators:** `+ - * / ^`, unary minus, parentheses. Multiplication must
+  always be explicit: `4*a`, `2*(x+1)`, `x*y*z`. Juxtaposition (`4a`, `x x`) is
+  a syntax error, and a bare multi-letter name like `xyz` is one parameter.
 - **Polynomials** are exact: division by constants/parameters (`x/2`, `x/a`),
   `^` with non-negative integer literal exponents, and math functions on
   constant/parameter arguments (`sin(a)`, `sqrt(a*a+1)`) keep a well-defined
