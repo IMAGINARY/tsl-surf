@@ -1,6 +1,6 @@
 import { Fn, vec2, vec3, vec4, float, uv, Loop, If, select } from 'three/tsl';
 import { compileToTSL, type TSLNode } from './expression/compile-tsl';
-import type { Node } from './expression/ast';
+import type { PolyNode } from './expression/ast';
 import { faceForwardNormal } from './shading/normal';
 import { accumulateLighting } from './shading/lights';
 import type { MaterialParams } from './shading/material-params';
@@ -8,8 +8,8 @@ import type { MaterialParams } from './shading/material-params';
 const CAMERA_DIST = 2.2; // fixed camera distance, as in the reference ray()
 
 export interface SurfaceConfig {
-  ast: Node;
-  gradAst: [Node, Node, Node];
+  ast: PolyNode;
+  gradAst: [PolyNode, PolyNode, PolyNode];
   /** Parameter name → TSL uniform node. */
   params: Record<string, TSLNode>;
   zoom: TSLNode; // float uniform

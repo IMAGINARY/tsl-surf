@@ -37,12 +37,40 @@ function evalAst(node, env) {
   }
 }
 
+// Unwrap a parsed expression that must be polynomial (test shorthand).
+function poly(src) {
+  const e = parseExpression(src);
+  if (e.type !== 'polynomial') throw new Error(`expected polynomial: ${src}`);
+  return e.node;
+}
+
 // --- parser / degree / params ---
-const ast = parseExpression('x^2+y^2+z^2+x*y*z-4*a');
+const ast = poly('x^2+y^2+z^2+x*y*z-4*a');
 check('degree cubic = 3', totalDegree(ast) === 3);
 check('params = {a}', [...collectParams(ast)].join(',') === 'a');
-check('implicit mult 4a', totalDegree(parseExpression('4a x')) === 1);
-check('sphere degree 2', totalDegree(parseExpression('x^2+y^2+z^2-1')) === 2);
+check('implicit mult 4a', totalDegree(poly('4a x')) === 1);
+check('sphere degree 2', totalDegree(poly('x^2+y^2+z^2-1')) === 2);
+
+// --- expression classification (constant vs polynomial) ---
+{
+  check('constant: pure number', parseExpression('3/4').type === 'constant');
+  check('constant: params + funcs', parseExpression('a^2 + sqrt(b)').type === 'constant');
+  check('constant: folded', parseExpression('sin(0) * (a-1)').type === 'constant');
+  check('polynomial: var', parseExpression('x^2 - a').type === 'polynomial');
+  check('polynomial: mixed', parseExpression('x*y - sqrt(a*a+1)').type === 'polynomial');
+  // constant node contains no var, recursively
+  const c = parseExpression('sqrt(a+b) * c^2');
+  let hasVar = false;
+  const walk = (n) => {
+    if (n.kind === 'var') hasVar = true;
+    for (const k of ['arg', 'a', 'b', 'base']) if (n[k]) walk(n[k]);
+  };
+  walk(c.node);
+  check('constant: subtree is var-free', !hasVar);
+  // polynomial node evaluates like before
+  const p = parseExpression('x^2 - a');
+  check('polynomial: node usable', approx(evalAst(p.node, { x: 2, a: 1 }), 3, 1e-12));
+}
 
 // division by variable rejected
 let rejected = false;
@@ -51,14 +79,14 @@ check('reject 1/x (non-polynomial)', rejected);
 
 // --- sqrt() on parameters ---
 {
-  const s = parseExpression('x^2+y^2+z^2-sqrt(a)');
+  const s = poly('x^2+y^2+z^2-sqrt(a)');
   check('sqrt: degree unaffected (=2)', totalDegree(s) === 2);
   check('sqrt: param collected', [...collectParams(s)].join(',') === 'a');
   const env = { x: 0.2, y: 0.1, z: -0.3, a: 4 };
   check('sqrt: evaluates (sqrt(4)=2)', approx(evalAst(s, env), 0.2 ** 2 + 0.1 ** 2 + 0.3 ** 2 - 2, 1e-12));
   const [gx] = gradient(s);
   check('sqrt: d/dx ignores sqrt term', approx(evalAst(gx, env), 2 * env.x, 1e-12));
-  const s2 = parseExpression('x*y - sqrt(a*a + 1)');
+  const s2 = poly('x*y - sqrt(a*a + 1)');
   check('sqrt: compound arg ok', approx(evalAst(s2, { x: 2, y: 3, a: 2 }), 6 - Math.sqrt(5), 1e-12));
   let sqrtRejected = false;
   try { parseExpression('sqrt(x) + y'); } catch { sqrtRejected = true; }
@@ -82,7 +110,7 @@ check('reject 1/x (non-polynomial)', rejected);
     ['x + floor(b*1.4)', 0.5 + Math.floor(2.8)],
   ];
   for (const [src, want] of cases) {
-    const s = parseExpression(src);
+    const s = poly(src);
     check(`fn: ${src} degree stays 1`, totalDegree(s) === 1);
     check(`fn: ${src} evaluates`, approx(evalAst(s, env), want, 1e-12));
     const [gx] = gradient(s);
@@ -91,7 +119,7 @@ check('reject 1/x (non-polynomial)', rejected);
     check(`fn: ${src} d/dx correct`, approx(evalAst(gx, env), expectDx, 1e-12));
   }
   // numeric folding through a function still yields a constant AST
-  check('fn: fold cos(0)=1', approx(evalAst(parseExpression('x + cos(0)'), env), 0.5 + 1, 1e-12));
+  check('fn: fold cos(0)=1', approx(evalAst(poly('x + cos(0)'), env), 0.5 + 1, 1e-12));
   // functions of x/y/z are rejected
   for (const bad of ['sin(x)+y', 'exp(x*y)', 'log(z)']) {
     let rej = false;
@@ -144,7 +172,7 @@ check('reject 1/x (non-polynomial)', rejected);
 // --- End-to-end CPU replica of the intersection for a unit sphere surface ---
 // Surface: x^2+y^2+z^2 - 0.25 = 0 (radius 0.5), zoom=1, ray straight through center.
 {
-  const surf = parseExpression('x^2+y^2+z^2-0.25');
+  const surf = poly('x^2+y^2+z^2-0.25');
   const N = totalDegree(surf); // 2
   const { nodes, B } = buildInterpolation('equidistant', N);
   const zoom = 1;

@@ -1,5 +1,5 @@
 import { float } from 'three/tsl';
-import type { Node } from './ast';
+import type { PolyNode } from './ast';
 import { FUNCTIONS } from './ast';
 
 /** Anything TSL treats as a node/number. Kept loose to avoid TSL type friction. */
@@ -25,7 +25,7 @@ function powInt(base: TSLNode, exp: number): TSLNode {
  * Compile a polynomial AST into a TSL expression tree evaluated at the point
  * (ctx.x, ctx.y, ctx.z) with parameters bound from ctx.params.
  */
-export function compileToTSL(node: Node, ctx: CompileContext): TSLNode {
+export function compileToTSL(node: PolyNode, ctx: CompileContext): TSLNode {
   switch (node.kind) {
     case 'num':
       return float(node.value);

@@ -68,10 +68,11 @@ function showError(msg: string): void {
 function rebuild(): void {
   const src = exprInput.value;
   try {
-    const ast = parseExpression(src);
-    const N = totalDegree(ast);
-    if (N < 1)
+    const expr = parseExpression(src);
+    if (expr.type === 'constant')
       throw new ParseError('Expression must contain x, y or z (degree ≥ 1).');
+    const ast = expr.node;
+    const N = totalDegree(ast);
 
     const paramNames = [...collectParams(ast)].sort();
     panel.sync(paramNames);

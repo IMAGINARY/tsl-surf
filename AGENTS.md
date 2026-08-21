@@ -56,9 +56,15 @@ wrong. Keep lighting in our own loop.
 The AST must stay a **polynomial in x, y, z with a well-defined total degree**
 (`src/expression/degree.ts` feeds the whole intersection algorithm). Enforced by
 the parser/validator:
+- `parseExpression` returns an `Expression` discriminated union:
+  `{type:'constant', node: ConstNode}` (numbers/parameters only — these become
+  uniforms at render time) or `{type:'polynomial', node: PolyNode}` (contains
+  x/y/z). `ConstNode` ⊂ `PolyNode`; constness of division denominators, `^`
+  exponent bases and function arguments is enforced at parse time via
+  `A.asConst` narrowing, not by a post-pass.
 - Division only by space-constant subtrees; `^` exponents are non-negative
-  integer literals; `sqrt` only on space-constant arguments; unknown functions
-  rejected.
+  integer literals; functions only on space-constant arguments; unknown
+  functions rejected.
 - Identifiers other than `x`/`y`/`z` are parameters. Multi-letter names are
   parameters too (e.g. `sin(a)` parses as parameter `sin` times `a`) — this is
   intentional, not a bug.
@@ -66,11 +72,12 @@ the parser/validator:
 ### Adding a function or operator
 
 Touch these files in order; the `sqrt` commit is the reference precedent:
-`ast.ts` (node kind + `collectParams` + `isConstantInSpace`) → `parser.ts`
-(parse + numeric fold + `validatePolynomial`) → `degree.ts` → `differentiate.ts`
+`ast.ts` (node kind + `collectParams` + `asConst` — on both `ConstNode` and
+`PolyNode` if the construct can be non-constant) → `parser.ts` (parse +
+numeric fold + parse-time constness check) → `degree.ts` → `differentiate.ts`
 (symbolic derivative — remember the normal needs it) → `compile-tsl.ts` (emit
 TSL). Then add CPU cases to `test/algorithm.test.mjs`. If a construct is not a
-polynomial in x/y/z, reject it in the validator instead of trying to support it.
+polynomial in x/y/z, reject it in the parser instead of trying to support it.
 
 ## Verification workflow
 

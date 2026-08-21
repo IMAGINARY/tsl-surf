@@ -1,4 +1,4 @@
-import type { Node, Var } from './ast';
+import type { ConstNode, Expression, PolyNode, Var } from './ast';
 import * as A from './ast';
 import { tokenize, type Token } from './tokenizer';
 
@@ -17,7 +17,10 @@ const VARS: ReadonlySet<string> = new Set(['x', 'y', 'z']);
  *   atom   := number | ident | '(' expr ')'
  *
  * Identifiers x, y, z are spatial variables; every other identifier is a free
- * scalar parameter.
+ * scalar parameter. Constness is enforced at parse time: division
+ * denominators, `^` exponents and function arguments must be constant in
+ * space (ConstNode), keeping the result a polynomial with a well-defined
+ * total degree.
  */
 class Parser {
   private tokens: Token[];
@@ -44,7 +47,7 @@ class Parser {
     return this.next();
   }
 
-  parse(): Node {
+  parse(): PolyNode {
     const node = this.parseExpr();
     if (this.peek().type !== 'eof')
       throw new ParseError(
@@ -53,7 +56,7 @@ class Parser {
     return node;
   }
 
-  private parseExpr(): Node {
+  private parseExpr(): PolyNode {
     let node = this.parseTerm();
     for (;;) {
       const t = this.peek();
@@ -73,7 +76,7 @@ class Parser {
     return t.type === 'num' || t.type === 'ident' || t.type === 'lparen';
   }
 
-  private parseTerm(): Node {
+  private parseTerm(): PolyNode {
     let node = this.parseFactor();
     for (;;) {
       const t = this.peek();
@@ -82,7 +85,12 @@ class Parser {
         node = A.mul(node, this.parseFactor());
       } else if (t.type === 'slash') {
         this.next();
-        node = A.div(node, this.parseFactor());
+        const divisor = A.asConst(this.parseFactor());
+        if (!divisor)
+          throw new ParseError(
+            'Division is only allowed by constants or parameters (result must be a polynomial in x, y, z).',
+          );
+        node = A.div(node, divisor);
       } else if (this.startsFactor(t)) {
         // implicit multiplication, e.g. 4a, xyz, 2(x+1)
         node = A.mul(node, this.parseFactor());
@@ -92,7 +100,7 @@ class Parser {
     }
   }
 
-  private parseFactor(): Node {
+  private parseFactor(): PolyNode {
     if (this.peek().type === 'minus') {
       this.next();
       return A.neg(this.parseFactor());
@@ -100,7 +108,7 @@ class Parser {
     return this.parsePower();
   }
 
-  private parsePower(): Node {
+  private parsePower(): PolyNode {
     const base = this.parseAtom();
     if (this.peek().type === 'caret') {
       this.next();
@@ -112,7 +120,7 @@ class Parser {
   }
 
   /** Evaluate an exponent subtree; it must be a non-negative integer literal. */
-  private constExponent(node: Node): number {
+  private constExponent(node: PolyNode): number {
     const v = this.evalNumeric(node);
     if (v === null)
       throw new ParseError('Exponents must be constant integers (no variables or parameters).');
@@ -122,7 +130,7 @@ class Parser {
   }
 
   /** Evaluate a subtree if it is purely numeric (no vars, no params). */
-  private evalNumeric(node: Node): number | null {
+  private evalNumeric(node: PolyNode): number | null {
     switch (node.kind) {
       case 'num':
         return node.value;
@@ -158,7 +166,7 @@ class Parser {
     }
   }
 
-  private parseAtom(): Node {
+  private parseAtom(): PolyNode {
     const t = this.peek();
     if (t.type === 'num') {
       this.next();
@@ -184,58 +192,32 @@ class Parser {
     );
   }
 
-  private parseCall(name: string): Node {
+  private parseCall(name: string): ConstNode {
     this.expect('lparen');
-    const arg = this.parseExpr();
+    const arg = A.asConst(this.parseExpr());
     this.expect('rparen');
     if (!A.isFuncName(name))
       throw new ParseError(
         `Unknown function '${name}'. Supported: ${Object.keys(A.FUNCTIONS).join(', ')}.`,
       );
+    if (!arg)
+      throw new ParseError(
+        `${name}() may only be applied to constants or parameters, not to x, y or z.`,
+      );
     return A.func(name, arg);
   }
 }
 
-/** Verify that every division has a denominator free of x/y/z (keeps result polynomial). */
-function validatePolynomial(node: Node): void {
-  switch (node.kind) {
-    case 'num':
-    case 'param':
-    case 'var':
-      return;
-    case 'neg':
-      validatePolynomial(node.arg);
-      return;
-    case 'pow':
-      validatePolynomial(node.base);
-      return;
-    case 'func':
-      if (!A.isConstantInSpace(node.arg))
-        throw new ParseError(
-          `${node.name}() may only be applied to constants or parameters, not to x, y or z.`,
-        );
-      validatePolynomial(node.arg);
-      return;
-    case 'div':
-      if (!A.isConstantInSpace(node.b))
-        throw new ParseError(
-          'Division is only allowed by constants or parameters (result must be a polynomial in x, y, z).',
-        );
-      validatePolynomial(node.a);
-      validatePolynomial(node.b);
-      return;
-    case 'add':
-    case 'sub':
-    case 'mul':
-      validatePolynomial(node.a);
-      validatePolynomial(node.b);
-      return;
-  }
-}
-
-export function parseExpression(input: string): Node {
+/**
+ * Parses `input` and classifies the result: a `constant` expression contains
+ * only numbers and parameters (substituted with real numbers at render time);
+ * a `polynomial` expression additionally depends on x, y or z.
+ */
+export function parseExpression(input: string): Expression {
   if (input.trim() === '') throw new ParseError('Empty expression.');
   const node = new Parser(input).parse();
-  validatePolynomial(node);
-  return node;
+  const constant = A.asConst(node);
+  return constant
+    ? { type: 'constant', node: constant }
+    : { type: 'polynomial', node };
 }

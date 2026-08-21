@@ -1,32 +1,32 @@
-import type { Node, Var } from './ast';
+import type { PolyNode, Var } from './ast';
 import * as A from './ast';
 
 // --- lightweight simplifying constructors (constant folding, 0/1 elimination) ---
 
-const isNum = (n: Node, v: number): boolean => n.kind === 'num' && n.value === v;
+const isNum = (n: PolyNode, v: number): boolean => n.kind === 'num' && n.value === v;
 
-function sAdd(a: Node, b: Node): Node {
+function sAdd(a: PolyNode, b: PolyNode): PolyNode {
   if (isNum(a, 0)) return b;
   if (isNum(b, 0)) return a;
   if (a.kind === 'num' && b.kind === 'num') return A.num(a.value + b.value);
   return A.add(a, b);
 }
 
-function sSub(a: Node, b: Node): Node {
+function sSub(a: PolyNode, b: PolyNode): PolyNode {
   if (isNum(b, 0)) return a;
   if (isNum(a, 0)) return sNeg(b);
   if (a.kind === 'num' && b.kind === 'num') return A.num(a.value - b.value);
   return A.sub(a, b);
 }
 
-function sNeg(a: Node): Node {
+function sNeg(a: PolyNode): PolyNode {
   if (isNum(a, 0)) return A.num(0);
   if (a.kind === 'num') return A.num(-a.value);
   if (a.kind === 'neg') return a.arg;
   return A.neg(a);
 }
 
-function sMul(a: Node, b: Node): Node {
+function sMul(a: PolyNode, b: PolyNode): PolyNode {
   if (isNum(a, 0) || isNum(b, 0)) return A.num(0);
   if (isNum(a, 1)) return b;
   if (isNum(b, 1)) return a;
@@ -34,13 +34,15 @@ function sMul(a: Node, b: Node): Node {
   return A.mul(a, b);
 }
 
-function sDiv(a: Node, b: Node): Node {
+function sDiv(a: PolyNode, b: PolyNode): PolyNode {
   if (isNum(a, 0)) return A.num(0);
   if (isNum(b, 1)) return a;
-  return A.div(a, b);
+  const c = A.asConst(b);
+  if (!c) throw new Error('Internal: non-constant denominator in polynomial AST.');
+  return A.div(a, c);
 }
 
-function sPow(base: Node, exp: number): Node {
+function sPow(base: PolyNode, exp: number): PolyNode {
   if (exp === 0) return A.num(1);
   if (exp === 1) return base;
   if (base.kind === 'num') return A.num(base.value ** exp);
@@ -52,7 +54,7 @@ function sPow(base: Node, exp: number): Node {
  * variable `v`. Mirrors the analytic gradient (dxF, dyF, dzF) used by the
  * reference renderer for the surface normal.
  */
-export function differentiate(node: Node, v: Var): Node {
+export function differentiate(node: PolyNode, v: Var): PolyNode {
   switch (node.kind) {
     case 'num':
     case 'param':
@@ -87,7 +89,7 @@ export function differentiate(node: Node, v: Var): Node {
 }
 
 /** Gradient ∇f = (∂f/∂x, ∂f/∂y, ∂f/∂z). */
-export function gradient(node: Node): [Node, Node, Node] {
+export function gradient(node: PolyNode): [PolyNode, PolyNode, PolyNode] {
   return [
     differentiate(node, 'x'),
     differentiate(node, 'y'),

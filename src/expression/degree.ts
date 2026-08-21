@@ -1,4 +1,4 @@
-import type { Node } from './ast';
+import type { PolyNode } from './ast';
 
 /**
  * Total polynomial degree in the spatial variables x, y, z.
@@ -7,7 +7,7 @@ import type { Node } from './ast';
  * This equals the degree of F(ray(pixel, ·)) in the ray parameter t, which
  * drives the number of interpolation nodes used by the intersection algorithm.
  */
-export function totalDegree(node: Node): number {
+export function totalDegree(node: PolyNode): number {
   switch (node.kind) {
     case 'num':
     case 'param':
