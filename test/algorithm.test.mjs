@@ -1,4 +1,6 @@
-import { parseExpression } from '../src/expression/parser.ts';
+import { parseExpression, ParseError, TokenizeError } from '../src/expression/parser.ts';
+import { ErrorCode } from '../src/expression/errors.ts';
+import { tokenize } from '../src/expression/tokenizer.ts';
 import { collectParams, FUNCTIONS } from '../src/expression/ast.ts';
 import { totalDegree, polyDegree } from '../src/expression/degree.ts';
 import { gradient, differentiate } from '../src/expression/differentiate.ts';
@@ -334,6 +336,91 @@ check('1/x evaluates', approx(evalAst(parseExpression('1/x').node, { x: 2 }), 0.
   check('sin sheet: bisected root at asin(0.5)/3',
     approx(m, Math.asin(0.5) / 3, 1e-6));
   check('sin sheet: F(root) ≈ 0', approx(F(m), 0, 1e-6));
+}
+
+// --- error reporting: codes, positions, caret snippets, spans ---
+{
+  const grab = (src) => {
+    try {
+      parseExpression(src);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+  const caretCol = (e) => {
+    const lines = e.message.split('\n');
+    return lines.length >= 3 ? lines[2].indexOf('^') - 2 : -1; // -2: 2-space indent
+  };
+
+  // tokenizer errors
+  let e = grab('x @ 2');
+  check('err: @ is TokenizeError', e instanceof TokenizeError);
+  check('err: TokenizeError is a ParseError', e instanceof ParseError);
+  check('err: @ code', e.code === ErrorCode.UnexpectedChar);
+  check('err: @ caret column', caretCol(e) === 2 && e.pos === 2);
+
+  e = grab('1e+');
+  check('err: 1e+ malformed', e.code === ErrorCode.MalformedNumber && caretCol(e) === 0);
+
+  e = grab('x + 1.2.3');
+  check('err: 1.2.3 malformed at second dot', e.code === ErrorCode.MalformedNumber && e.pos === 7);
+
+  e = grab('. ');
+  check('err: lone dot malformed', e.code === ErrorCode.MalformedNumber && e.pos === 0);
+
+  // parser errors
+  e = grab('(x');
+  check('err: (x expected rparen', e.code === ErrorCode.ExpectedToken && e.pos === 2);
+  check('err: (x mentions rparen', /rparen/.test(e.message.split('\n')[0]));
+
+  e = grab('x +');
+  check('err: x + unexpected eof', e.code === ErrorCode.UnexpectedToken && e.pos === 3);
+
+  e = grab('bogus(x)');
+  check('err: bogus unknown fn', e.code === ErrorCode.UnknownFunction && e.pos === 0);
+  check('err: bogus lists supported', /sqrt/.test(e.message));
+
+  e = grab('x*x y^');
+  check('err: trailing ^ unexpected', e.code === ErrorCode.UnexpectedToken && e.pos === 6);
+
+  e = grab('   ');
+  check('err: whitespace-only is empty', e.code === ErrorCode.EmptyExpression && e.pos === undefined);
+
+  e = grab('x + 2)');
+  check('err: stray rparen', e.code === ErrorCode.UnexpectedToken && e.pos === 5);
+
+  // message format: message line, input line, caret line
+  e = grab('x @ 2');
+  const lines = e.message.split('\n');
+  check('err: message has 3 lines', lines.length === 3);
+  check('err: snippet is the input', lines[1] === '  x @ 2');
+
+  // token spans skip whitespace
+  const toks = tokenize('  1.5 +ab ');
+  check('tok: num span', toks[0].start === 2 && toks[0].end === 5 && toks[0].value === '1.5');
+  check('tok: plus span', toks[1].start === 6 && toks[1].end === 7);
+  check('tok: ident span', toks[2].start === 7 && toks[2].end === 9 && toks[2].value === 'ab');
+  check('tok: eof at end', toks[3].start === 10 && toks[3].end === 10);
+
+  // AST spans: root covers the trimmed expression, children line up with tokens
+  const root = parseExpression('x + 2*y').node;
+  check('span: root', root.data.span.start === 0 && root.data.span.end === 7);
+  check('span: rhs mul', root.b.data.span.start === 4 && root.b.data.span.end === 7);
+  check('span: y leaf', root.b.b.data.span.start === 6 && root.b.b.data.span.end === 7);
+
+  const neg = parseExpression(' -( x) ').node;
+  check('span: unary minus starts at -', neg.data.span.start === 1 && neg.data.span.end === 6);
+
+  const call = parseExpression('sin(x) + 1').node;
+  check('span: func node', call.a.data.span.start === 0 && call.a.data.span.end === 6);
+
+  const pow = parseExpression('x^2 + 1').node;
+  check('span: pow node', pow.a.data.span.start === 0 && pow.a.data.span.end === 3);
+
+  // differentiated nodes are synthetic: no userdata
+  const [gx] = gradient(parseExpression('x^2 + y').node);
+  check('span: differentiated nodes have no data', gx.data === undefined);
 }
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);

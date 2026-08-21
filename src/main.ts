@@ -1,7 +1,7 @@
 import { uniform, float } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 
-import { parseExpression, ParseError } from './expression/parser';
+import { parseExpression, ParseError, ErrorCode } from './expression/parser';
 import { collectParams } from './expression/ast';
 import { polyDegree } from './expression/degree';
 import { gradient } from './expression/differentiate';
@@ -63,8 +63,19 @@ const panel = new ParameterPanel(paramsEl, (name, value) => {
   if (u) u.value = value;
 });
 
-function showError(msg: string): void {
-  errorEl.textContent = msg;
+function showError(err: unknown): void {
+  if (!err) {
+    errorEl.textContent = '';
+    return;
+  }
+  // Parse/tokenize errors carry a machine-readable code; prefix it so the UI
+  // shows the error type alongside the caret-annotated message.
+  errorEl.textContent =
+    err instanceof ParseError
+      ? `[${err.code}] ${err.message}`
+      : err instanceof Error
+        ? err.message
+        : String(err);
 }
 
 /** Rebuild the surface material from the current expression (structural change). */
@@ -73,7 +84,10 @@ function rebuild(): void {
   try {
     const expr = parseExpression(src);
     if (expr.type === 'constant')
-      throw new ParseError('Expression must contain x, y or z (degree ≥ 1).');
+      throw new ParseError(
+        'Expression must contain x, y or z (degree ≥ 1).',
+        ErrorCode.NotASurface,
+      );
     const ast = expr.node;
     // General (non-polynomial) expressions are approximated by a fixed-degree
     // polynomial interpolant along each ray; N is the configurable fallback.
@@ -125,9 +139,9 @@ function rebuild(): void {
     screen.setMaterial(mat);
     if (currentMaterial) currentMaterial.dispose();
     currentMaterial = mat;
-    showError('');
+    showError(null);
   } catch (e) {
-    showError(e instanceof Error ? e.message : String(e));
+    showError(e);
   }
 }
 

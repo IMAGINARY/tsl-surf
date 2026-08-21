@@ -1,37 +1,46 @@
-export type TokenType =
-  | 'num'
-  | 'ident'
-  | 'plus'
-  | 'minus'
-  | 'star'
-  | 'slash'
-  | 'caret'
-  | 'lparen'
-  | 'rparen'
-  | 'eof';
+import { ErrorCode, TokenizeError } from './errors';
 
-export interface Token {
-  type: TokenType;
-  value: string;
-  pos: number;
+export enum TokenKind {
+  Num = 'num',
+  Ident = 'ident',
+  Plus = 'plus',
+  Minus = 'minus',
+  Star = 'star',
+  Slash = 'slash',
+  Caret = 'caret',
+  LParen = 'lparen',
+  RParen = 'rparen',
+  Eof = 'eof',
 }
 
-export class TokenizeError extends Error {}
+export interface Token {
+  type: TokenKind;
+  /** The exact source substring of the token, i.e. input.slice(start, end). */
+  value: string;
+  /** Offset of the first character in the input. */
+  start: number;
+  /** Offset one past the last character in the input. */
+  end: number;
+}
 
-const SINGLE: Record<string, TokenType> = {
-  '+': 'plus',
-  '-': 'minus',
-  '*': 'star',
-  '/': 'slash',
-  '^': 'caret',
-  '(': 'lparen',
-  ')': 'rparen',
+export { TokenizeError } from './errors';
+
+const SINGLE: Record<string, TokenKind> = {
+  '+': TokenKind.Plus,
+  '-': TokenKind.Minus,
+  '*': TokenKind.Star,
+  '/': TokenKind.Slash,
+  '^': TokenKind.Caret,
+  '(': TokenKind.LParen,
+  ')': TokenKind.RParen,
 };
 
 /**
  * Splits an expression string into tokens. Supports numbers (with optional
  * decimal point and exponent), identifiers (letters/digits/underscore starting
  * with a letter or underscore) and the arithmetic operators + - * / ^ ( ).
+ * Whitespace is skipped and never part of a token span; `start`/`end` are
+ * offsets into the raw input, so carets align with the source the user typed.
  */
 export function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
@@ -51,7 +60,7 @@ export function tokenize(input: string): Token[] {
     }
 
     if (c in SINGLE) {
-      tokens.push({ type: SINGLE[c], value: c, pos: i });
+      tokens.push({ type: SINGLE[c], value: c, start: i, end: i + 1 });
       i++;
       continue;
     }
@@ -67,26 +76,53 @@ export function tokenize(input: string): Token[] {
         i++;
         if (input[i] === '+' || input[i] === '-') i++;
         if (!isDigit(input[i]))
-          throw new TokenizeError(`Malformed number at position ${start}`);
+          throw new TokenizeError(
+            'Malformed number: exponent has no digits',
+            ErrorCode.MalformedNumber,
+            start,
+            input,
+          );
         while (i < n && isDigit(input[i])) i++;
       }
       const value = input.slice(start, i);
       if (value === '.')
-        throw new TokenizeError(`Unexpected '.' at position ${start}`);
-      tokens.push({ type: 'num', value, pos: start });
+        throw new TokenizeError(
+          "Unexpected '.'",
+          ErrorCode.MalformedNumber,
+          start,
+          input,
+        );
+      if (input[i] === '.')
+        throw new TokenizeError(
+          'Malformed number: second decimal point',
+          ErrorCode.MalformedNumber,
+          i,
+          input,
+        );
+      tokens.push({ type: TokenKind.Num, value, start, end: i });
       continue;
     }
 
     if (isAlpha(c)) {
       const start = i;
       while (i < n && (isAlpha(input[i]) || isDigit(input[i]))) i++;
-      tokens.push({ type: 'ident', value: input.slice(start, i), pos: start });
+      tokens.push({
+        type: TokenKind.Ident,
+        value: input.slice(start, i),
+        start,
+        end: i,
+      });
       continue;
     }
 
-    throw new TokenizeError(`Unexpected character '${c}' at position ${i}`);
+    throw new TokenizeError(
+      `Unexpected character '${c}'`,
+      ErrorCode.UnexpectedChar,
+      i,
+      input,
+    );
   }
 
-  tokens.push({ type: 'eof', value: '', pos: n });
+  tokens.push({ type: TokenKind.Eof, value: '', start: n, end: n });
   return tokens;
 }

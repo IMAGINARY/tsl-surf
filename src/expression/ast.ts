@@ -17,30 +17,46 @@
  *
  * The parser enforces the constness invariants when building the tree: it
  * always produces the narrowest category the expression fits.
+ *
+ * Nodes are generic over a userdata slot `data`, supplied as a type parameter:
+ * the parser emits `GenNode<SpanData>` (source offsets for error reporting),
+ * while the differentiator and constant folder synthesize `GenNode<unknown>`
+ * nodes with no data attached.
  */
 
 export type Var = 'x' | 'y' | 'z';
 
-export type ConstNode =
-  | { kind: 'num'; value: number }
-  | { kind: 'param'; name: string }
-  | { kind: 'neg'; arg: ConstNode }
-  | { kind: 'add'; a: ConstNode; b: ConstNode }
-  | { kind: 'sub'; a: ConstNode; b: ConstNode }
-  | { kind: 'mul'; a: ConstNode; b: ConstNode }
-  | { kind: 'div'; a: ConstNode; b: ConstNode }
-  | { kind: 'pow'; base: ConstNode; exp: number } // exp is a non-negative integer
-  | { kind: 'func'; name: FuncName; arg: ConstNode };
+/** Half-open character range `[start, end)` into the original input string. */
+export interface Span {
+  start: number;
+  end: number;
+}
 
-export type PolyNode =
-  | ConstNode
-  | { kind: 'var'; name: Var }
-  | { kind: 'neg'; arg: PolyNode }
-  | { kind: 'add'; a: PolyNode; b: PolyNode }
-  | { kind: 'sub'; a: PolyNode; b: PolyNode }
-  | { kind: 'mul'; a: PolyNode; b: PolyNode }
-  | { kind: 'div'; a: PolyNode; b: ConstNode }
-  | { kind: 'pow'; base: PolyNode; exp: number }; // exp is a non-negative integer
+/** Userdata slot present on every node; absent unless a constructor sets it. */
+interface Slot<T> {
+  data?: T;
+}
+
+export type ConstNode<T = unknown> =
+  | ({ kind: 'num'; value: number } & Slot<T>)
+  | ({ kind: 'param'; name: string } & Slot<T>)
+  | ({ kind: 'neg'; arg: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'add'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'sub'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'mul'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'div'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'pow'; base: ConstNode<T>; exp: number } & Slot<T>) // exp is a non-negative integer
+  | ({ kind: 'func'; name: FuncName; arg: ConstNode<T> } & Slot<T>);
+
+export type PolyNode<T = unknown> =
+  | ConstNode<T>
+  | ({ kind: 'var'; name: Var } & Slot<T>)
+  | ({ kind: 'neg'; arg: PolyNode<T> } & Slot<T>)
+  | ({ kind: 'add'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: 'sub'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: 'mul'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: 'div'; a: PolyNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: 'pow'; base: PolyNode<T>; exp: number } & Slot<T>); // exp is a non-negative integer
 
 /**
  * General implicit expression. Widens the `PolyNode` constructors and adds:
@@ -48,18 +64,18 @@ export type PolyNode =
  * - `func` applied to a non-constant argument,
  * - `pow` with a non-integer or non-literal exponent (`exp: GenNode`).
  */
-export type GenNode =
-  | PolyNode
-  | { kind: 'neg'; arg: GenNode }
-  | { kind: 'add'; a: GenNode; b: GenNode }
-  | { kind: 'sub'; a: GenNode; b: GenNode }
-  | { kind: 'mul'; a: GenNode; b: GenNode }
-  | { kind: 'div'; a: GenNode; b: GenNode }
-  | { kind: 'pow'; base: GenNode; exp: number | GenNode }
-  | { kind: 'func'; name: FuncName; arg: GenNode };
+export type GenNode<T = unknown> =
+  | PolyNode<T>
+  | ({ kind: 'neg'; arg: GenNode<T> } & Slot<T>)
+  | ({ kind: 'add'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: 'sub'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: 'mul'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: 'div'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: 'pow'; base: GenNode<T>; exp: number | GenNode<T> } & Slot<T>)
+  | ({ kind: 'func'; name: FuncName; arg: GenNode<T> } & Slot<T>);
 
 /** Backwards-compatible alias: any expression node. */
-export type Node = GenNode;
+export type Node<T = unknown> = GenNode<T>;
 
 /**
  * Result of parsing: discriminated by whether the expression is constant in
@@ -67,10 +83,10 @@ export type Node = GenNode;
  * general implicit expression (no polynomial degree — approximated at render
  * time with a fixed-degree interpolant).
  */
-export type Expression =
-  | { type: 'constant'; node: ConstNode }
-  | { type: 'polynomial'; node: PolyNode }
-  | { type: 'general'; node: GenNode };
+export type Expression<T = unknown> =
+  | { type: 'constant'; node: ConstNode<T> }
+  | { type: 'polynomial'; node: PolyNode<T> }
+  | { type: 'general'; node: GenNode<T> };
 
 /**
  * Unary math functions usable in expressions. In a `PolyNode`/`ConstNode` they
@@ -122,47 +138,53 @@ export type FuncName = keyof typeof FUNCTIONS;
 export const isFuncName = (name: string): name is FuncName =>
   Object.prototype.hasOwnProperty.call(FUNCTIONS, name);
 
-export const num = (value: number): ConstNode => ({ kind: 'num', value });
-export const param = (name: string): ConstNode => ({ kind: 'param', name });
-export const variable = (name: Var): PolyNode => ({ kind: 'var', name });
+const withData = <N extends object, T>(node: N, data: T | undefined): N =>
+  data === undefined ? node : { ...node, data };
 
-export function neg(arg: ConstNode): ConstNode;
-export function neg(arg: PolyNode): PolyNode;
-export function neg(arg: GenNode): GenNode;
-export function neg(arg: GenNode): GenNode {
-  return { kind: 'neg', arg };
+export const num = <T = unknown>(value: number, data?: T): ConstNode<T> =>
+  withData({ kind: 'num', value }, data);
+export const param = <T = unknown>(name: string, data?: T): ConstNode<T> =>
+  withData({ kind: 'param', name }, data);
+export const variable = <T = unknown>(name: Var, data?: T): PolyNode<T> =>
+  withData({ kind: 'var', name }, data);
+
+export function neg<T>(arg: ConstNode<T>, data?: T): ConstNode<T>;
+export function neg<T>(arg: PolyNode<T>, data?: T): PolyNode<T>;
+export function neg<T>(arg: GenNode<T>, data?: T): GenNode<T>;
+export function neg<T>(arg: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'neg', arg }, data);
 }
 
-export function add(a: ConstNode, b: ConstNode): ConstNode;
-export function add(a: PolyNode, b: PolyNode): PolyNode;
-export function add(a: GenNode, b: GenNode): GenNode;
-export function add(a: GenNode, b: GenNode): GenNode {
-  return { kind: 'add', a, b };
+export function add<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function add<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
+export function add<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
+export function add<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'add', a, b }, data);
 }
 
-export function sub(a: ConstNode, b: ConstNode): ConstNode;
-export function sub(a: PolyNode, b: PolyNode): PolyNode;
-export function sub(a: GenNode, b: GenNode): GenNode;
-export function sub(a: GenNode, b: GenNode): GenNode {
-  return { kind: 'sub', a, b };
+export function sub<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function sub<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
+export function sub<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
+export function sub<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'sub', a, b }, data);
 }
 
-export function mul(a: ConstNode, b: ConstNode): ConstNode;
-export function mul(a: PolyNode, b: PolyNode): PolyNode;
-export function mul(a: GenNode, b: GenNode): GenNode;
-export function mul(a: GenNode, b: GenNode): GenNode {
-  return { kind: 'mul', a, b };
+export function mul<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function mul<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
+export function mul<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
+export function mul<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'mul', a, b }, data);
 }
 
 /**
  * Division. Constant denominator → ConstNode/PolyNode; non-constant
  * denominator → GenNode (general expression, no polynomial degree).
  */
-export function div(a: ConstNode, b: ConstNode): ConstNode;
-export function div(a: PolyNode, b: ConstNode): PolyNode;
-export function div(a: GenNode, b: GenNode): GenNode;
-export function div(a: GenNode, b: GenNode): GenNode {
-  return { kind: 'div', a, b };
+export function div<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function div<T>(a: PolyNode<T>, b: ConstNode<T>, data?: T): PolyNode<T>;
+export function div<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
+export function div<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'div', a, b }, data);
 }
 
 /**
@@ -170,28 +192,28 @@ export function div(a: GenNode, b: GenNode): GenNode {
  * (repeated multiplication, robust for negative bases); any other exponent
  * yields a GenNode compiled to TSL `pow` (undefined for negative bases).
  */
-export function pow(base: ConstNode, exp: number): ConstNode;
-export function pow(base: PolyNode, exp: number): PolyNode;
-export function pow(base: GenNode, exp: number | GenNode): GenNode;
-export function pow(base: GenNode, exp: number | GenNode): GenNode {
-  return { kind: 'pow', base, exp };
+export function pow<T>(base: ConstNode<T>, exp: number, data?: T): ConstNode<T>;
+export function pow<T>(base: PolyNode<T>, exp: number, data?: T): PolyNode<T>;
+export function pow<T>(base: GenNode<T>, exp: number | GenNode<T>, data?: T): GenNode<T>;
+export function pow<T>(base: GenNode<T>, exp: number | GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'pow', base, exp }, data);
 }
 
 /**
  * Function application. Constant argument → ConstNode; non-constant argument
  * → GenNode (general expression).
  */
-export function func(name: FuncName, arg: ConstNode): ConstNode;
-export function func(name: FuncName, arg: GenNode): GenNode;
-export function func(name: FuncName, arg: GenNode): GenNode {
-  return { kind: 'func', name, arg };
+export function func<T>(name: FuncName, arg: ConstNode<T>, data?: T): ConstNode<T>;
+export function func<T>(name: FuncName, arg: GenNode<T>, data?: T): GenNode<T>;
+export function func<T>(name: FuncName, arg: GenNode<T>, data?: T): GenNode<T> {
+  return withData({ kind: 'func', name, arg }, data);
 }
 
 /** Backwards-compatible helper for the common sqrt case. */
-export const sqrt = (arg: ConstNode): ConstNode => func('sqrt', arg);
+export const sqrt = <T = unknown>(arg: ConstNode<T>): ConstNode<T> => func('sqrt', arg);
 
 /** Collects the names of all free parameters (identifiers other than x/y/z). */
-export function collectParams(node: Node, out: Set<string> = new Set()): Set<string> {
+export function collectParams<T>(node: Node<T>, out: Set<string> = new Set()): Set<string> {
   switch (node.kind) {
     case 'num':
     case 'var':
@@ -223,8 +245,9 @@ export function collectParams(node: Node, out: Set<string> = new Set()): Set<str
 /**
  * Narrows a `GenNode` to `ConstNode` if the subtree contains no x/y/z
  * variables (i.e. it is a scalar coefficient). Returns null otherwise.
+ * The rebuilt nodes keep the userdata of the node they were narrowed from.
  */
-export function asConst(node: GenNode): ConstNode | null {
+export function asConst<T>(node: GenNode<T>): ConstNode<T> | null {
   switch (node.kind) {
     case 'num':
     case 'param':
@@ -233,16 +256,16 @@ export function asConst(node: GenNode): ConstNode | null {
       return null;
     case 'neg': {
       const a = asConst(node.arg);
-      return a && neg(a);
+      return a && neg(a, node.data);
     }
     case 'pow': {
       const b = asConst(node.base);
       if (!b || typeof node.exp !== 'number') return null;
-      return pow(b, node.exp);
+      return pow(b, node.exp, node.data);
     }
     case 'func': {
       const a = asConst(node.arg);
-      return a && func(node.name, a);
+      return a && func(node.name, a, node.data);
     }
     case 'add':
     case 'sub':
@@ -254,13 +277,13 @@ export function asConst(node: GenNode): ConstNode | null {
       if (!b) return null;
       switch (node.kind) {
         case 'add':
-          return add(a, b);
+          return add(a, b, node.data);
         case 'sub':
-          return sub(a, b);
+          return sub(a, b, node.data);
         case 'mul':
-          return mul(a, b);
+          return mul(a, b, node.data);
         case 'div':
-          return div(a, b);
+          return div(a, b, node.data);
       }
     }
   }
@@ -270,43 +293,48 @@ export function asConst(node: GenNode): ConstNode | null {
  * Narrows a `GenNode` to `PolyNode` if the subtree is a genuine polynomial in
  * x, y, z (constant denominators, integer-literal exponents, functions only on
  * constants). Returns null for general expressions.
+ * The rebuilt nodes keep the userdata of the node they were narrowed from.
  */
-export function asPoly(node: GenNode): PolyNode | null {
+export function asPoly<T>(node: GenNode<T>): PolyNode<T> | null {
   switch (node.kind) {
     case 'num':
     case 'param':
     case 'var':
-      return node;
+      return node as PolyNode<T>; // T is phantom on leaves with no userdata set
     case 'neg': {
       const a = asPoly(node.arg);
-      return a && neg(a);
+      return a && neg(a, node.data);
     }
     case 'pow': {
       const b = asPoly(node.base);
       if (!b || typeof node.exp !== 'number') return null;
-      return pow(b, node.exp);
+      return pow(b, node.exp, node.data);
     }
     case 'func':
       // polynomial functions must have constant arguments
-      return asConst(node) as PolyNode | null;
+      return asConst(node) as PolyNode<T> | null;
     case 'add':
     case 'sub':
     case 'mul': {
       const a = asPoly(node.a);
       const b = asPoly(node.b);
       if (!a || !b) return null;
-      return node.kind === 'add' ? add(a, b) : node.kind === 'sub' ? sub(a, b) : mul(a, b);
+      return node.kind === 'add'
+        ? add(a, b, node.data)
+        : node.kind === 'sub'
+          ? sub(a, b, node.data)
+          : mul(a, b, node.data);
     }
     case 'div': {
       const a = asPoly(node.a);
       const b = asConst(node.b);
       if (!a || !b) return null;
-      return div(a, b);
+      return div(a, b, node.data);
     }
   }
 }
 
 /** True if the subtree contains no x/y/z variables (i.e. is a scalar coefficient). */
-export function isConstantInSpace(node: Node): boolean {
+export function isConstantInSpace<T>(node: Node<T>): boolean {
   return asConst(node) !== null;
 }

@@ -54,8 +54,14 @@ wrong. Keep lighting in our own loop.
 ## Expression language invariants
 
 The AST is a three-level hierarchy (`src/expression/ast.ts`):
-`ConstNode` ⊂ `PolyNode` ⊂ `GenNode`. The parser always narrows to the
-tightest category the expression fits:
+`ConstNode` ⊂ `PolyNode` ⊂ `GenNode`. All three are **generic over a userdata
+slot** `data` (`GenNode<T>`, default `unknown`): the parser emits
+`Expression<SpanData>` where every node's `data.span` holds its half-open
+source range `[start, end)` (whitespace excluded, so carets align with the raw
+input). The differentiator and constant folder synthesize nodes with **no**
+data — always pass userdata through the optional trailing constructor argument,
+never mutate existing nodes. `asConst`/`asPoly` narrowing rebuilds the tree but
+preserves each node's `data`.
 - `parseExpression` returns an `Expression` discriminated union:
   `{type:'constant', node: ConstNode}` (numbers/parameters only — these become
   uniforms at render time), `{type:'polynomial', node: PolyNode}` (contains
@@ -79,6 +85,17 @@ tightest category the expression fits:
   intentional, not a bug. Wait — no: `sin(` followed by `(` is a call; only
   bare identifiers are parameters. The juxtaposition note applies to unknown
   functions, which are rejected.
+
+### Error reporting
+
+- All failures throw `ParseError` (parser) or `TokenizeError` (tokenizer, a
+  subclass) from `src/expression/errors.ts`. Each carries a machine-readable
+  `code` from the `ErrorCode` enum plus optional `pos`/`input`; when both are
+  present the message embeds a snippet with a caret under the offending
+  character. The UI prefixes `[code]` in `#error` — keep display-name mapping
+  of codes/token kinds at the UI level, not in the parser.
+- Token kinds are the string enum `TokenKind` (`src/expression/tokenizer.ts`),
+  not string literals. Tokens carry `start`/`end` offsets into the raw input.
 
 ### Adding a function or operator
 
