@@ -1,29 +1,19 @@
 import { If, Loop, abs, float, select, sign } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
-import type { RootFinder, RootFinderConfig, Vec3Ops } from "./index";
+import type { RootFinder, RootFinderConfig } from "./index";
 
 type Vec3Node = Node<"vec3">;
 
-export const nodeVec3: Vec3Ops<Vec3Node> = {
-  add: (a, b) => a.add(b),
-  sub: (a, b) => a.sub(b),
-  scale: (s, v) => v.mul(s),
-  dot: (a, b) => {
-    // Vec3Ops<T>.dot is typed number, but the TSL adapter only feeds the
-    // result back into node arithmetic (never to JS); keep the node.
-    return a.dot(b) as unknown as number;
-  },
-};
-
 /**
- * TSL adapter for the intersection finder. Everything degree-dependent is
- * unrolled in JS (AGENTS.md invariant 1); only the DFS interval search is a
- * runtime Loop over TSL Vars. Control flow runs inside the caller's Fn body
- * (invariant 3): call `find` from within Fn(() => { ... }).
+ * The intersection finder, emitted as TSL nodes. Everything degree-dependent
+ * is unrolled in JS (AGENTS.md invariant 1); only the DFS interval search is
+ * a runtime Loop over TSL Vars. Control flow runs inside the caller's Fn
+ * body (invariant 3): call `find` from within Fn(() => { ... }) — fragment
+ * or compute context alike.
  */
 export function buildRootFinderTSL(
-  cfg: RootFinderConfig<Vec3Node>,
+  cfg: RootFinderConfig,
 ): RootFinder<Vec3Node, TSLNode, Node<"bool">> {
   const { degree: N, nodes: li, B, B3 } = cfg;
   const maxSteps = cfg.maxSteps ?? Math.min(N * 8, 80);

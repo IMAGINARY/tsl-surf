@@ -7,7 +7,7 @@ import type { GenNode } from "./expression/ast";
 import { faceForwardNormal } from "./shading/normal";
 import { accumulateLighting } from "./shading/lights";
 import type { MaterialParams } from "./shading/material-params";
-import { buildRootFinderTSL, nodeVec3 } from "./intersection/tsl";
+import { buildRootFinderTSL } from "./intersection/tsl";
 
 const CAMERA_DIST = 2.2;
 
@@ -45,7 +45,6 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
     nodes: li,
     B,
     B3,
-    vec3: nodeVec3,
   });
 
   // F(point) = fun(point / zoom); point is in ray space.

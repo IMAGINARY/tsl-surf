@@ -12,11 +12,7 @@ import {
   buildInterpolation,
   quadraticClipMatrix,
 } from "../src/algorithm/interpolation.ts";
-import {
-  casteljauEval,
-  bernsteinBasisEval,
-} from "../src/algorithm/casteljau.ts";
-import { buildRootFinderCPU, arrayVec3 } from "../src/intersection/cpu.ts";
+import { casteljauEval } from "../src/algorithm/casteljau.ts";
 
 let failed = 0;
 function check(name, cond) {
@@ -238,61 +234,9 @@ check(
   check("clip a2", approx(a2, 1.5, 1e-9));
 }
 
-// --- End-to-end intersection via the CPU adapter of the root finder ---
-// Surface: x^2+y^2+z^2 - 0.25 = 0 (radius 0.5), zoom=1, identity rotation,
-// central pixel (0,0): ray = (0,0,t+2.2)-(0,0,2.2) => hits at z=±0.5.
-{
-  const surf = poly("x^2+y^2+z^2-0.25");
-  const N = totalDegree(surf); // 2
-  const { nodes, B } = buildInterpolation("equidistant", N);
-  const B3 = quadraticClipMatrix();
-  const zoom = 1;
-  // ray(pixel,t) with identity mat: (t+2.2)*(0,0,1)+(0,0,-2.2) = (0,0,t)
-  const ray = (t) => [0, 0, t];
-  const F = (p) =>
-    evalAst(surf, { x: p[0] / zoom, y: p[1] / zoom, z: p[2] / zoom });
-
-  const finder = buildRootFinderCPU({
-    degree: N,
-    nodes,
-    B,
-    B3,
-    vec3: arrayVec3,
-  });
-
-  // translucent: both roots, back-to-front (far z=+0.5 first)
-  const hitsBTF = [];
-  finder.find(ray, F, { backToFront: true }, (t, point) =>
-    hitsBTF.push({ t, point }),
-  );
-  check("sphere: translucent finds both roots", hitsBTF.length === 2);
-  check(
-    "sphere: back-to-front order (far first)",
-    hitsBTF.length === 2 && hitsBTF[0].point[2] > hitsBTF[1].point[2],
-  );
-  // bisection budget is 11 steps: resolution ≈ range/2^12 ≈ 5e-4
-  check(
-    "sphere: roots at z=±0.5",
-    hitsBTF.length === 2 &&
-      approx(Math.abs(hitsBTF[0].point[2]), 0.5, 1e-3) &&
-      approx(Math.abs(hitsBTF[1].point[2]), 0.5, 1e-3),
-  );
-
-  // opaque: front root only
-  const hitsFTB = [];
-  finder.find(ray, F, { backToFront: false }, (t, point) =>
-    hitsFTB.push({ t, point }),
-  );
-  check("sphere: opaque stops at first root", hitsFTB.length === 1);
-  check(
-    "sphere: front root at z=-0.5",
-    hitsFTB.length === 1 && approx(hitsFTB[0].point[2], -0.5, 1e-3),
-  );
-  check(
-    "sphere: F(root) ≈ 0",
-    hitsFTB.length === 1 && approx(F(hitsFTB[0].point), 0, 1e-3),
-  );
-}
+// NOTE: end-to-end intersection tests run on the GPU (npm run test:gpu,
+// test/gpu/). The root finder has a single TSL implementation; there is no
+// CPU adapter to exercise here.
 
 // --- general (non-polynomial) expressions ---
 {
@@ -426,50 +370,10 @@ check(
   );
 }
 
-// --- General surface via the CPU adapter, approximated at fixed degree ---
-// Ray restriction F(t) = sin(3t) - 0.5 (wavy sheet crossing), approximated at
-// degree 8 on [-1,1]: the Bernstein sign count of the interpolant must find
-// the roots, and bisection on the true F refines them. Ray (t,0,0) clips to
-// the unit sphere at exactly t=±1, so the search interval is [-1,1].
+// --- General surface classification (GPU suite tests root-finding on it) ---
 {
   const surf = parseExpression("sin(3*x) - 0.5").node;
   check("sin sheet: no polynomial degree", polyDegree(surf) === null);
-  const N = 8; // fallback approximation degree
-  const { nodes, B } = buildInterpolation("equidistant", N);
-  const B3 = quadraticClipMatrix();
-  const ray = (t) => [t, 0, 0];
-  const F = (p) => evalAst(surf, { x: p[0] });
-
-  const finder = buildRootFinderCPU({
-    degree: N,
-    nodes,
-    B,
-    B3,
-    vec3: arrayVec3,
-  });
-
-  // sin(3t)=0.5 on [-1,1] has exactly 2 roots: t = asin(0.5)/3 ≈ 0.175 and
-  // t = (π-asin(0.5))/3 ≈ 0.873. The degree-8 interpolant must find both.
-  const hits = [];
-  finder.find(ray, F, { backToFront: true }, (t, point) =>
-    hits.push({ t, point }),
-  );
-  check("sin sheet: approximation finds the 2 roots", hits.length === 2);
-  const t1 = Math.asin(0.5) / 3;
-  const t2 = (Math.PI - Math.asin(0.5)) / 3;
-  // 11-step bisection over width-2 intervals: tolerance ≈ 2/2^12 ≈ 5e-4
-  check(
-    "sin sheet: roots at asin(0.5)/3 and (π-asin(0.5))/3",
-    hits.length === 2 &&
-      approx(hits[0].t, t2, 1e-3) && // back-to-front: larger t first
-      approx(hits[1].t, t1, 1e-3),
-  );
-  check(
-    "sin sheet: F(roots) ≈ 0",
-    hits.length === 2 &&
-      approx(F(hits[0].point), 0, 1e-2) &&
-      approx(F(hits[1].point), 0, 1e-2),
-  );
 }
 
 // --- error reporting: codes, positions, caret snippets, spans ---

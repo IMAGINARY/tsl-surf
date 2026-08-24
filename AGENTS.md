@@ -112,15 +112,20 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 ## Verification workflow
 
-- **Pure logic** (parser, degree, differentiation, interpolation matrices, a CPU
-  replica of the intersection): `npm test`. Fast, no GPU. Extend it when you
-  change that logic.
-- **TSL graph** only truly compiles on a GPU. `npm test` cannot catch shader
-  errors. Verify in a browser: `npm run dev`, then load the page. The app sets
-  `document.documentElement.dataset.status` to `rendered` after a forced initial
-  render, or `error: <message>` on failure; `#error` shows parser errors. This
-  is the hook to use with a headless/automated browser (e.g. chrome-devtools).
-  Check the console for `error`/`warn` too.
+- **Pure logic** (parser, degree, differentiation, interpolation matrices):
+  `npm test`. Fast, no GPU. Extend it when you change that logic.
+- **Root finder** (end-to-end intersection): `npm run test:gpu`. Runs the
+  production TSL implementation on a real GPU via puppeteer headless Chrome +
+  compute-shader readback (`test/gpu/`); cases are declared in
+  `test/gpu/cases.mjs` and shared between the browser page and the node-side
+  assertions. Slower (shader compilation per degree) but catches shader errors
+  `npm test` cannot.
+- **TSL graph** (the full app shader): verify in a browser: `npm run dev`,
+  then load the page. The app sets `document.documentElement.dataset.status`
+  to `rendered` after a forced initial render, or `error: <message>` on
+  failure; `#error` shows parser errors. This is the hook to use with a
+  headless/automated browser (e.g. chrome-devtools). Check the console for
+  `error`/`warn` too.
 - `npm run build` runs `tsc --noEmit` then Vite.
 
 ## Gotchas
@@ -141,12 +146,14 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   `renderAsync()`.
 - The **intersection finder** (`src/intersection/`) is the single source of
   truth for the intersection algorithm: unit-sphere clip, `nsign`, `bisectf`,
-  the `gets`/`next` heap helpers, and the DFS. Interface in `index.ts`; two
-  adapters — `tsl.ts` (unrolled TSL emission, runs inside the caller's `Fn`
-  body) and `cpu.ts` (plain JS, used by `npm test`). The adapters must agree
-  root-for-root: same sign-count rule, same 11-step bisection, same heap-DFS
-  traversal order, same interval formulas (`id/s - 1` offsets included — they
-  are easy to drop and hard to see). Keep helper names intact in both.
+  the `gets`/`next` heap helpers, and the DFS. Interface in `index.ts`; one
+  implementation — `tsl.ts` (unrolled TSL emission, runs inside the caller's
+  `Fn` body, fragment or compute context alike). There is no CPU adapter:
+  end-to-end root-finding is tested on the GPU (`npm run test:gpu`,
+  `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +
+  buffer readback; cases live in `test/gpu/cases.mjs`). When editing the
+  algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
+  drop and hard to see — and extend `cases.mjs`.
 - `surface-node.ts` keeps camera/ray setup and shading (`updateColor`
   premultiplied compositing); it calls the finder via
   `finder.find(ray, evalF, {backToFront}, onHit)`.
