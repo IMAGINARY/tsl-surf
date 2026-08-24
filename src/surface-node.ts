@@ -9,6 +9,8 @@ import {
   Loop,
   If,
   select,
+  sign,
+  abs,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
@@ -156,14 +158,13 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
         }
         poly.push(acc === null ? float(0.0) : acc);
       }
-      // count sign changes (bracketing zero between consecutive coefficients)
-      const cnt = float(0.0).toVar();
+      // count sign changes: |sign(a) - sign(b)| / 2 per consecutive pair
+      // (zero coefficient counts as half a change on each side)
+      let cnt: TSLNode = float(0.0);
       for (let k = 1; k <= N; k++) {
-        const lo = poly[k - 1].min(poly[k]);
-        const hi = poly[k - 1].max(poly[k]);
-        If(lo.lessThanEqual(0.0).and(hi.greaterThanEqual(0.0)), () => {
-          cnt.addAssign(1.0);
-        });
+        cnt = cnt.add(
+          abs(sign(poly[k]).sub(sign(poly[k - 1]))).mul(0.5),
+        );
       }
       return cnt;
     };

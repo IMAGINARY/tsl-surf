@@ -277,11 +277,7 @@ check(
     );
     let cnt = 0;
     for (let k = 1; k <= N; k++)
-      if (
-        Math.min(poly[k - 1], poly[k]) <= 0 &&
-        0 <= Math.max(poly[k - 1], poly[k])
-      )
-        cnt++;
+      cnt += Math.abs(Math.sign(poly[k]) - Math.sign(poly[k - 1])) / 2;
     return cnt;
   };
   // whole [l,u] should contain 2 roots (front and back of radius .5 sphere)
@@ -460,11 +456,7 @@ check(
     );
     let cnt = 0;
     for (let k = 1; k <= N; k++)
-      if (
-        Math.min(polyC[k - 1], polyC[k]) <= 0 &&
-        0 <= Math.max(polyC[k - 1], polyC[k])
-      )
-        cnt++;
+      cnt += Math.abs(Math.sign(polyC[k]) - Math.sign(polyC[k - 1])) / 2;
     return cnt;
   };
   // sin(3t)=0.5 on [-1,1] has exactly 2 roots: t = asin(0.5)/3 ≈ 0.175 and
