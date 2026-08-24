@@ -1,7 +1,5 @@
-import { vec3 } from "three/tsl";
+import { vec3, cameraWorldMatrix } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import type { Matrix3 } from "three";
 import { shadeLight } from "./brdf";
 import type { MaterialParams } from "./material-params";
 
@@ -13,8 +11,8 @@ export interface DirLight {
 
 /**
  * Default three-point rig, expressed in camera space. Directions are rotated
- * into ray/world space by the camera matrix so the lights stay fixed relative
- * to the viewer while the surface rotates.
+ * into world space by the live camera's world matrix so the lights stay fixed
+ * relative to the viewer (headlamp rig) while the camera orbits the surface.
  */
 export const DEFAULT_LIGHTS: DirLight[] = [
   { dir: [-0.4, 0.6, -0.7], color: [1.1, 1.05, 0.95] }, // key (warm, front-upper-left)
@@ -31,12 +29,12 @@ function normalize3(v: [number, number, number]): [number, number, number] {
 
 /**
  * Accumulate physically-based lighting over the default rig using Three's BSDF
- * modules. `mat` is the camera rotation (mat3 uniform) mapping camera-space
- * light directions into the space of the hit normal / view direction.
+ * modules. `normal` and `viewDir` are world space; camera-space light
+ * directions are rotated to world space by `cameraWorldMatrix` (auto-updated
+ * from the scene camera each frame).
  */
 export function accumulateLighting(
   material: MaterialParams,
-  mat: UniformNode<"mat3", Matrix3>,
   normal: Node<"vec3">,
   viewDir: Node<"vec3">,
   lights: DirLight[] = DEFAULT_LIGHTS,
@@ -44,12 +42,13 @@ export function accumulateLighting(
   const diffuseColor = material.diffuseColor;
   const f0 = material.f0;
   const roughness = material.roughness;
+  const camRot = cameraWorldMatrix.toMat3();
 
   // Ambient/hemispheric fill so unlit sides are not pure black.
   let acc: Node<"vec3"> = diffuseColor.mul(vec3(...AMBIENT));
 
   for (const light of lights) {
-    const lightDir = mat.mul(vec3(...normalize3(light.dir))).normalize();
+    const lightDir = camRot.mul(vec3(...normalize3(light.dir))).normalize();
     acc = acc.add(
       shadeLight({
         normal,

@@ -16,6 +16,19 @@ Domain vocabulary for tsl-surfer. Use these terms in code, docs, and review.
   `finder.find(ray, F, {backToFront}, onHit)`.
 - **shading** — per-hit normal orientation, PBR lighting, and premultiplied
   over-compositing (`src/shading/`, `updateColor` in `src/surface-node.ts`).
+- **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
+  material renders on. It is the rasterization mask and the transform handle:
+  the ray tracer runs in box-local space, so transforming the box transforms
+  the surface.
+- **box space** — the coordinate system of the expression F and the
+  unit-sphere clip: the box's local frame. Rays are built per fragment from
+  the live scene camera mapped through `modelWorldMatrixInverse`.
+- **headlamp rig** — the light setup: directions are defined in camera space
+  and rotated to world space by `cameraWorldMatrix`, so lighting is fixed
+  relative to the viewer while the camera orbits.
+- **field scale** — the `zoom` uniform: scales F sampling (`F(point/zoom)`),
+  i.e. grows/shrinks the surface. Distinct from camera dolly (moves the eye)
+  and from box scale (object transform).
 - **structural change** — expression text or interpolation node type changed;
   requires a full rebuild of the node graph and material.
 - **value change** — parameter slider, zoom, alpha, material tweak; mutates a

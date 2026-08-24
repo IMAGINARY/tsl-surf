@@ -1,7 +1,14 @@
-import { Fn, uv, vec2, vec3, vec4, float } from "three/tsl";
+import {
+  Fn,
+  vec3,
+  vec4,
+  cameraPosition,
+  positionLocal,
+  modelWorldMatrix,
+  modelWorldMatrixInverse,
+} from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import type { Matrix3 } from "three";
 import { compileToTSL, type TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import { faceForwardNormal } from "./shading/normal";
@@ -9,15 +16,11 @@ import { accumulateLighting } from "./shading/lights";
 import type { MaterialParams } from "./shading/material-params";
 import { buildRootFinderTSL } from "./intersection/tsl";
 
-const CAMERA_DIST = 2.2;
-
 export interface SurfaceConfig {
   ast: GenNode;
   gradAst: [GenNode, GenNode, GenNode];
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
-  mat: UniformNode<"mat3", Matrix3>;
-  aspect: UniformNode<"float", number>;
   material: MaterialParams;
   /** Interpolation degree N (exact for polynomials, fallback otherwise). */
   degree: number;
@@ -30,14 +33,18 @@ export interface SurfaceConfig {
 }
 
 /**
- * Fragment-color node for the implicit-surface ray tracer: pixel → ray,
- * then the intersection finder (sphere clip + Bernstein sign count +
- * bisection DFS) locates roots of F(ray(t)), each shaded and over-composited.
- * Degree-dependent work is unrolled in JS inside the finder; only the DFS is
- * a runtime Loop (see AGENTS.md invariants).
+ * Fragment-color node for the implicit-surface ray tracer. The bounding box
+ * is the proxy geometry: per fragment, the live scene camera and the box's
+ * inverse world matrix give a ray in **box-local space**, where the
+ * expression F and the unit-sphere clip live — transforming the box
+ * transforms the surface. The intersection finder (sphere clip + Bernstein
+ * sign count + bisection DFS) locates roots of F(ray(t)); each is shaded
+ * (normals/world-space view/light directions via the box world matrix) and
+ * over-composited. Degree-dependent work is unrolled in JS inside the finder;
+ * only the DFS is a runtime Loop (see AGENTS.md invariants).
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const { ast, gradAst, params, zoom, mat, aspect, material } = cfg;
+  const { ast, gradAst, params, zoom, material } = cfg;
   const { degree: N, nodes: li, B, B3 } = cfg;
 
   const finder = buildRootFinderTSL({
@@ -47,7 +54,7 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
     B3,
   });
 
-  // F(point) = fun(point / zoom); point is in ray space.
+  // F(point) = fun(point / zoom); point is in box-local space.
   const evalF = (point: Node<"vec3">): TSLNode => {
     const ctx = {
       x: point.x.div(zoom),
@@ -73,26 +80,24 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   };
 
   const surfaceColor = Fn(() => {
-    // --- pixel coordinate in [-1,1], aspect-corrected on the long axis ---
-    const st = uv().sub(0.5).mul(2.0);
-    const pixel = vec2(
-      st.x.mul(aspect.max(1.0)),
-      st.y.mul(float(1.0).div(aspect).max(1.0)),
-    ).toVar();
+    // --- ray in box-local space: camera and box-fragment positions ---
+    // cameraPosition is world space; modelWorldMatrixInverse maps it into the
+    // box frame. positionLocal is the fragment's box-local coordinate on the
+    // box surface. The ray starts at the camera, so the finder's unit-sphere
+    // clip (box space) is unchanged regardless of box coverage.
+    const camLocal = modelWorldMatrixInverse
+      .mul(vec4(cameraPosition, 1.0))
+      .xyz.toVar();
+    const dirLocal = positionLocal.sub(camLocal).normalize().toVar();
 
-    // ray(pixel, t) = mat * ((t + d) * (pixel.x, pixel.y, 1) + (0, 0, -d))
-    const ray = (t: TSLNode): Node<"vec3"> =>
-      mat.mul(
-        vec3(pixel.x, pixel.y, 1.0)
-          .mul(t.add(CAMERA_DIST))
-          .add(vec3(0.0, 0.0, -CAMERA_DIST)),
-      );
+    // ray(t) = camLocal + t * dirLocal (affine in t, as the finder expects)
+    const ray = (t: TSLNode): Node<"vec3"> => camLocal.add(dirLocal.mul(t));
 
-    // view direction: from hit point toward the camera (ray is affine in t).
-    const viewDir = ray(float(0.0))
-      .sub(ray(float(1.0)))
-      .normalize()
-      .toVar();
+    // Shading happens in world space: directions map through
+    // mat3(modelWorldMatrix) (rigid box transforms keep directions
+    // orthonormal after normalize()).
+    const localToWorldDir = modelWorldMatrix.toMat3();
+    const viewDir = localToWorldDir.mul(dirLocal.negate()).normalize().toVar();
 
     const alpha = material.alpha;
     const findAllRoots = alpha.lessThan(0.99);
@@ -100,8 +105,9 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
     // over-composite one shaded intersection into the premultiplied color var
     const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
     const updateColor = (point: Node<"vec3">): void => {
-      const normal = faceForwardNormal(evalGrad(point), viewDir);
-      const shade = accumulateLighting(material, mat, normal, viewDir);
+      const worldGrad = localToWorldDir.mul(evalGrad(point)).normalize();
+      const normal = faceForwardNormal(worldGrad, viewDir);
+      const shade = accumulateLighting(material, normal, viewDir);
       const oneMinusA = alpha.oneMinus();
       color.assign(
         vec4(

@@ -1,20 +1,32 @@
-import { Scene, OrthographicCamera, Mesh, PlaneGeometry, Color } from "three";
+import {
+  Scene,
+  PerspectiveCamera,
+  Mesh,
+  BoxGeometry,
+  Color,
+  Matrix4,
+} from "three";
 import type { Material } from "three";
 import { WebGPURenderer } from "three/webgpu";
 
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
   scene: Scene;
-  camera: OrthographicCamera;
-  mesh: Mesh<PlaneGeometry, Material>;
+  camera: PerspectiveCamera;
+  mesh: Mesh<BoxGeometry, Material>;
   setMaterial(material: Material): void;
   resize(): void;
 }
 
+/** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
+const FOV = 90;
+
 /**
- * Full-screen quad renderer. Uses WebGPU with automatic WebGL2 fallback.
- * The ray tracer runs entirely in the quad's fragment shader; the Three camera
- * only draws the quad.
+ * Bounding-box renderer. A unit-ish box (side 2, centered at the origin)
+ * proxies the surface: the ray tracer runs per fragment in the box's local
+ * space, so transforming the box transforms the surface. The scene camera is
+ * live — a PerspectiveCamera driven by TrackballControls — and the fragment
+ * shader derives rays from the camera/position built-ins.
  */
 export async function createScreenRenderer(
   container: HTMLElement,
@@ -27,16 +39,41 @@ export async function createScreenRenderer(
   await renderer.init();
 
   const scene = new Scene();
-  const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
+  // Match the old default view: rays were rotated by M about the eye at
+  // distance 2.2; equivalently the camera sits at M·(0,0,-2.2) looking at
+  // the origin with up = M·(0,1,0).
+  const M = new Matrix4().set(
+    0.3513,
+    -0.4908,
+    -0.7973,
+    0,
+    -0.8171,
+    -0.5765,
+    -0.0051,
+    0,
+    -0.4571,
+    0.6533,
+    -0.6036,
+    0,
+    0,
+    0,
+    0,
+    1,
+  );
+  camera.position.set(0, 0, -2.2).applyMatrix4(M);
+  camera.up.set(0, 1, 0).applyMatrix4(M);
+  camera.lookAt(0, 0, 0);
 
-  const mesh = new Mesh(new PlaneGeometry(2, 2), initialMaterial);
-  mesh.frustumCulled = false;
+  const mesh = new Mesh(new BoxGeometry(2, 2, 2), initialMaterial);
   scene.add(mesh);
 
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
     renderer.setSize(w, h, false);
+    camera.aspect = h > 0 ? w / h : 1;
+    camera.updateProjectionMatrix();
   };
   resize();
 

@@ -9,8 +9,15 @@ of them.
 
 Pipeline: **text → AST → TSL node graph** assembled into one fragment color node
 (`buildSurfaceColorNode` in `src/surface-node.ts`), attached to a
-`MeshBasicNodeMaterial` on a full-screen quad. The ray tracer runs per fragment.
-The Three.js camera is inert; ray orientation comes from a `mat3` uniform.
+`MeshBasicNodeMaterial` on a bounding box (`BoxGeometry(2,2,2)`) that proxies
+the surface. The ray tracer runs per fragment in **box-local space**: the live
+scene camera (a `PerspectiveCamera` driven by `TrackballControls`) is mapped
+through `modelWorldMatrixInverse`, and the ray direction comes from the
+interpolated `positionLocal` of the box fragment. The expression F and the
+unit-sphere clip live in box space, so transforming the box transforms the
+surface. Camera state reaches the shader via renderer-synced built-ins
+(`cameraPosition`, `cameraWorldMatrix`, `modelWorldMatrix*`) — no manual
+uniform copies.
 
 Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
@@ -154,9 +161,15 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   buffer readback; cases live in `test/gpu/cases.mjs`). When editing the
   algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
   drop and hard to see — and extend `cases.mjs`.
-- `surface-node.ts` keeps camera/ray setup and shading (`updateColor`
-  premultiplied compositing); it calls the finder via
-  `finder.find(ray, evalF, {backToFront}, onHit)`.
+- `surface-node.ts` keeps ray setup (box-local rays from camera/position
+  built-ins) and shading (`updateColor` premultiplied compositing, normals and
+  view direction mapped to world space via `modelWorldMatrix.toMat3()`);
+  it calls the finder via `finder.find(ray, evalF, {backToFront}, onHit)`.
+- Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
+  (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
+  assumes the box transform is rigid (rotation/translation/uniform scale) so
+  direction normals survive `mat3(modelWorldMatrix)` + normalize; a
+  non-uniform box scale would need the inverse-transpose normal matrix.
 
 ## Agent skills
 

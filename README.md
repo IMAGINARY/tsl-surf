@@ -49,8 +49,9 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
   _Material & algorithm_ panel if that happens.
 - Invalid input shows an inline message and keeps the last valid surface.
 
-Controls: **drag** to rotate (with inertia); `zoom` frames the surface (the
-visible region in surface space has radius `1/zoom`); `alpha` below ~0.99 turns
+Controls: **drag** to orbit (trackball), scroll to dolly, right-drag to pan;
+`zoom` scales the surface itself (it evaluates `f(point/zoom)`, so the surface
+grows by `zoom`); `alpha` below ~0.99 turns
 the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions.
@@ -61,11 +62,16 @@ negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
 
 ## How it works
 
-The scene is a single full-screen quad; the Three.js camera does nothing but
-draw it. All geometry lives in the fragment shader:
+The surface is proxied by a bounding box (`BoxGeometry(2,2,2)`) rendered with
+the live scene camera (a `PerspectiveCamera` driven by trackball controls).
+All geometry lives in the fragment shader, in the box's local space — so
+transforming the box transforms the surface:
 
-1. **Ray** — each pixel spawns a camera ray, oriented by a `mat3` uniform that
-   the drag controller updates (not a Three.js camera).
+1. **Ray** — each fragment of the box spawns a ray in box-local space: the
+   camera position is mapped through the box's inverse world matrix
+   (`modelWorldMatrixInverse`), and the direction points from there to the
+   interpolated fragment position (`positionLocal`). Both come from
+   renderer-synced TSL built-ins, so camera motion needs no uniform copies.
 2. **Clip** — the ray is intersected with the unit sphere by interpolating the
    clip quadric at `t = -2, 0, 2` and solving the quadratic, yielding an entry/exit
    interval `[l, u]`.
@@ -88,5 +94,5 @@ changing a **parameter/zoom/material** value only updates a uniform.
 The `src/` tree is organized by concern: `expression/` (text → AST → TSL and
 symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
 `shading/` (BSDF, lights, normal, material params), plus `surface-node.ts` (the
-ray tracer), `camera-rotation.ts`, `renderer.ts`, `ui.ts`, and `main.ts`. Each
+ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.

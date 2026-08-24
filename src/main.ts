@@ -1,6 +1,7 @@
 import { uniform, float } from "three/tsl";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { MeshBasicNodeMaterial } from "three/webgpu";
+import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 
 import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -13,7 +14,6 @@ import {
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
 import { MaterialParams } from "./shading/material-params";
-import { CameraController } from "./camera-rotation";
 import { createScreenRenderer } from "./renderer";
 import { ParameterPanel } from "./ui";
 import type { TSLNode } from "./expression/compile-tsl";
@@ -51,9 +51,7 @@ const roughVal = document.getElementById("roughness-val")!;
 
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
-const aspectU = uniform(1);
 const material = new MaterialParams();
-const cam = new CameraController(view);
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
@@ -124,8 +122,6 @@ function rebuild(): void {
       gradAst,
       params: paramNodes,
       zoom: zoomU,
-      mat: cam.matUniform,
-      aspect: aspectU,
       material,
       degree: interp.degree,
       nodes: interp.nodes,
@@ -152,12 +148,8 @@ function rebuild(): void {
 const placeholder = new MeshBasicNodeMaterial();
 placeholder.colorNode = float(0);
 const screen = await createScreenRenderer(view, placeholder);
-
-function updateAspect(): void {
-  const w = view.clientWidth;
-  const h = view.clientHeight;
-  aspectU.value = h > 0 ? w / h : 1;
-}
+const controls = new TrackballControls(screen.camera, view);
+controls.target.set(0, 0, 0);
 
 // --- control wiring ---
 exprInput.addEventListener("change", rebuild);
@@ -200,7 +192,7 @@ twoSidedInput.addEventListener("change", () =>
 
 window.addEventListener("resize", () => {
   screen.resize();
-  updateAspect();
+  controls.handleResize();
 });
 
 // --- init ---
@@ -214,7 +206,6 @@ alphaVal.textContent = Number(alphaInput.value).toFixed(2);
 metalVal.textContent = Number(metalInput.value).toFixed(2);
 roughVal.textContent = Number(roughInput.value).toFixed(2);
 
-updateAspect();
 rebuild();
 
 // Force one synchronous compile+render so shader-compile errors surface early.
@@ -229,7 +220,7 @@ try {
 
 let frameCount = 0;
 screen.renderer.setAnimationLoop(() => {
-  cam.tick();
+  controls.update();
   screen.renderer.render(screen.scene, screen.camera);
   if (++frameCount === 3) document.documentElement.dataset.status = "rendered";
 });
