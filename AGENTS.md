@@ -31,8 +31,8 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    across WGSL/GLSL). Do not "simplify" into indexed buffers.
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
-   compiles, i.e. inside the `Fn(() => { ... })` in `surface-node.ts`. Never call
-   them at module top level.
+   compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
+   the TSL finder adapter's `find`). Never call them at module top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
    premultiplied (`updateColor`). The final node converts to straight alpha
    (`rgb / max(a, ε)`) because the material uses normal transparent blending.
@@ -139,10 +139,17 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated
   `renderAsync()`.
-- `surface-node.ts` is the single source of truth for the intersection
-  algorithm: ray, unit-sphere clip, `nsign`, `bisectf`, the `gets`/`next` heap
-  helpers, and `computeColor`. Keep the helper names/structure intact so the DFS
-  stays legible.
+- The **intersection finder** (`src/intersection/`) is the single source of
+  truth for the intersection algorithm: unit-sphere clip, `nsign`, `bisectf`,
+  the `gets`/`next` heap helpers, and the DFS. Interface in `index.ts`; two
+  adapters — `tsl.ts` (unrolled TSL emission, runs inside the caller's `Fn`
+  body) and `cpu.ts` (plain JS, used by `npm test`). The adapters must agree
+  root-for-root: same sign-count rule, same 11-step bisection, same heap-DFS
+  traversal order, same interval formulas (`id/s - 1` offsets included — they
+  are easy to drop and hard to see). Keep helper names intact in both.
+- `surface-node.ts` keeps camera/ray setup and shading (`updateColor`
+  premultiplied compositing); it calls the finder via
+  `finder.find(ray, evalF, {backToFront}, onHit)`.
 
 ## Agent skills
 

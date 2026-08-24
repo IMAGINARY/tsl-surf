@@ -16,6 +16,7 @@ import {
   casteljauEval,
   bernsteinBasisEval,
 } from "../src/algorithm/casteljau.ts";
+import { buildRootFinderCPU, arrayVec3 } from "../src/intersection/cpu.ts";
 
 let failed = 0;
 function check(name, cond) {
@@ -237,73 +238,59 @@ check(
   check("clip a2", approx(a2, 1.5, 1e-9));
 }
 
-// --- End-to-end CPU replica of the intersection for a unit sphere surface ---
-// Surface: x^2+y^2+z^2 - 0.25 = 0 (radius 0.5), zoom=1, ray straight through center.
+// --- End-to-end intersection via the CPU adapter of the root finder ---
+// Surface: x^2+y^2+z^2 - 0.25 = 0 (radius 0.5), zoom=1, identity rotation,
+// central pixel (0,0): ray = (0,0,t+2.2)-(0,0,2.2) => hits at z=±0.5.
 {
   const surf = poly("x^2+y^2+z^2-0.25");
   const N = totalDegree(surf); // 2
   const { nodes, B } = buildInterpolation("equidistant", N);
-  const zoom = 1;
-  const F = (px, py, t) => {
-    // ray(pixel,t) with identity mat: (t+2.2)*(px,py,1)+(0,0,-2.2)
-    const s = t + 2.2;
-    const p = [s * px, s * py, s * 1 - 2.2];
-    return evalAst(surf, { x: p[0] / zoom, y: p[1] / zoom, z: p[2] / zoom });
-  };
-  // central pixel (0,0): ray = (0,0, t) essentially; sphere radius .5 => hits at z=±.5
-  const px = 0,
-    py = 0;
-  // sphere clip on unit sphere S: entry/exit
-  const S = (t) => {
-    const s = t + 2.2;
-    const p = [s * px, s * py, s - 2.2];
-    return p[0] ** 2 + p[1] ** 2 + p[2] ** 2 - 1;
-  };
   const B3 = quadraticClipMatrix();
-  const sv = [-2, 0, 2].map(S);
-  const [a0, a1, a2] = B3.map((row) =>
-    row.reduce((acc, x, j) => acc + x * sv[j], 0),
+  const zoom = 1;
+  // ray(pixel,t) with identity mat: (t+2.2)*(0,0,1)+(0,0,-2.2) = (0,0,t)
+  const ray = (t) => [0, 0, t];
+  const F = (p) =>
+    evalAst(surf, { x: p[0] / zoom, y: p[1] / zoom, z: p[2] / zoom });
+
+  const finder = buildRootFinderCPU({
+    degree: N,
+    nodes,
+    B,
+    B3,
+    vec3: arrayVec3,
+  });
+
+  // translucent: both roots, back-to-front (far z=+0.5 first)
+  const hitsBTF = [];
+  finder.find(ray, F, { backToFront: true }, (t, point) =>
+    hitsBTF.push({ t, point }),
   );
-  const D = a1 * a1 - 4 * a2 * a0;
-  check("central ray hits unit sphere (D>=0)", D >= 0);
-  const l = (-a1 - Math.sqrt(D)) / (2 * a2);
-  const u = (-a1 + Math.sqrt(D)) / (2 * a2);
-
-  // nsign over [l,u]
-  const nsign = (a, b) => {
-    const samples = nodes.map((nd) => F(px, py, a + nd * (b - a)));
-    const poly = B.map((row) =>
-      row.reduce((sacc, bij, j) => sacc + bij * samples[j], 0),
-    );
-    let cnt = 0;
-    for (let k = 1; k <= N; k++)
-      cnt += Math.abs(Math.sign(poly[k]) - Math.sign(poly[k - 1])) / 2;
-    return cnt;
-  };
-  // whole [l,u] should contain 2 roots (front and back of radius .5 sphere)
-  check("two sign changes across full sphere chord", nsign(l, u) === 2);
-  // front half should isolate exactly one root
-  const mid = (l + u) / 2;
-  check("one root in front half", nsign(l, mid) === 1);
-
-  // bisect front half and verify F≈0 at root
-  let x0 = l,
-    x1 = mid,
-    v0 = F(px, py, x0),
-    m = x0;
-  for (let i = 0; i < 40; i++) {
-    m = (x0 + x1) / 2;
-    const vm = F(px, py, m);
-    if (Math.min(v0, vm) <= 0 && 0 <= Math.max(v0, vm)) x1 = m;
-    else {
-      x0 = m;
-      v0 = vm;
-    }
-  }
-  const hitZ = (m + 2.2) * 1 - 2.2;
+  check("sphere: translucent finds both roots", hitsBTF.length === 2);
   check(
-    "bisected root at sphere front z=-0.5",
-    approx(Math.abs(hitZ), 0.5, 1e-4),
+    "sphere: back-to-front order (far first)",
+    hitsBTF.length === 2 && hitsBTF[0].point[2] > hitsBTF[1].point[2],
+  );
+  // bisection budget is 11 steps: resolution ≈ range/2^12 ≈ 5e-4
+  check(
+    "sphere: roots at z=±0.5",
+    hitsBTF.length === 2 &&
+      approx(Math.abs(hitsBTF[0].point[2]), 0.5, 1e-3) &&
+      approx(Math.abs(hitsBTF[1].point[2]), 0.5, 1e-3),
+  );
+
+  // opaque: front root only
+  const hitsFTB = [];
+  finder.find(ray, F, { backToFront: false }, (t, point) =>
+    hitsFTB.push({ t, point }),
+  );
+  check("sphere: opaque stops at first root", hitsFTB.length === 1);
+  check(
+    "sphere: front root at z=-0.5",
+    hitsFTB.length === 1 && approx(hitsFTB[0].point[2], -0.5, 1e-3),
+  );
+  check(
+    "sphere: F(root) ≈ 0",
+    hitsFTB.length === 1 && approx(F(hitsFTB[0].point), 0, 1e-3),
   );
 }
 
@@ -439,50 +426,50 @@ check(
   );
 }
 
-// --- CPU replica: general surface approximated with fixed degree ---
+// --- General surface via the CPU adapter, approximated at fixed degree ---
 // Ray restriction F(t) = sin(3t) - 0.5 (wavy sheet crossing), approximated at
 // degree 8 on [-1,1]: the Bernstein sign count of the interpolant must find
-// the roots, and bisection on the true F refines them.
+// the roots, and bisection on the true F refines them. Ray (t,0,0) clips to
+// the unit sphere at exactly t=±1, so the search interval is [-1,1].
 {
   const surf = parseExpression("sin(3*x) - 0.5").node;
   check("sin sheet: no polynomial degree", polyDegree(surf) === null);
   const N = 8; // fallback approximation degree
   const { nodes, B } = buildInterpolation("equidistant", N);
-  const F = (t) => evalAst(surf, { x: t });
-  const nsign = (a, b) => {
-    const samples = nodes.map((nd) => F(a + nd * (b - a)));
-    const polyC = B.map((row) =>
-      row.reduce((sacc, bij, j) => sacc + bij * samples[j], 0),
-    );
-    let cnt = 0;
-    for (let k = 1; k <= N; k++)
-      cnt += Math.abs(Math.sign(polyC[k]) - Math.sign(polyC[k - 1])) / 2;
-    return cnt;
-  };
+  const B3 = quadraticClipMatrix();
+  const ray = (t) => [t, 0, 0];
+  const F = (p) => evalAst(surf, { x: p[0] });
+
+  const finder = buildRootFinderCPU({
+    degree: N,
+    nodes,
+    B,
+    B3,
+    vec3: arrayVec3,
+  });
+
   // sin(3t)=0.5 on [-1,1] has exactly 2 roots: t = asin(0.5)/3 ≈ 0.175 and
   // t = (π-asin(0.5))/3 ≈ 0.873. The degree-8 interpolant must find both.
-  const cnt = nsign(-1, 1);
-  check("sin sheet: approximation finds the 2 roots", cnt === 2);
-
-  // bisect one bracket around the known root t ≈ 0.17, verify F≈0
-  let x0 = 0.1,
-    x1 = 0.3,
-    v0 = F(x0),
-    m = x0;
-  for (let i = 0; i < 40; i++) {
-    m = (x0 + x1) / 2;
-    const vm = F(m);
-    if (Math.min(v0, vm) <= 0 && 0 <= Math.max(v0, vm)) x1 = m;
-    else {
-      x0 = m;
-      v0 = vm;
-    }
-  }
-  check(
-    "sin sheet: bisected root at asin(0.5)/3",
-    approx(m, Math.asin(0.5) / 3, 1e-6),
+  const hits = [];
+  finder.find(ray, F, { backToFront: true }, (t, point) =>
+    hits.push({ t, point }),
   );
-  check("sin sheet: F(root) ≈ 0", approx(F(m), 0, 1e-6));
+  check("sin sheet: approximation finds the 2 roots", hits.length === 2);
+  const t1 = Math.asin(0.5) / 3;
+  const t2 = (Math.PI - Math.asin(0.5)) / 3;
+  // 11-step bisection over width-2 intervals: tolerance ≈ 2/2^12 ≈ 5e-4
+  check(
+    "sin sheet: roots at asin(0.5)/3 and (π-asin(0.5))/3",
+    hits.length === 2 &&
+      approx(hits[0].t, t2, 1e-3) && // back-to-front: larger t first
+      approx(hits[1].t, t1, 1e-3),
+  );
+  check(
+    "sin sheet: F(roots) ≈ 0",
+    hits.length === 2 &&
+      approx(F(hits[0].point), 0, 1e-2) &&
+      approx(F(hits[1].point), 0, 1e-2),
+  );
 }
 
 // --- error reporting: codes, positions, caret snippets, spans ---

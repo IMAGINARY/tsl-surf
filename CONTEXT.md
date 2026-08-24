@@ -1,0 +1,22 @@
+# CONTEXT.md
+
+Domain vocabulary for tsl-surfer. Use these terms in code, docs, and review.
+
+## Terms
+
+- **expression** — the user's implicit-surface formula text, parsed to an AST
+  classified as _constant_, _polynomial_, or _general_ (`src/expression/`).
+- **interpolation** — the degree-N Bernstein setup (nodes `li`, matrix `B`,
+  clip matrix `B3`) computed per structural rebuild (`src/algorithm/`).
+- **intersection finder** — the module that, given a ray and the scalar field
+  F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
+  discriminant → Bernstein sign count → bisection → heap-index DFS
+  (`src/intersection/`). Two adapters: TSL (shader) and CPU (tests).
+  Interface: `buildRootFinder({degree, nodes, B, B3, vec3}) → finder`;
+  `finder.find(ray, F, {backToFront}, onHit)`.
+- **shading** — per-hit normal orientation, PBR lighting, and premultiplied
+  over-compositing (`src/shading/`, `updateColor` in `src/surface-node.ts`).
+- **structural change** — expression text or interpolation node type changed;
+  requires a full rebuild of the node graph and material.
+- **value change** — parameter slider, zoom, alpha, material tweak; mutates a
+  persistent uniform only, no rebuild.
