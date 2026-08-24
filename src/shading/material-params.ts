@@ -1,5 +1,5 @@
-import { uniform, color, vec3, float, mix } from 'three/tsl';
-import { Color } from 'three';
+import { uniform, color, vec3, float, mix } from "three/tsl";
+import { Color } from "three";
 
 export type TSLNode = any;
 
@@ -8,7 +8,7 @@ export type TSLNode = any;
  * physically-based quantities (diffuse albedo and F0) consumed by the BSDF.
  */
 export class MaterialParams {
-  readonly baseColor = uniform(color('#3b82f6'));
+  readonly baseColor = uniform(color("#3b82f6"));
   readonly metalness = uniform(0.1);
   readonly roughness = uniform(0.35);
   readonly alpha = uniform(1.0);

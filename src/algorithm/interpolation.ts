@@ -1,6 +1,6 @@
-import { bernsteinBasisEval } from './casteljau';
+import { bernsteinBasisEval } from "./casteljau";
 
-export type NodeType = 'equidistant' | 'chebyshev';
+export type NodeType = "equidistant" | "chebyshev";
 
 /** Equidistant interpolation nodes on [0, 1] (reference default). */
 export function equidistantNodes(degree: number): number[] {
@@ -19,7 +19,7 @@ export function chebyshevNodes(degree: number): number[] {
 }
 
 export function generateNodes(type: NodeType, degree: number): number[] {
-  const gen = type === 'chebyshev' ? chebyshevNodes : equidistantNodes;
+  const gen = type === "chebyshev" ? chebyshevNodes : equidistantNodes;
   return gen(degree).map((v) => Math.min(1, Math.max(0, v)));
 }
 
@@ -38,7 +38,7 @@ export function invert(matrix: number[][]): number[][] {
     for (let r = col + 1; r < n; r++)
       if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
     if (Math.abs(a[pivot][col]) < 1e-12)
-      throw new Error('Interpolation matrix is singular.');
+      throw new Error("Interpolation matrix is singular.");
     if (pivot !== col) [a[col], a[pivot]] = [a[pivot], a[col]];
 
     const inv = 1 / a[col][col];
@@ -89,7 +89,10 @@ export interface InterpolationData {
   B: number[][]; // (degree+1) × (degree+1)
 }
 
-export function buildInterpolation(type: NodeType, degree: number): InterpolationData {
+export function buildInterpolation(
+  type: NodeType,
+  degree: number,
+): InterpolationData {
   const nodes = generateNodes(type, degree);
   const B = bernsteinInterpolationMatrix(nodes);
   return { degree: nodes.length - 1, nodes, B };

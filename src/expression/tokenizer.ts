@@ -1,16 +1,16 @@
-import { ErrorCode, TokenizeError } from './errors';
+import { ErrorCode, TokenizeError } from "./errors";
 
 export enum TokenKind {
-  Num = 'num',
-  Ident = 'ident',
-  Plus = 'plus',
-  Minus = 'minus',
-  Star = 'star',
-  Slash = 'slash',
-  Caret = 'caret',
-  LParen = 'lparen',
-  RParen = 'rparen',
-  Eof = 'eof',
+  Num = "num",
+  Ident = "ident",
+  Plus = "plus",
+  Minus = "minus",
+  Star = "star",
+  Slash = "slash",
+  Caret = "caret",
+  LParen = "lparen",
+  RParen = "rparen",
+  Eof = "eof",
 }
 
 export interface Token {
@@ -23,16 +23,16 @@ export interface Token {
   end: number;
 }
 
-export { TokenizeError } from './errors';
+export { TokenizeError } from "./errors";
 
 const SINGLE: Record<string, TokenKind> = {
-  '+': TokenKind.Plus,
-  '-': TokenKind.Minus,
-  '*': TokenKind.Star,
-  '/': TokenKind.Slash,
-  '^': TokenKind.Caret,
-  '(': TokenKind.LParen,
-  ')': TokenKind.RParen,
+  "+": TokenKind.Plus,
+  "-": TokenKind.Minus,
+  "*": TokenKind.Star,
+  "/": TokenKind.Slash,
+  "^": TokenKind.Caret,
+  "(": TokenKind.LParen,
+  ")": TokenKind.RParen,
 };
 
 /**
@@ -47,14 +47,14 @@ export function tokenize(input: string): Token[] {
   let i = 0;
   const n = input.length;
 
-  const isDigit = (c: string) => c >= '0' && c <= '9';
+  const isDigit = (c: string) => c >= "0" && c <= "9";
   const isAlpha = (c: string) =>
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_';
+    (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
 
   while (i < n) {
     const c = input[i];
 
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
+    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
       i++;
       continue;
     }
@@ -65,19 +65,19 @@ export function tokenize(input: string): Token[] {
       continue;
     }
 
-    if (isDigit(c) || c === '.') {
+    if (isDigit(c) || c === ".") {
       const start = i;
       while (i < n && isDigit(input[i])) i++;
-      if (input[i] === '.') {
+      if (input[i] === ".") {
         i++;
         while (i < n && isDigit(input[i])) i++;
       }
-      if (input[i] === 'e' || input[i] === 'E') {
+      if (input[i] === "e" || input[i] === "E") {
         i++;
-        if (input[i] === '+' || input[i] === '-') i++;
+        if (input[i] === "+" || input[i] === "-") i++;
         if (!isDigit(input[i]))
           throw new TokenizeError(
-            'Malformed number: exponent has no digits',
+            "Malformed number: exponent has no digits",
             ErrorCode.MalformedNumber,
             start,
             input,
@@ -85,16 +85,16 @@ export function tokenize(input: string): Token[] {
         while (i < n && isDigit(input[i])) i++;
       }
       const value = input.slice(start, i);
-      if (value === '.')
+      if (value === ".")
         throw new TokenizeError(
           "Unexpected '.'",
           ErrorCode.MalformedNumber,
           start,
           input,
         );
-      if (input[i] === '.')
+      if (input[i] === ".")
         throw new TokenizeError(
-          'Malformed number: second decimal point',
+          "Malformed number: second decimal point",
           ErrorCode.MalformedNumber,
           i,
           input,
@@ -123,6 +123,6 @@ export function tokenize(input: string): Token[] {
     );
   }
 
-  tokens.push({ type: TokenKind.Eof, value: '', start: n, end: n });
+  tokens.push({ type: TokenKind.Eof, value: "", start: n, end: n });
   return tokens;
 }

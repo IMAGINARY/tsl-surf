@@ -1,11 +1,11 @@
-import type { Expression, GenNode, Span, Var } from './ast';
-import * as A from './ast';
-import { ErrorCode, ParseError } from './errors';
-import { tokenize, TokenKind, type Token } from './tokenizer';
+import type { Expression, GenNode, Span, Var } from "./ast";
+import * as A from "./ast";
+import { ErrorCode, ParseError } from "./errors";
+import { tokenize, TokenKind, type Token } from "./tokenizer";
 
-export { ErrorCode, ParseError, TokenizeError } from './errors';
+export { ErrorCode, ParseError, TokenizeError } from "./errors";
 
-const VARS: ReadonlySet<string> = new Set(['x', 'y', 'z']);
+const VARS: ReadonlySet<string> = new Set(["x", "y", "z"]);
 
 /**
  * Userdata the parser attaches to every AST node: the source span the node
@@ -66,7 +66,7 @@ class Parser {
     const t = this.peek();
     if (t.type !== type)
       this.fail(
-        `Expected ${type} but found ${t.type === TokenKind.Eof ? 'end of input' : `'${t.value}'`}`,
+        `Expected ${type} but found ${t.type === TokenKind.Eof ? "end of input" : `'${t.value}'`}`,
         ErrorCode.ExpectedToken,
         t.start,
       );
@@ -170,35 +170,35 @@ class Parser {
   /** Evaluate a subtree if it is purely numeric (no vars, no params). */
   private evalNumeric(node: PNode): number | null {
     switch (node.kind) {
-      case 'num':
+      case "num":
         return node.value;
-      case 'neg': {
+      case "neg": {
         const a = this.evalNumeric(node.arg);
         return a === null ? null : -a;
       }
-      case 'add':
-      case 'sub':
-      case 'mul':
-      case 'div': {
+      case "add":
+      case "sub":
+      case "mul":
+      case "div": {
         const a = this.evalNumeric(node.a);
         const b = this.evalNumeric(node.b);
         if (a === null || b === null) return null;
-        return node.kind === 'add'
+        return node.kind === "add"
           ? a + b
-          : node.kind === 'sub'
+          : node.kind === "sub"
             ? a - b
-            : node.kind === 'mul'
+            : node.kind === "mul"
               ? a * b
               : a / b;
       }
-      case 'pow': {
+      case "pow": {
         const base = this.evalNumeric(node.base);
         if (base === null) return null;
         const exp =
-          typeof node.exp === 'number' ? node.exp : this.evalNumeric(node.exp);
+          typeof node.exp === "number" ? node.exp : this.evalNumeric(node.exp);
         return exp === null ? null : base ** exp;
       }
-      case 'func': {
+      case "func": {
         const a = this.evalNumeric(node.arg);
         return a === null ? null : A.FUNCTIONS[node.name].math(a);
       }
@@ -232,7 +232,7 @@ class Parser {
       return node;
     }
     this.fail(
-      `Expected a number, name or '(' but found ${t.type === TokenKind.Eof ? 'end of input' : `'${t.value}'`}`,
+      `Expected a number, name or '(' but found ${t.type === TokenKind.Eof ? "end of input" : `'${t.value}'`}`,
       ErrorCode.UnexpectedToken,
       t.start,
     );
@@ -244,7 +244,7 @@ class Parser {
     const close = this.expect(TokenKind.RParen);
     if (!A.isFuncName(nameTok.value))
       this.fail(
-        `Unknown function '${nameTok.value}'. Supported: ${Object.keys(A.FUNCTIONS).join(', ')}.`,
+        `Unknown function '${nameTok.value}'. Supported: ${Object.keys(A.FUNCTIONS).join(", ")}.`,
         ErrorCode.UnknownFunction,
         nameTok.start,
       );
@@ -267,12 +267,12 @@ class Parser {
  * message on failure.
  */
 export function parseExpression(input: string): Expression<SpanData> {
-  if (input.trim() === '')
-    throw new ParseError('Empty expression.', ErrorCode.EmptyExpression);
+  if (input.trim() === "")
+    throw new ParseError("Empty expression.", ErrorCode.EmptyExpression);
   const node = new Parser(input).parse();
   const constant = A.asConst(node);
-  if (constant) return { type: 'constant', node: constant };
+  if (constant) return { type: "constant", node: constant };
   const polynomial = A.asPoly(node);
-  if (polynomial) return { type: 'polynomial', node: polynomial };
-  return { type: 'general', node };
+  if (polynomial) return { type: "polynomial", node: polynomial };
+  return { type: "general", node };
 }

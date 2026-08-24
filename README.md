@@ -22,7 +22,7 @@ npm run build      # type-check + production build
 npm test           # headless CPU tests for the math/parser (no GPU needed)
 ```
 
-Requires a browser with WebGPU or WebGL2. A GPU is only needed to *see* the
+Requires a browser with WebGPU or WebGL2. A GPU is only needed to _see_ the
 result; the algorithm/parser logic is unit-tested on the CPU (`npm test`).
 
 ## Using the app
@@ -38,20 +38,20 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
   `^` with non-negative integer literal exponents, and math functions on
   constant/parameter arguments (`sin(a)`, `sqrt(a*a+1)`) keep a well-defined
   total degree that drives the root isolation.
-- **Everything else also works**, but is *approximated*: division by `x/y/z`
+- **Everything else also works**, but is _approximated_: division by `x/y/z`
   (`1/(1+x^2)`), functions on variables (`sin(x)`, `tanh(x*y)`), and `^` with
   non-integer or parameter exponents (`x^0.5`, `x^a` — undefined for negative
   bases). The renderer then samples the expression at the interpolation nodes
   and classifies the degree-N polynomial through those samples instead.
-  Bisection still refines roots on the true expression, but the *sign count*
+  Bisection still refines roots on the true expression, but the _sign count_
   comes from the approximant and can miss narrow or highly oscillatory
-  features — raise the *approximation degree* (default 8) in the
-  *Material & algorithm* panel if that happens.
+  features — raise the _approximation degree_ (default 8) in the
+  _Material & algorithm_ panel if that happens.
 - Invalid input shows an inline message and keeps the last valid surface.
 
 Controls: **drag** to rotate (with inertia); `zoom` frames the surface (the
 visible region in surface space has radius `1/zoom`); `alpha` below ~0.99 turns
-the surface translucent; the *Material & algorithm* panel exposes base
+the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions.
 

@@ -1,50 +1,52 @@
-import { uniform, float } from 'three/tsl';
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { uniform, float } from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 
-import { parseExpression, ParseError, ErrorCode } from './expression/parser';
-import { collectParams } from './expression/ast';
-import { polyDegree } from './expression/degree';
-import { gradient } from './expression/differentiate';
+import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
+import { collectParams } from "./expression/ast";
+import { polyDegree } from "./expression/degree";
+import { gradient } from "./expression/differentiate";
 import {
   buildInterpolation,
   quadraticClipMatrix,
   type NodeType,
-} from './algorithm/interpolation';
-import { buildSurfaceColorNode } from './surface-node';
-import { MaterialParams } from './shading/material-params';
-import { CameraController } from './camera-rotation';
-import { createScreenRenderer } from './renderer';
-import { ParameterPanel } from './ui';
-import type { TSLNode } from './shading/brdf';
+} from "./algorithm/interpolation";
+import { buildSurfaceColorNode } from "./surface-node";
+import { MaterialParams } from "./shading/material-params";
+import { CameraController } from "./camera-rotation";
+import { createScreenRenderer } from "./renderer";
+import { ParameterPanel } from "./ui";
+import type { TSLNode } from "./shading/brdf";
 
 // Surface bootstrap errors for headless verification / debugging.
-window.addEventListener('error', (e) => {
-  document.documentElement.dataset.status = 'error: ' + e.message;
+window.addEventListener("error", (e) => {
+  document.documentElement.dataset.status = "error: " + e.message;
 });
-window.addEventListener('unhandledrejection', (e) => {
+window.addEventListener("unhandledrejection", (e) => {
   document.documentElement.dataset.status =
-    'error: ' + (e.reason?.message ?? String(e.reason));
+    "error: " + (e.reason?.message ?? String(e.reason));
 });
 
 // --- DOM ---
-const view = document.getElementById('view')!;
-const exprInput = document.getElementById('expr') as HTMLInputElement;
-const errorEl = document.getElementById('error')!;
-const paramsEl = document.getElementById('params')!;
-const zoomInput = document.getElementById('zoom') as HTMLInputElement;
-const alphaInput = document.getElementById('alpha') as HTMLInputElement;
-const colorInput = document.getElementById('color') as HTMLInputElement;
-const metalInput = document.getElementById('metalness') as HTMLInputElement;
-const roughInput = document.getElementById('roughness') as HTMLInputElement;
-const twoSidedInput = document.getElementById('twosided') as HTMLInputElement;
-const nodesSelect = document.getElementById('nodes') as HTMLSelectElement;
-const approxDegInput = document.getElementById('approx-degree') as HTMLInputElement;
-const approxNote = document.getElementById('approx-note')!;
+const view = document.getElementById("view")!;
+const exprInput = document.getElementById("expr") as HTMLInputElement;
+const errorEl = document.getElementById("error")!;
+const paramsEl = document.getElementById("params")!;
+const zoomInput = document.getElementById("zoom") as HTMLInputElement;
+const alphaInput = document.getElementById("alpha") as HTMLInputElement;
+const colorInput = document.getElementById("color") as HTMLInputElement;
+const metalInput = document.getElementById("metalness") as HTMLInputElement;
+const roughInput = document.getElementById("roughness") as HTMLInputElement;
+const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
+const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
+const approxDegInput = document.getElementById(
+  "approx-degree",
+) as HTMLInputElement;
+const approxNote = document.getElementById("approx-note")!;
 
-const zoomVal = document.getElementById('zoom-val')!;
-const alphaVal = document.getElementById('alpha-val')!;
-const metalVal = document.getElementById('metalness-val')!;
-const roughVal = document.getElementById('roughness-val')!;
+const zoomVal = document.getElementById("zoom-val")!;
+const alphaVal = document.getElementById("alpha-val")!;
+const metalVal = document.getElementById("metalness-val")!;
+const roughVal = document.getElementById("roughness-val")!;
 
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
@@ -65,7 +67,7 @@ const panel = new ParameterPanel(paramsEl, (name, value) => {
 
 function showError(err: unknown): void {
   if (!err) {
-    errorEl.textContent = '';
+    errorEl.textContent = "";
     return;
   }
   // Parse/tokenize errors carry a machine-readable code; prefix it so the UI
@@ -83,16 +85,16 @@ function rebuild(): void {
   const src = exprInput.value;
   try {
     const expr = parseExpression(src);
-    if (expr.type === 'constant')
+    if (expr.type === "constant")
       throw new ParseError(
-        'Expression must contain x, y or z (degree ≥ 1).',
+        "Expression must contain x, y or z (degree ≥ 1).",
         ErrorCode.NotASurface,
       );
     const ast = expr.node;
     // General (non-polynomial) expressions are approximated by a fixed-degree
     // polynomial interpolant along each ray; N is the configurable fallback.
     const N = polyDegree(ast) ?? approxDegree;
-    approxNote.style.display = expr.type === 'general' ? '' : 'none';
+    approxNote.style.display = expr.type === "general" ? "" : "none";
 
     const paramNames = [...collectParams(ast)].sort();
     panel.sync(paramNames);
@@ -157,12 +159,12 @@ function updateAspect(): void {
 }
 
 // --- control wiring ---
-exprInput.addEventListener('change', rebuild);
-nodesSelect.addEventListener('change', () => {
+exprInput.addEventListener("change", rebuild);
+nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
 });
-approxDegInput.addEventListener('change', () => {
+approxDegInput.addEventListener("change", () => {
   const v = Math.round(Number(approxDegInput.value));
   const clamped = Math.min(16, Math.max(2, v));
   approxDegInput.value = String(clamped);
@@ -172,28 +174,30 @@ approxDegInput.addEventListener('change', () => {
   }
 });
 
-zoomInput.addEventListener('input', () => {
+zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
   zoomVal.textContent = zoomU.value.toFixed(2);
 });
-alphaInput.addEventListener('input', () => {
+alphaInput.addEventListener("input", () => {
   material.setAlpha(Number(alphaInput.value));
   alphaVal.textContent = Number(alphaInput.value).toFixed(2);
 });
-colorInput.addEventListener('input', () => material.setBaseColor(colorInput.value));
-metalInput.addEventListener('input', () => {
+colorInput.addEventListener("input", () =>
+  material.setBaseColor(colorInput.value),
+);
+metalInput.addEventListener("input", () => {
   material.setMetalness(Number(metalInput.value));
   metalVal.textContent = Number(metalInput.value).toFixed(2);
 });
-roughInput.addEventListener('input', () => {
+roughInput.addEventListener("input", () => {
   material.setRoughness(Number(roughInput.value));
   roughVal.textContent = Number(roughInput.value).toFixed(2);
 });
-twoSidedInput.addEventListener('change', () =>
+twoSidedInput.addEventListener("change", () =>
   material.setTwoSided(twoSidedInput.checked),
 );
 
-window.addEventListener('resize', () => {
+window.addEventListener("resize", () => {
   screen.resize();
   updateAspect();
 });
@@ -215,10 +219,10 @@ rebuild();
 // Force one synchronous compile+render so shader-compile errors surface early.
 try {
   await screen.renderer.render(screen.scene, screen.camera);
-  document.documentElement.dataset.status = 'rendered';
+  document.documentElement.dataset.status = "rendered";
 } catch (e) {
   document.documentElement.dataset.status =
-    'error: ' + (e instanceof Error ? e.message : String(e));
+    "error: " + (e instanceof Error ? e.message : String(e));
   console.error(e);
 }
 
@@ -226,6 +230,5 @@ let frameCount = 0;
 screen.renderer.setAnimationLoop(() => {
   cam.tick();
   screen.renderer.render(screen.scene, screen.camera);
-  if (++frameCount === 3)
-    document.documentElement.dataset.status = 'rendered';
+  if (++frameCount === 3) document.documentElement.dataset.status = "rendered";
 });

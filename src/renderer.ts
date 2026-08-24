@@ -1,11 +1,5 @@
-import {
-  Scene,
-  OrthographicCamera,
-  Mesh,
-  PlaneGeometry,
-  Color,
-} from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import { Scene, OrthographicCamera, Mesh, PlaneGeometry, Color } from "three";
+import { WebGPURenderer } from "three/webgpu";
 
 export interface ScreenRenderer {
   renderer: any;

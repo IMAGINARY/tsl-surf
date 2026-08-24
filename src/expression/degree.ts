@@ -1,4 +1,4 @@
-import type { GenNode, PolyNode } from './ast';
+import type { GenNode, PolyNode } from "./ast";
 
 /**
  * Total polynomial degree in the spatial variables x, y, z, or `null` if the
@@ -12,42 +12,42 @@ import type { GenNode, PolyNode } from './ast';
  */
 export function polyDegree(node: GenNode): number | null {
   switch (node.kind) {
-    case 'num':
-    case 'param':
+    case "num":
+    case "param":
       return 0;
-    case 'var':
+    case "var":
       return 1;
-    case 'neg':
+    case "neg":
       return polyDegree(node.arg);
-    case 'add':
-    case 'sub':
-    case 'mul':
-    case 'div': {
+    case "add":
+    case "sub":
+    case "mul":
+    case "div": {
       const a = polyDegree(node.a);
       const b = polyDegree(node.b);
       if (a === null || b === null) return null;
       switch (node.kind) {
-        case 'add':
-        case 'sub':
+        case "add":
+        case "sub":
           return Math.max(a, b);
-        case 'mul':
+        case "mul":
           return a + b;
-        case 'div':
+        case "div":
           // Only a constant (degree-0) denominator keeps the result polynomial.
           return b === 0 ? a : null;
       }
     }
-    case 'pow': {
+    case "pow": {
       const base = polyDegree(node.base);
       if (base === null) return null;
-      if (typeof node.exp === 'number') return base * node.exp;
+      if (typeof node.exp === "number") return base * node.exp;
       // General exponent: polynomial only in the trivial cases b^0 or const^e.
       const e = polyDegree(node.exp);
       if (e === null) return null;
       if (e === 0 && base === 0) return 0;
       return null;
     }
-    case 'func': {
+    case "func": {
       // Only a constant (degree-0) argument keeps the result polynomial.
       const a = polyDegree(node.arg);
       return a === 0 ? 0 : null;
@@ -61,6 +61,7 @@ export function polyDegree(node: GenNode): number | null {
  */
 export function totalDegree(node: PolyNode): number {
   const d = polyDegree(node);
-  if (d === null) throw new Error('Internal: PolyNode without polynomial degree.');
+  if (d === null)
+    throw new Error("Internal: PolyNode without polynomial degree.");
   return d;
 }

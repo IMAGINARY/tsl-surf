@@ -1,6 +1,6 @@
-import { float } from 'three/tsl';
-import type { GenNode } from './ast';
-import { FUNCTIONS } from './ast';
+import { float } from "three/tsl";
+import type { GenNode } from "./ast";
+import { FUNCTIONS } from "./ast";
 
 /** Anything TSL treats as a node/number. Kept loose to avoid TSL type friction. */
 export type TSLNode = any;
@@ -29,33 +29,35 @@ function powInt(base: TSLNode, exp: number): TSLNode {
  */
 export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
   switch (node.kind) {
-    case 'num':
+    case "num":
       return float(node.value);
-    case 'param': {
+    case "param": {
       const p = ctx.params[node.name];
       if (p === undefined)
-        throw new Error(`Unbound parameter '${node.name}' during TSL compilation.`);
+        throw new Error(
+          `Unbound parameter '${node.name}' during TSL compilation.`,
+        );
       return p;
     }
-    case 'var':
+    case "var":
       return ctx[node.name];
-    case 'neg':
+    case "neg":
       return compileToTSL(node.arg, ctx).negate();
-    case 'add':
+    case "add":
       return compileToTSL(node.a, ctx).add(compileToTSL(node.b, ctx));
-    case 'sub':
+    case "sub":
       return compileToTSL(node.a, ctx).sub(compileToTSL(node.b, ctx));
-    case 'mul':
+    case "mul":
       return compileToTSL(node.a, ctx).mul(compileToTSL(node.b, ctx));
-    case 'div':
+    case "div":
       return compileToTSL(node.a, ctx).div(compileToTSL(node.b, ctx));
-    case 'pow': {
+    case "pow": {
       const base = compileToTSL(node.base, ctx);
-      return typeof node.exp === 'number'
+      return typeof node.exp === "number"
         ? powInt(base, node.exp)
         : base.pow(compileToTSL(node.exp, ctx));
     }
-    case 'func': {
+    case "func": {
       const arg = compileToTSL(node.arg, ctx);
       return arg[FUNCTIONS[node.name].tsl]();
     }

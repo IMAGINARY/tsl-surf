@@ -1,9 +1,9 @@
-import { Fn, vec2, vec3, vec4, float, uv, Loop, If, select } from 'three/tsl';
-import { compileToTSL, type TSLNode } from './expression/compile-tsl';
-import type { GenNode } from './expression/ast';
-import { faceForwardNormal } from './shading/normal';
-import { accumulateLighting } from './shading/lights';
-import type { MaterialParams } from './shading/material-params';
+import { Fn, vec2, vec3, vec4, float, uv, Loop, If, select } from "three/tsl";
+import { compileToTSL, type TSLNode } from "./expression/compile-tsl";
+import type { GenNode } from "./expression/ast";
+import { faceForwardNormal } from "./shading/normal";
+import { accumulateLighting } from "./shading/lights";
+import type { MaterialParams } from "./shading/material-params";
 
 const CAMERA_DIST = 2.2; // fixed camera distance, as in the reference ray()
 

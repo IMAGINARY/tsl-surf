@@ -7,27 +7,31 @@
 
 export enum ErrorCode {
   /** Tokenizer: a character that cannot start any token (e.g. `@`). */
-  UnexpectedChar = 'unexpected-char',
+  UnexpectedChar = "unexpected-char",
   /** Tokenizer: a number literal that is not well-formed (`1e+`, `1.2.3`, `.`). */
-  MalformedNumber = 'malformed-number',
+  MalformedNumber = "malformed-number",
   /** Parser: a token that cannot continue the expression at this point. */
-  UnexpectedToken = 'unexpected-token',
+  UnexpectedToken = "unexpected-token",
   /** Parser: a specific token kind was required but something else was found. */
-  ExpectedToken = 'expected-token',
+  ExpectedToken = "expected-token",
   /** Parser: two factors placed side by side without an explicit operator. */
-  MissingOperator = 'missing-operator',
+  MissingOperator = "missing-operator",
   /** Parser: call to a function that is not in the supported list. */
-  UnknownFunction = 'unknown-function',
+  UnknownFunction = "unknown-function",
   /** Parser: the input is empty or only whitespace. */
-  EmptyExpression = 'empty-expression',
+  EmptyExpression = "empty-expression",
   /** Semantic: the expression contains no x/y/z, so it describes no surface. */
-  NotASurface = 'not-a-surface',
+  NotASurface = "not-a-surface",
 }
 
 /** Render `message` followed by the input line and a caret under `pos`. */
-export function formatError(message: string, input: string, pos: number): string {
+export function formatError(
+  message: string,
+  input: string,
+  pos: number,
+): string {
   const col = Math.max(0, Math.min(pos, input.length));
-  return `${message}\n  ${input}\n  ${' '.repeat(col)}^`;
+  return `${message}\n  ${input}\n  ${" ".repeat(col)}^`;
 }
 
 export class ParseError extends Error {
@@ -36,8 +40,12 @@ export class ParseError extends Error {
   readonly input?: string;
 
   constructor(message: string, code: ErrorCode, pos?: number, input?: string) {
-    super(pos !== undefined && input !== undefined ? formatError(message, input, pos) : message);
-    this.name = 'ParseError';
+    super(
+      pos !== undefined && input !== undefined
+        ? formatError(message, input, pos)
+        : message,
+    );
+    this.name = "ParseError";
     this.code = code;
     this.pos = pos;
     this.input = input;
@@ -47,6 +55,6 @@ export class ParseError extends Error {
 export class TokenizeError extends ParseError {
   constructor(message: string, code: ErrorCode, pos: number, input: string) {
     super(message, code, pos, input);
-    this.name = 'TokenizeError';
+    this.name = "TokenizeError";
   }
 }

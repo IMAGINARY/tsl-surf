@@ -1,10 +1,10 @@
-import { float, vec3 } from 'three/tsl';
+import { float, vec3 } from "three/tsl";
 import {
   BRDF_Lambert,
   D_GGX,
   F_Schlick,
   V_GGX_SmithCorrelated,
-} from 'three/tsl';
+} from "three/tsl";
 
 export type TSLNode = any;
 
@@ -27,7 +27,8 @@ export interface ShadeInputs {
  * Mirrors the math of Three's PhysicalLightingModel.direct().
  */
 export function shadeLight(inp: ShadeInputs): TSLNode {
-  const { normal, viewDir, lightDir, lightColor, diffuseColor, f0, roughness } = inp;
+  const { normal, viewDir, lightDir, lightColor, diffuseColor, f0, roughness } =
+    inp;
 
   const dotNL = normal.dot(lightDir).clamp();
   const dotNV = normal.dot(viewDir).clamp();

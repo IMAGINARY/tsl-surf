@@ -13,6 +13,7 @@ Pipeline: **text → AST → TSL node graph** assembled into one fragment color 
 The Three.js camera is inert; ray orientation comes from a `mat3` uniform.
 
 Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
+
 - **Structural** (equation text or interpolation node type): recompute degree
   `N`, nodes, matrix `B`, rebuild the node graph, swap the material.
 - **Value** (parameter slider, zoom, alpha, material): mutate a persistent
@@ -47,7 +48,7 @@ We call Three's low-level BSDF nodes (`BRDF_Lambert`, `F_Schlick`, `D_GGX`,
 normal, ray-based view direction and light list. We do **not** use the stock
 lights/`LightingModel` pipeline, because `positionView` is baked as a
 vertex-stage varying (`three/src/nodes/accessors/Position.js`) and cannot carry a
-per-fragment ray-traced hit point. `material.normalNode` *does* flow into
+per-fragment ray-traced hit point. `material.normalNode` _does_ flow into
 `normalView`, but point/spot attenuation and specular view direction would be
 wrong. Keep lighting in our own loop.
 
@@ -62,6 +63,7 @@ input). The differentiator and constant folder synthesize nodes with **no**
 data — always pass userdata through the optional trailing constructor argument,
 never mutate existing nodes. `asConst`/`asPoly` narrowing rebuilds the tree but
 preserves each node's `data`.
+
 - `parseExpression` returns an `Expression` discriminated union:
   `{type:'constant', node: ConstNode}` (numbers/parameters only — these become
   uniforms at render time), `{type:'polynomial', node: PolyNode}` (contains
@@ -127,7 +129,7 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   `src/three-shims.d.ts`; TSL is dynamically typed here on purpose. Do not add
   `@types/three` expecting real TSL types.
 - TSL nodes are immutable graph expressions; state changes go through `.toVar()`
-  + `.assign()`/`.addAssign()`.
+  - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated
   `renderAsync()`.
 - `surface-node.ts` is the single source of truth for the intersection

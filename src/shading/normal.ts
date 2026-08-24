@@ -1,11 +1,14 @@
-import type { TSLNode } from './brdf';
+import type { TSLNode } from "./brdf";
 
 /**
  * Orient the gradient-derived normal to face the viewer so that whichever side
  * of the surface a ray strikes is lit consistently. Matches the intent of the
  * reference's two-sided normal handling.
  */
-export function faceForwardNormal(gradient: TSLNode, viewDir: TSLNode): TSLNode {
+export function faceForwardNormal(
+  gradient: TSLNode,
+  viewDir: TSLNode,
+): TSLNode {
   const n = gradient.normalize();
   // Flip when pointing away from the camera (n·v < 0).
   const s = n.dot(viewDir).sign();

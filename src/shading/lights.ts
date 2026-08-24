@@ -1,6 +1,6 @@
-import { vec3 } from 'three/tsl';
-import { shadeLight, type TSLNode } from './brdf';
-import type { MaterialParams } from './material-params';
+import { vec3 } from "three/tsl";
+import { shadeLight, type TSLNode } from "./brdf";
+import type { MaterialParams } from "./material-params";
 
 /** A directional light defined in camera space (direction points toward the light). */
 export interface DirLight {

@@ -1,5 +1,5 @@
-import { Matrix3 } from 'three';
-import { uniform } from 'three/tsl';
+import { Matrix3 } from "three";
+import { uniform } from "three/tsl";
 
 const INITIAL: number[] = [
   0.3513, -0.4908, -0.7973, -0.8171, -0.5765, -0.0051, -0.4571, 0.6533, -0.6036,
@@ -26,15 +26,21 @@ export class CameraController {
 
   constructor(private element: HTMLElement) {
     this.mat.set(
-      INITIAL[0], INITIAL[1], INITIAL[2],
-      INITIAL[3], INITIAL[4], INITIAL[5],
-      INITIAL[6], INITIAL[7], INITIAL[8],
+      INITIAL[0],
+      INITIAL[1],
+      INITIAL[2],
+      INITIAL[3],
+      INITIAL[4],
+      INITIAL[5],
+      INITIAL[6],
+      INITIAL[7],
+      INITIAL[8],
     );
     this.matUniform.value.copy(this.mat);
 
-    element.addEventListener('pointerdown', this.onDown);
-    window.addEventListener('pointermove', this.onMove);
-    window.addEventListener('pointerup', this.onUp);
+    element.addEventListener("pointerdown", this.onDown);
+    window.addEventListener("pointermove", this.onMove);
+    window.addEventListener("pointerup", this.onUp);
   }
 
   private toLocal(e: PointerEvent): [number, number] {

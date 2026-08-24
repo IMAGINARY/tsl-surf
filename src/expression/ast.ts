@@ -24,7 +24,7 @@
  * nodes with no data attached.
  */
 
-export type Var = 'x' | 'y' | 'z';
+export type Var = "x" | "y" | "z";
 
 /** Half-open character range `[start, end)` into the original input string. */
 export interface Span {
@@ -38,25 +38,25 @@ interface Slot<T> {
 }
 
 export type ConstNode<T = unknown> =
-  | ({ kind: 'num'; value: number } & Slot<T>)
-  | ({ kind: 'param'; name: string } & Slot<T>)
-  | ({ kind: 'neg'; arg: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'add'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'sub'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'mul'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'div'; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'pow'; base: ConstNode<T>; exp: number } & Slot<T>) // exp is a non-negative integer
-  | ({ kind: 'func'; name: FuncName; arg: ConstNode<T> } & Slot<T>);
+  | ({ kind: "num"; value: number } & Slot<T>)
+  | ({ kind: "param"; name: string } & Slot<T>)
+  | ({ kind: "neg"; arg: ConstNode<T> } & Slot<T>)
+  | ({ kind: "add"; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: "sub"; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: "mul"; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: "div"; a: ConstNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: "pow"; base: ConstNode<T>; exp: number } & Slot<T>) // exp is a non-negative integer
+  | ({ kind: "func"; name: FuncName; arg: ConstNode<T> } & Slot<T>);
 
 export type PolyNode<T = unknown> =
   | ConstNode<T>
-  | ({ kind: 'var'; name: Var } & Slot<T>)
-  | ({ kind: 'neg'; arg: PolyNode<T> } & Slot<T>)
-  | ({ kind: 'add'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
-  | ({ kind: 'sub'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
-  | ({ kind: 'mul'; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
-  | ({ kind: 'div'; a: PolyNode<T>; b: ConstNode<T> } & Slot<T>)
-  | ({ kind: 'pow'; base: PolyNode<T>; exp: number } & Slot<T>); // exp is a non-negative integer
+  | ({ kind: "var"; name: Var } & Slot<T>)
+  | ({ kind: "neg"; arg: PolyNode<T> } & Slot<T>)
+  | ({ kind: "add"; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: "sub"; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: "mul"; a: PolyNode<T>; b: PolyNode<T> } & Slot<T>)
+  | ({ kind: "div"; a: PolyNode<T>; b: ConstNode<T> } & Slot<T>)
+  | ({ kind: "pow"; base: PolyNode<T>; exp: number } & Slot<T>); // exp is a non-negative integer
 
 /**
  * General implicit expression. Widens the `PolyNode` constructors and adds:
@@ -66,13 +66,13 @@ export type PolyNode<T = unknown> =
  */
 export type GenNode<T = unknown> =
   | PolyNode<T>
-  | ({ kind: 'neg'; arg: GenNode<T> } & Slot<T>)
-  | ({ kind: 'add'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
-  | ({ kind: 'sub'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
-  | ({ kind: 'mul'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
-  | ({ kind: 'div'; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
-  | ({ kind: 'pow'; base: GenNode<T>; exp: number | GenNode<T> } & Slot<T>)
-  | ({ kind: 'func'; name: FuncName; arg: GenNode<T> } & Slot<T>);
+  | ({ kind: "neg"; arg: GenNode<T> } & Slot<T>)
+  | ({ kind: "add"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: "sub"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: "mul"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: "div"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
+  | ({ kind: "pow"; base: GenNode<T>; exp: number | GenNode<T> } & Slot<T>)
+  | ({ kind: "func"; name: FuncName; arg: GenNode<T> } & Slot<T>);
 
 /** Backwards-compatible alias: any expression node. */
 export type Node<T = unknown> = GenNode<T>;
@@ -84,9 +84,9 @@ export type Node<T = unknown> = GenNode<T>;
  * time with a fixed-degree interpolant).
  */
 export type Expression<T = unknown> =
-  | { type: 'constant'; node: ConstNode<T> }
-  | { type: 'polynomial'; node: PolyNode<T> }
-  | { type: 'general'; node: GenNode<T> };
+  | { type: "constant"; node: ConstNode<T> }
+  | { type: "polynomial"; node: PolyNode<T> }
+  | { type: "general"; node: GenNode<T> };
 
 /**
  * Unary math functions usable in expressions. In a `PolyNode`/`ConstNode` they
@@ -102,35 +102,35 @@ export interface FuncDef {
 }
 
 export const FUNCTIONS = {
-  sqrt: { math: Math.sqrt, tsl: 'sqrt' },
-  cbrt: { math: Math.cbrt, tsl: 'cbrt' },
-  inversesqrt: { math: (x) => 1 / Math.sqrt(x), tsl: 'inverseSqrt' },
-  abs: { math: Math.abs, tsl: 'abs' },
-  sign: { math: Math.sign, tsl: 'sign' },
-  floor: { math: Math.floor, tsl: 'floor' },
-  ceil: { math: Math.ceil, tsl: 'ceil' },
-  round: { math: Math.round, tsl: 'round' },
-  trunc: { math: Math.trunc, tsl: 'trunc' },
-  fract: { math: (x) => x - Math.floor(x), tsl: 'fract' },
-  saturate: { math: (x) => Math.min(1, Math.max(0, x)), tsl: 'saturate' },
-  exp: { math: Math.exp, tsl: 'exp' },
-  exp2: { math: (x) => 2 ** x, tsl: 'exp2' },
-  log: { math: Math.log, tsl: 'log' },
-  log2: { math: Math.log2, tsl: 'log2' },
-  sin: { math: Math.sin, tsl: 'sin' },
-  cos: { math: Math.cos, tsl: 'cos' },
-  tan: { math: Math.tan, tsl: 'tan' },
-  asin: { math: Math.asin, tsl: 'asin' },
-  acos: { math: Math.acos, tsl: 'acos' },
-  atan: { math: Math.atan, tsl: 'atan' },
-  sinh: { math: Math.sinh, tsl: 'sinh' },
-  cosh: { math: Math.cosh, tsl: 'cosh' },
-  tanh: { math: Math.tanh, tsl: 'tanh' },
-  asinh: { math: Math.asinh, tsl: 'asinh' },
-  acosh: { math: Math.acosh, tsl: 'acosh' },
-  atanh: { math: Math.atanh, tsl: 'atanh' },
-  radians: { math: (x) => (x * Math.PI) / 180, tsl: 'radians' },
-  degrees: { math: (x) => (x * 180) / Math.PI, tsl: 'degrees' },
+  sqrt: { math: Math.sqrt, tsl: "sqrt" },
+  cbrt: { math: Math.cbrt, tsl: "cbrt" },
+  inversesqrt: { math: (x) => 1 / Math.sqrt(x), tsl: "inverseSqrt" },
+  abs: { math: Math.abs, tsl: "abs" },
+  sign: { math: Math.sign, tsl: "sign" },
+  floor: { math: Math.floor, tsl: "floor" },
+  ceil: { math: Math.ceil, tsl: "ceil" },
+  round: { math: Math.round, tsl: "round" },
+  trunc: { math: Math.trunc, tsl: "trunc" },
+  fract: { math: (x) => x - Math.floor(x), tsl: "fract" },
+  saturate: { math: (x) => Math.min(1, Math.max(0, x)), tsl: "saturate" },
+  exp: { math: Math.exp, tsl: "exp" },
+  exp2: { math: (x) => 2 ** x, tsl: "exp2" },
+  log: { math: Math.log, tsl: "log" },
+  log2: { math: Math.log2, tsl: "log2" },
+  sin: { math: Math.sin, tsl: "sin" },
+  cos: { math: Math.cos, tsl: "cos" },
+  tan: { math: Math.tan, tsl: "tan" },
+  asin: { math: Math.asin, tsl: "asin" },
+  acos: { math: Math.acos, tsl: "acos" },
+  atan: { math: Math.atan, tsl: "atan" },
+  sinh: { math: Math.sinh, tsl: "sinh" },
+  cosh: { math: Math.cosh, tsl: "cosh" },
+  tanh: { math: Math.tanh, tsl: "tanh" },
+  asinh: { math: Math.asinh, tsl: "asinh" },
+  acosh: { math: Math.acosh, tsl: "acosh" },
+  atanh: { math: Math.atanh, tsl: "atanh" },
+  radians: { math: (x) => (x * Math.PI) / 180, tsl: "radians" },
+  degrees: { math: (x) => (x * 180) / Math.PI, tsl: "degrees" },
 } satisfies Record<string, FuncDef>;
 
 export type FuncName = keyof typeof FUNCTIONS;
@@ -142,49 +142,65 @@ const withData = <N extends object, T>(node: N, data: T | undefined): N =>
   data === undefined ? node : { ...node, data };
 
 export const num = <T = unknown>(value: number, data?: T): ConstNode<T> =>
-  withData({ kind: 'num', value }, data);
+  withData({ kind: "num", value }, data);
 export const param = <T = unknown>(name: string, data?: T): ConstNode<T> =>
-  withData({ kind: 'param', name }, data);
+  withData({ kind: "param", name }, data);
 export const variable = <T = unknown>(name: Var, data?: T): PolyNode<T> =>
-  withData({ kind: 'var', name }, data);
+  withData({ kind: "var", name }, data);
 
 export function neg<T>(arg: ConstNode<T>, data?: T): ConstNode<T>;
 export function neg<T>(arg: PolyNode<T>, data?: T): PolyNode<T>;
 export function neg<T>(arg: GenNode<T>, data?: T): GenNode<T>;
 export function neg<T>(arg: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'neg', arg }, data);
+  return withData({ kind: "neg", arg }, data);
 }
 
-export function add<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function add<T>(
+  a: ConstNode<T>,
+  b: ConstNode<T>,
+  data?: T,
+): ConstNode<T>;
 export function add<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
 export function add<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
 export function add<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'add', a, b }, data);
+  return withData({ kind: "add", a, b }, data);
 }
 
-export function sub<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function sub<T>(
+  a: ConstNode<T>,
+  b: ConstNode<T>,
+  data?: T,
+): ConstNode<T>;
 export function sub<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
 export function sub<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
 export function sub<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'sub', a, b }, data);
+  return withData({ kind: "sub", a, b }, data);
 }
 
-export function mul<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function mul<T>(
+  a: ConstNode<T>,
+  b: ConstNode<T>,
+  data?: T,
+): ConstNode<T>;
 export function mul<T>(a: PolyNode<T>, b: PolyNode<T>, data?: T): PolyNode<T>;
 export function mul<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
 export function mul<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'mul', a, b }, data);
+  return withData({ kind: "mul", a, b }, data);
 }
 
 /**
  * Division. Constant denominator → ConstNode/PolyNode; non-constant
  * denominator → GenNode (general expression, no polynomial degree).
  */
-export function div<T>(a: ConstNode<T>, b: ConstNode<T>, data?: T): ConstNode<T>;
+export function div<T>(
+  a: ConstNode<T>,
+  b: ConstNode<T>,
+  data?: T,
+): ConstNode<T>;
 export function div<T>(a: PolyNode<T>, b: ConstNode<T>, data?: T): PolyNode<T>;
 export function div<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T>;
 export function div<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'div', a, b }, data);
+  return withData({ kind: "div", a, b }, data);
 }
 
 /**
@@ -194,47 +210,63 @@ export function div<T>(a: GenNode<T>, b: GenNode<T>, data?: T): GenNode<T> {
  */
 export function pow<T>(base: ConstNode<T>, exp: number, data?: T): ConstNode<T>;
 export function pow<T>(base: PolyNode<T>, exp: number, data?: T): PolyNode<T>;
-export function pow<T>(base: GenNode<T>, exp: number | GenNode<T>, data?: T): GenNode<T>;
-export function pow<T>(base: GenNode<T>, exp: number | GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'pow', base, exp }, data);
+export function pow<T>(
+  base: GenNode<T>,
+  exp: number | GenNode<T>,
+  data?: T,
+): GenNode<T>;
+export function pow<T>(
+  base: GenNode<T>,
+  exp: number | GenNode<T>,
+  data?: T,
+): GenNode<T> {
+  return withData({ kind: "pow", base, exp }, data);
 }
 
 /**
  * Function application. Constant argument → ConstNode; non-constant argument
  * → GenNode (general expression).
  */
-export function func<T>(name: FuncName, arg: ConstNode<T>, data?: T): ConstNode<T>;
+export function func<T>(
+  name: FuncName,
+  arg: ConstNode<T>,
+  data?: T,
+): ConstNode<T>;
 export function func<T>(name: FuncName, arg: GenNode<T>, data?: T): GenNode<T>;
 export function func<T>(name: FuncName, arg: GenNode<T>, data?: T): GenNode<T> {
-  return withData({ kind: 'func', name, arg }, data);
+  return withData({ kind: "func", name, arg }, data);
 }
 
 /** Backwards-compatible helper for the common sqrt case. */
-export const sqrt = <T = unknown>(arg: ConstNode<T>): ConstNode<T> => func('sqrt', arg);
+export const sqrt = <T = unknown>(arg: ConstNode<T>): ConstNode<T> =>
+  func("sqrt", arg);
 
 /** Collects the names of all free parameters (identifiers other than x/y/z). */
-export function collectParams<T>(node: Node<T>, out: Set<string> = new Set()): Set<string> {
+export function collectParams<T>(
+  node: Node<T>,
+  out: Set<string> = new Set(),
+): Set<string> {
   switch (node.kind) {
-    case 'num':
-    case 'var':
+    case "num":
+    case "var":
       break;
-    case 'param':
+    case "param":
       out.add(node.name);
       break;
-    case 'neg':
+    case "neg":
       collectParams(node.arg, out);
       break;
-    case 'pow':
+    case "pow":
       collectParams(node.base, out);
-      if (typeof node.exp !== 'number') collectParams(node.exp, out);
+      if (typeof node.exp !== "number") collectParams(node.exp, out);
       break;
-    case 'func':
+    case "func":
       collectParams(node.arg, out);
       break;
-    case 'add':
-    case 'sub':
-    case 'mul':
-    case 'div':
+    case "add":
+    case "sub":
+    case "mul":
+    case "div":
       collectParams(node.a, out);
       collectParams(node.b, out);
       break;
@@ -249,40 +281,40 @@ export function collectParams<T>(node: Node<T>, out: Set<string> = new Set()): S
  */
 export function asConst<T>(node: GenNode<T>): ConstNode<T> | null {
   switch (node.kind) {
-    case 'num':
-    case 'param':
+    case "num":
+    case "param":
       return node;
-    case 'var':
+    case "var":
       return null;
-    case 'neg': {
+    case "neg": {
       const a = asConst(node.arg);
       return a && neg(a, node.data);
     }
-    case 'pow': {
+    case "pow": {
       const b = asConst(node.base);
-      if (!b || typeof node.exp !== 'number') return null;
+      if (!b || typeof node.exp !== "number") return null;
       return pow(b, node.exp, node.data);
     }
-    case 'func': {
+    case "func": {
       const a = asConst(node.arg);
       return a && func(node.name, a, node.data);
     }
-    case 'add':
-    case 'sub':
-    case 'mul':
-    case 'div': {
+    case "add":
+    case "sub":
+    case "mul":
+    case "div": {
       const a = asConst(node.a);
       if (!a) return null;
       const b = asConst(node.b);
       if (!b) return null;
       switch (node.kind) {
-        case 'add':
+        case "add":
           return add(a, b, node.data);
-        case 'sub':
+        case "sub":
           return sub(a, b, node.data);
-        case 'mul':
+        case "mul":
           return mul(a, b, node.data);
-        case 'div':
+        case "div":
           return div(a, b, node.data);
       }
     }
@@ -297,35 +329,35 @@ export function asConst<T>(node: GenNode<T>): ConstNode<T> | null {
  */
 export function asPoly<T>(node: GenNode<T>): PolyNode<T> | null {
   switch (node.kind) {
-    case 'num':
-    case 'param':
-    case 'var':
+    case "num":
+    case "param":
+    case "var":
       return node as PolyNode<T>; // T is phantom on leaves with no userdata set
-    case 'neg': {
+    case "neg": {
       const a = asPoly(node.arg);
       return a && neg(a, node.data);
     }
-    case 'pow': {
+    case "pow": {
       const b = asPoly(node.base);
-      if (!b || typeof node.exp !== 'number') return null;
+      if (!b || typeof node.exp !== "number") return null;
       return pow(b, node.exp, node.data);
     }
-    case 'func':
+    case "func":
       // polynomial functions must have constant arguments
       return asConst(node) as PolyNode<T> | null;
-    case 'add':
-    case 'sub':
-    case 'mul': {
+    case "add":
+    case "sub":
+    case "mul": {
       const a = asPoly(node.a);
       const b = asPoly(node.b);
       if (!a || !b) return null;
-      return node.kind === 'add'
+      return node.kind === "add"
         ? add(a, b, node.data)
-        : node.kind === 'sub'
+        : node.kind === "sub"
           ? sub(a, b, node.data)
           : mul(a, b, node.data);
     }
-    case 'div': {
+    case "div": {
       const a = asPoly(node.a);
       const b = asConst(node.b);
       if (!a || !b) return null;

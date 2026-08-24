@@ -24,23 +24,23 @@ export class ParameterPanel {
 
     this.container.replaceChildren();
     for (const name of names) {
-      const row = document.createElement('div');
-      row.className = 'row';
+      const row = document.createElement("div");
+      row.className = "row";
 
-      const label = document.createElement('label');
-      const valSpan = document.createElement('span');
-      valSpan.className = 'val';
+      const label = document.createElement("label");
+      const valSpan = document.createElement("span");
+      valSpan.className = "val";
       valSpan.textContent = fmt(this.values.get(name)!);
       label.textContent = `${name} = `;
       label.appendChild(valSpan);
 
-      const input = document.createElement('input');
-      input.type = 'range';
-      input.min = '-3';
-      input.max = '3';
-      input.step = '0.01';
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = "-3";
+      input.max = "3";
+      input.step = "0.01";
       input.value = String(this.values.get(name));
-      input.addEventListener('input', () => {
+      input.addEventListener("input", () => {
         const v = Number(input.value);
         this.values.set(name, v);
         valSpan.textContent = fmt(v);
@@ -55,7 +55,7 @@ export class ParameterPanel {
 }
 
 function defaultValue(name: string): number {
-  return name === 'a' ? 1 : 0.5;
+  return name === "a" ? 1 : 0.5;
 }
 
 function fmt(v: number): string {
