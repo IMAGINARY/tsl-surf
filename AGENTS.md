@@ -125,9 +125,16 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 ## Gotchas
 
-- `three`, `three/tsl`, `three/webgpu` are typed as `any` via
-  `src/three-shims.d.ts`; TSL is dynamically typed here on purpose. Do not add
-  `@types/three` expecting real TSL types.
+- Types come from `@types/three` (devDependency, pinned `~0.185.x` to match
+  the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
+  `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
+  re-exported from `three/tsl`). Known upstream gaps, worked around with
+  documented casts in `src/shading/brdf.ts`: the BSDF helpers (`F_Schlick`,
+  `D_GGX`, `V_GGX_SmithCorrelated`, `BRDF_Lambert`) return `OperatorNode`,
+  which lacks method chaining — cast to `Node<"float">`. Also avoid
+  `vec3(colorNode)` (no overload for `Node<"color">`); use the `.rgb` swizzle.
+  If `@types/three` changes, re-run `npm run typecheck` — these casts may
+  become unnecessary or new gaps may appear.
 - TSL nodes are immutable graph expressions; state changes go through `.toVar()`
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated

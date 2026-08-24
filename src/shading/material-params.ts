@@ -1,7 +1,6 @@
 import { uniform, color, vec3, float, mix } from "three/tsl";
+import type Node from "three/src/nodes/core/Node.js";
 import { Color } from "three";
-
-export type TSLNode = any;
 
 /**
  * Surface material parameters exposed as TSL uniforms plus the derived
@@ -16,13 +15,13 @@ export class MaterialParams {
   readonly twoSided = uniform(1.0);
 
   /** Diffuse albedo: dielectric keeps color, metal has no diffuse. */
-  get diffuseColor(): TSLNode {
-    return vec3(this.baseColor).mul(float(1).sub(this.metalness));
+  get diffuseColor(): Node<"vec3"> {
+    return this.baseColor.rgb.mul(float(1).sub(this.metalness));
   }
 
   /** Specular reflectance at normal incidence: 0.04 for dielectrics, albedo for metals. */
-  get f0(): TSLNode {
-    return mix(vec3(0.04), vec3(this.baseColor), this.metalness);
+  get f0(): Node<"vec3"> {
+    return mix(vec3(0.04), this.baseColor.rgb, this.metalness);
   }
 
   setBaseColor(hex: string): void {

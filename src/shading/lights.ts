@@ -1,5 +1,8 @@
 import { vec3 } from "three/tsl";
-import { shadeLight, type TSLNode } from "./brdf";
+import type Node from "three/src/nodes/core/Node.js";
+import type UniformNode from "three/src/nodes/core/UniformNode.js";
+import type { Matrix3 } from "three";
+import { shadeLight } from "./brdf";
 import type { MaterialParams } from "./material-params";
 
 /** A directional light defined in camera space (direction points toward the light). */
@@ -33,17 +36,17 @@ function normalize3(v: [number, number, number]): [number, number, number] {
  */
 export function accumulateLighting(
   material: MaterialParams,
-  mat: TSLNode,
-  normal: TSLNode,
-  viewDir: TSLNode,
+  mat: UniformNode<"mat3", Matrix3>,
+  normal: Node<"vec3">,
+  viewDir: Node<"vec3">,
   lights: DirLight[] = DEFAULT_LIGHTS,
-): TSLNode {
+): Node<"vec3"> {
   const diffuseColor = material.diffuseColor;
   const f0 = material.f0;
   const roughness = material.roughness;
 
   // Ambient/hemispheric fill so unlit sides are not pure black.
-  let acc: TSLNode = diffuseColor.mul(vec3(...AMBIENT));
+  let acc: Node<"vec3"> = diffuseColor.mul(vec3(...AMBIENT));
 
   for (const light of lights) {
     const lightDir = mat.mul(vec3(...normalize3(light.dir))).normalize();

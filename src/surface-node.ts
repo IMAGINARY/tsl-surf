@@ -1,4 +1,18 @@
-import { Fn, vec2, vec3, vec4, float, uv, Loop, If, select } from "three/tsl";
+import {
+  Fn,
+  vec2,
+  vec3,
+  vec4,
+  float,
+  uv,
+  add,
+  Loop,
+  If,
+  select,
+} from "three/tsl";
+import type Node from "three/src/nodes/core/Node.js";
+import type UniformNode from "three/src/nodes/core/UniformNode.js";
+import type { Matrix3 } from "three";
 import { compileToTSL, type TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import { faceForwardNormal } from "./shading/normal";
@@ -13,7 +27,7 @@ export interface SurfaceConfig {
   /** Parameter name → TSL uniform node. */
   params: Record<string, TSLNode>;
   zoom: TSLNode; // float uniform
-  mat: TSLNode; // mat3 uniform (camera rotation)
+  mat: UniformNode<"mat3", Matrix3>; // camera rotation
   aspect: TSLNode; // float uniform (width / height)
   material: MaterialParams;
   degree: number; // N
@@ -44,13 +58,13 @@ export interface SurfaceConfig {
  *
  * Returns a vec4 node with straight (non-premultiplied) alpha.
  */
-export function buildSurfaceColorNode(cfg: SurfaceConfig): TSLNode {
+export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   const { ast, gradAst, params, zoom, mat, aspect, material } = cfg;
   const { degree: N, nodes: li, B, B3 } = cfg;
   const maxSteps = Math.min(N * 8, 80);
 
   // F(point) = fun(point / zoom); point is in ray space.
-  const evalF = (point: TSLNode): TSLNode => {
+  const evalF = (point: Node<"vec3">): TSLNode => {
     const ctx = {
       x: point.x.div(zoom),
       y: point.y.div(zoom),
@@ -60,7 +74,7 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): TSLNode {
     return compileToTSL(ast, ctx);
   };
 
-  const evalGrad = (point: TSLNode): TSLNode => {
+  const evalGrad = (point: Node<"vec3">): Node<"vec3"> => {
     const ctx = {
       x: point.x.div(zoom),
       y: point.y.div(zoom),
@@ -83,10 +97,10 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): TSLNode {
     ).toVar();
 
     // ray(pixel, t) = mat * ((t + d) * (pixel.x, pixel.y, 1) + (0, 0, -d))
-    const ray = (t: TSLNode): TSLNode =>
+    const ray = (t: TSLNode | number): Node<"vec3"> =>
       mat.mul(
         vec3(pixel.x, pixel.y, 1.0)
-          .mul(float(t).add(CAMERA_DIST))
+          .mul(add(t, CAMERA_DIST))
           .add(vec3(0.0, 0.0, -CAMERA_DIST)),
       );
 
@@ -177,7 +191,7 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): TSLNode {
     };
 
     // over-composite one shaded intersection into the premultiplied color var
-    const updateColor = (color: TSLNode, dst: TSLNode): void => {
+    const updateColor = (color: Node<"vec4">, dst: TSLNode): void => {
       const hit = ray(dst);
       const normal = faceForwardNormal(evalGrad(hit), viewDir);
       const shade = accumulateLighting(material, mat, normal, viewDir);

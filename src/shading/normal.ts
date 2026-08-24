@@ -1,4 +1,4 @@
-import type { TSLNode } from "./brdf";
+import type Node from "three/src/nodes/core/Node.js";
 
 /**
  * Orient the gradient-derived normal to face the viewer so that whichever side
@@ -6,9 +6,9 @@ import type { TSLNode } from "./brdf";
  * reference's two-sided normal handling.
  */
 export function faceForwardNormal(
-  gradient: TSLNode,
-  viewDir: TSLNode,
-): TSLNode {
+  gradient: Node<"vec3">,
+  viewDir: Node<"vec3">,
+): Node<"vec3"> {
   const n = gradient.normalize();
   // Flip when pointing away from the camera (n·v < 0).
   const s = n.dot(viewDir).sign();

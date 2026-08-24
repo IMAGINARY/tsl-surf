@@ -1,12 +1,13 @@
 import { Scene, OrthographicCamera, Mesh, PlaneGeometry, Color } from "three";
+import type { Material } from "three";
 import { WebGPURenderer } from "three/webgpu";
 
 export interface ScreenRenderer {
-  renderer: any;
-  scene: any;
-  camera: any;
-  mesh: any;
-  setMaterial(material: any): void;
+  renderer: WebGPURenderer;
+  scene: Scene;
+  camera: OrthographicCamera;
+  mesh: Mesh<PlaneGeometry, Material>;
+  setMaterial(material: Material): void;
   resize(): void;
 }
 
@@ -17,7 +18,7 @@ export interface ScreenRenderer {
  */
 export async function createScreenRenderer(
   container: HTMLElement,
-  initialMaterial: any,
+  initialMaterial: Material,
 ): Promise<ScreenRenderer> {
   const renderer = new WebGPURenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -44,7 +45,7 @@ export async function createScreenRenderer(
     scene,
     camera,
     mesh,
-    setMaterial(material: any) {
+    setMaterial(material: Material) {
       mesh.material = material;
     },
     resize,

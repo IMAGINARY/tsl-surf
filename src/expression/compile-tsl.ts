@@ -1,9 +1,44 @@
 import { float } from "three/tsl";
-import type { GenNode } from "./ast";
-import { FUNCTIONS } from "./ast";
+import type Node from "three/src/nodes/core/Node.js";
+import type { FuncName, GenNode } from "./ast";
 
-/** Anything TSL treats as a node/number. Kept loose to avoid TSL type friction. */
-export type TSLNode = any;
+/** Scalar TSL expression node. */
+export type TSLNode = Node<"float">;
+
+type UnaryMethod = (n: TSLNode) => TSLNode;
+
+/** Typed dispatch table matching `FUNCTIONS[name].tsl` to the TSL method. */
+const TSL_FUNCS: Record<FuncName, UnaryMethod> = {
+  sqrt: (n) => n.sqrt(),
+  cbrt: (n) => n.cbrt(),
+  inversesqrt: (n) => n.inverseSqrt(),
+  abs: (n) => n.abs(),
+  sign: (n) => n.sign(),
+  floor: (n) => n.floor(),
+  ceil: (n) => n.ceil(),
+  round: (n) => n.round(),
+  trunc: (n) => n.trunc(),
+  fract: (n) => n.fract(),
+  saturate: (n) => n.saturate(),
+  exp: (n) => n.exp(),
+  exp2: (n) => n.exp2(),
+  log: (n) => n.log(),
+  log2: (n) => n.log2(),
+  sin: (n) => n.sin(),
+  cos: (n) => n.cos(),
+  tan: (n) => n.tan(),
+  asin: (n) => n.asin(),
+  acos: (n) => n.acos(),
+  atan: (n) => n.atan(),
+  sinh: (n) => n.sinh(),
+  cosh: (n) => n.cosh(),
+  tanh: (n) => n.tanh(),
+  asinh: (n) => n.asinh(),
+  acosh: (n) => n.acosh(),
+  atanh: (n) => n.atanh(),
+  radians: (n) => n.radians(),
+  degrees: (n) => n.degrees(),
+};
 
 export interface CompileContext {
   x: TSLNode;
@@ -59,7 +94,7 @@ export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
     }
     case "func": {
       const arg = compileToTSL(node.arg, ctx);
-      return arg[FUNCTIONS[node.name].tsl]();
+      return TSL_FUNCS[node.name](arg);
     }
   }
 }

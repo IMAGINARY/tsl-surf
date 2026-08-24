@@ -1,4 +1,5 @@
 import { uniform, float } from "three/tsl";
+import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 
 import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
@@ -15,7 +16,7 @@ import { MaterialParams } from "./shading/material-params";
 import { CameraController } from "./camera-rotation";
 import { createScreenRenderer } from "./renderer";
 import { ParameterPanel } from "./ui";
-import type { TSLNode } from "./shading/brdf";
+import type { TSLNode } from "./expression/compile-tsl";
 
 // Surface bootstrap errors for headless verification / debugging.
 window.addEventListener("error", (e) => {
@@ -53,12 +54,12 @@ const zoomU = uniform(Number(zoomInput.value));
 const aspectU = uniform(1);
 const material = new MaterialParams();
 const cam = new CameraController(view);
-const paramUniforms = new Map<string, ReturnType<typeof uniform>>();
+const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
 let approxDegree = Number(approxDegInput.value);
-let currentMaterial: any = null;
+let currentMaterial: MeshBasicNodeMaterial | null = null;
 
 const panel = new ParameterPanel(paramsEl, (name, value) => {
   const u = paramUniforms.get(name);
@@ -149,7 +150,7 @@ function rebuild(): void {
 
 // --- bootstrap ---
 const placeholder = new MeshBasicNodeMaterial();
-placeholder.colorNode = float(0) as unknown as TSLNode;
+placeholder.colorNode = float(0);
 const screen = await createScreenRenderer(view, placeholder);
 
 function updateAspect(): void {
