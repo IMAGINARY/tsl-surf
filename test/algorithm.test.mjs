@@ -5,7 +5,14 @@ import {
 } from "../src/expression/parser.ts";
 import { ErrorCode } from "../src/expression/errors.ts";
 import { tokenize, TokenKind } from "../src/expression/tokenizer.ts";
-import { collectParams, FUNCTIONS } from "../src/expression/ast.ts";
+import * as A from "../src/expression/ast.ts";
+import {
+  collectParams,
+  FUNCTIONS,
+  asConst,
+  asPoly,
+  isConstantInSpace,
+} from "../src/expression/ast.ts";
 import { totalDegree, polyDegree } from "../src/expression/degree.ts";
 import { gradient, differentiate } from "../src/expression/differentiate.ts";
 import {
@@ -101,6 +108,83 @@ check("sphere degree 2", totalDegree(poly("x^2+y^2+z^2-1")) === 2);
   check(
     "polynomial: node usable",
     approx(evalAst(p.node, { x: 2, a: 1 }), 3, 1e-12),
+  );
+}
+
+// --- sub-expression ref nodes (ast machinery; parser support is step 3) ---
+{
+  const envOf = (defs) => (name) => defs[name];
+
+  // node kind + ctor
+  const r = A.ref("p");
+  check("ref: kind", r.kind === "ref");
+  check("ref: name", r.name === "p");
+
+  // asConst narrowing with environment
+  const c1 = asConst(A.ref("n"), envOf({ n: A.num(6) }));
+  check("asConst ref: const body narrows", c1 !== null);
+  check(
+    "asConst ref: stays a ref (body not inlined)",
+    c1 !== null && c1.kind === "ref" && c1.name === "n",
+  );
+  check("asConst ref: no resolver -> null", asConst(A.ref("n")) === null);
+  check(
+    "asConst ref: unknown name -> null",
+    asConst(A.ref("n"), envOf({})) === null,
+  );
+  check(
+    "asConst ref: spatial body -> null",
+    asConst(A.ref("p"), envOf({ p: A.variable("x") })) === null,
+  );
+
+  // asPoly narrowing with environment
+  const p1 = asPoly(
+    A.add(A.ref("p"), A.variable("z")),
+    envOf({ p: A.mul(A.variable("x"), A.variable("y")) }),
+  );
+  check("asPoly ref: poly body narrows", p1 !== null);
+  check(
+    "asPoly ref: ref child survives",
+    p1 !== null && p1.kind === "add" && p1.a.kind === "ref",
+  );
+  check(
+    "asPoly ref: general body -> null",
+    asPoly(A.ref("g"), envOf({ g: A.func("sin", A.variable("x")) })) === null,
+  );
+  check("asPoly ref: no resolver -> null", asPoly(A.ref("p")) === null);
+
+  // collectParams resolves refs transitively through the environment
+  const chain = envOf({
+    n: A.param("a"),
+    m: A.add(A.param("b"), A.ref("n")),
+  });
+  const out = collectParams(A.add(A.ref("n"), A.ref("m")), new Set(), chain);
+  check(
+    "collectParams ref: transitive {a,b}",
+    out.size === 2 && out.has("a") && out.has("b"),
+  );
+  const bare = collectParams(A.ref("n"));
+  check("collectParams ref: no resolver adds nothing", bare.size === 0);
+
+  // isConstantInSpace honors the resolver too
+  check(
+    "isConstantInSpace ref: const def",
+    isConstantInSpace(A.ref("n"), envOf({ n: A.num(6) })) === true,
+  );
+  check(
+    "isConstantInSpace ref: spatial def",
+    isConstantInSpace(A.ref("p"), envOf({ p: A.variable("x") })) === false,
+  );
+
+  // new error codes exist
+  check("ErrorCode.ReservedName", ErrorCode.ReservedName === "reserved-name");
+  check(
+    "ErrorCode.DuplicateName",
+    ErrorCode.DuplicateName === "duplicate-name",
+  );
+  check(
+    "ErrorCode.SelfReference",
+    ErrorCode.SelfReference === "self-reference",
   );
 }
 

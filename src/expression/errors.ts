@@ -22,6 +22,12 @@ export enum ErrorCode {
   EmptyExpression = "empty-expression",
   /** Semantic: the expression contains no x/y/z, so it describes no surface. */
   NotASurface = "not-a-surface",
+  /** Semantic: `x`, `y` or `z` used as a sub-expression name. */
+  ReservedName = "reserved-name",
+  /** Semantic: a sub-expression name defined twice. */
+  DuplicateName = "duplicate-name",
+  /** Semantic: a name used in its own definition's right-hand side. */
+  SelfReference = "self-reference",
 }
 
 /** Render `message` followed by the input line and a caret under `pos`. */

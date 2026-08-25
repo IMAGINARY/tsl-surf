@@ -111,6 +111,12 @@ export function differentiate(node: GenNode, v: Var): GenNode {
       return A.num(0);
     case "var":
       return A.num(node.name === v ? 1 : 0);
+    case "ref":
+      // Differentiating a ref needs its definition body; resolution lands
+      // with the parser in step 3. A ref reaching here is an internal error.
+      throw new Error(
+        `Unresolved sub-expression reference '${node.name}' during differentiation.`,
+      );
     case "neg":
       return sNeg(differentiate(node.arg, v));
     case "add":

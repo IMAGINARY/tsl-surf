@@ -76,6 +76,12 @@ export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
     }
     case "var":
       return ctx[node.name];
+    case "ref":
+      // Refs are resolved before compilation (step 3 wires the parser's
+      // definitions in); a ref reaching here is an internal error.
+      throw new Error(
+        `Unresolved sub-expression reference '${node.name}' during TSL compilation.`,
+      );
     case "neg":
       return compileToTSL(node.arg, ctx).negate();
     case "add":

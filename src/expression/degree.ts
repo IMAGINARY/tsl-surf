@@ -17,6 +17,10 @@ export function polyDegree(node: GenNode): number | null {
       return 0;
     case "var":
       return 1;
+    case "ref":
+      // A ref's degree is its definition's degree; resolution lands with the
+      // parser in step 3. Conservative: unknown here means not a polynomial.
+      return null;
     case "neg":
       return polyDegree(node.arg);
     case "add":
