@@ -3,6 +3,9 @@ import {
   PerspectiveCamera,
   Mesh,
   BoxGeometry,
+  EdgesGeometry,
+  LineSegments,
+  LineBasicMaterial,
   Color,
   Matrix4,
 } from "three";
@@ -15,6 +18,7 @@ export interface ScreenRenderer {
   camera: PerspectiveCamera;
   mesh: Mesh<BoxGeometry, Material>;
   setMaterial(material: Material): void;
+  setProxyVisible(visible: boolean): void;
   resize(): void;
 }
 
@@ -68,6 +72,15 @@ export async function createScreenRenderer(
   const mesh = new Mesh(new BoxGeometry(2, 2, 2), initialMaterial);
   scene.add(mesh);
 
+  // Edge outline of the proxy box, shown on demand. Added as a child of the
+  // surface mesh so it inherits any future box transform.
+  const proxyEdges = new LineSegments(
+    new EdgesGeometry(mesh.geometry),
+    new LineBasicMaterial({ color: 0x8888aa }),
+  );
+  proxyEdges.visible = false;
+  mesh.add(proxyEdges);
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -84,6 +97,9 @@ export async function createScreenRenderer(
     mesh,
     setMaterial(material: Material) {
       mesh.material = material;
+    },
+    setProxyVisible(visible: boolean) {
+      proxyEdges.visible = visible;
     },
     resize,
   };

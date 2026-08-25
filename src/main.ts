@@ -38,6 +38,7 @@ const colorInput = document.getElementById("color") as HTMLInputElement;
 const metalInput = document.getElementById("metalness") as HTMLInputElement;
 const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
+const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const approxDegInput = document.getElementById(
   "approx-degree",
@@ -188,6 +189,9 @@ roughInput.addEventListener("input", () => {
 });
 twoSidedInput.addEventListener("change", () =>
   material.setTwoSided(twoSidedInput.checked),
+);
+proxyInput.addEventListener("change", () =>
+  screen.setProxyVisible(proxyInput.checked),
 );
 
 window.addEventListener("resize", () => {
