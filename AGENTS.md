@@ -5,6 +5,12 @@ what the app does. This file records the **non-obvious invariants** that keep
 the TSL shader correct and compilable — most bugs here come from violating one
 of them.
 
+## Commits
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`type: subject`, e.g. `feat: ...`, `fix: ...`, `chore: ...`). Keep subjects
+short and imperative.
+
 ## Mental model
 
 Pipeline: **text → AST → TSL node graph** assembled into one fragment color node

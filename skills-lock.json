@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "skills": {
+    "conventional-commits": {
+      "source": "smithery.ai",
+      "sourceUrl": "https://smithery.ai/skills/dgalarza/conventional-commits",
+      "sourceType": "well-known",
+      "computedHash": "9933c4ed8509de60bb0554305d9cda44cc2c35f39f2f1c5d79a8e7b551c402fa",
+      "wellKnownDigest": "sha256:7e09a7e543b8fee2d67a4ec9a010c1104b4a9e74db74c361428c902736a9a0e9"
+    }
+  }
+}
