@@ -2,6 +2,7 @@ import {
   Scene,
   PerspectiveCamera,
   Mesh,
+  MeshBasicMaterial,
   BoxGeometry,
   SphereGeometry,
   EdgesGeometry,
@@ -13,6 +14,7 @@ import {
 } from "three";
 import type { Material } from "three";
 import { WebGPURenderer } from "three/webgpu";
+import { DEFAULT_LIGHTS } from "./shading/lights";
 
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
@@ -22,6 +24,8 @@ export interface ScreenRenderer {
   setMaterial(material: Material): void;
   setProxyVisible(visible: boolean): void;
   setClipVisible(visible: boolean): void;
+  /** Show/hide the marker of light `index` in the default rig. */
+  setLightVisible(index: number, visible: boolean): void;
   resize(): void;
 }
 
@@ -94,6 +98,32 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
+  // Markers for the camera-space directional rig (see shading/lights.ts).
+  // Parented to the camera so they follow the headlamp rig as it orbits.
+  // Unlit basic material: these are indicators, not lit geometry. Placed at a
+  // fixed distance along each light's direction (directionals have no true
+  // position); later sessions will make this the handle for moving lights.
+  scene.add(camera);
+  const markerGeo = new SphereGeometry(0.04, 16, 12);
+  const lightMarkers = DEFAULT_LIGHTS.map((light) => {
+    const [r, g, b] = light.color;
+    const marker = new Mesh(
+      markerGeo,
+      new MeshBasicMaterial({
+        color: new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1)),
+      }),
+    );
+    const l = Math.hypot(...light.dir) || 1;
+    marker.position.set(
+      (light.dir[0] / l) * 1.6,
+      (light.dir[1] / l) * 1.6,
+      (light.dir[2] / l) * 1.6,
+    );
+    marker.visible = false;
+    camera.add(marker);
+    return marker;
+  });
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -116,6 +146,10 @@ export async function createScreenRenderer(
     },
     setClipVisible(visible: boolean) {
       clipEdges.visible = visible;
+    },
+    setLightVisible(index: number, visible: boolean) {
+      const marker = lightMarkers[index];
+      if (marker) marker.visible = visible;
     },
     resize,
   };

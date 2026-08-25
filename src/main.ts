@@ -40,6 +40,9 @@ const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
+const lightInputs = [0, 1, 2].map(
+  (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
+);
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const approxDegInput = document.getElementById(
   "approx-degree",
@@ -199,6 +202,11 @@ proxyInput.addEventListener("change", () =>
 clipInput.addEventListener("change", () =>
   screen.setClipVisible(clipInput.checked),
 );
+lightInputs.forEach((input, i) =>
+  input.addEventListener("change", () =>
+    screen.setLightVisible(i, input.checked),
+  ),
+);
 
 window.addEventListener("resize", () => {
   screen.resize();
@@ -208,6 +216,7 @@ window.addEventListener("resize", () => {
 // --- init ---
 screen.setProxyVisible(proxyInput.checked);
 screen.setClipVisible(clipInput.checked);
+lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
 material.setBaseColor(colorInput.value);
 material.setMetalness(Number(metalInput.value));
 material.setRoughness(Number(roughInput.value));
