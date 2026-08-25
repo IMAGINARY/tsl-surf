@@ -1,7 +1,11 @@
 import { Fn, vec3, vec4, depth } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { compileToTSL, type TSLNode } from "./expression/compile-tsl";
+import {
+  compileProgram,
+  type DefinitionTSL,
+  type TSLNode,
+} from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import {
   buildRootFinderTSL,
@@ -14,6 +18,8 @@ import {
 export interface SurfaceConfig {
   ast: GenNode;
   gradAst: [GenNode, GenNode, GenNode];
+  /** Sub-expression definitions in source order (bodies may ref earlier defs). */
+  defs: readonly DefinitionTSL[];
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
   material: MaterialParams;
@@ -39,7 +45,7 @@ export interface SurfaceConfig {
  * invariants).
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const { ast, gradAst, params, zoom, material } = cfg;
+  const { ast, gradAst, defs, params, zoom, material } = cfg;
   const { degree: N, nodes: li, B, B3 } = cfg;
 
   const finder = buildRootFinderTSL({
@@ -57,7 +63,7 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
       z: point.z.div(zoom),
       params,
     };
-    return compileToTSL(ast, ctx);
+    return compileProgram(defs, [ast], ctx)[0];
   };
 
   const evalGrad = (point: Vec3Node): Vec3Node => {
@@ -67,11 +73,8 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
       z: point.z.div(zoom),
       params,
     };
-    return vec3(
-      compileToTSL(gradAst[0], ctx),
-      compileToTSL(gradAst[1], ctx),
-      compileToTSL(gradAst[2], ctx),
-    );
+    const [gx, gy, gz] = compileProgram(defs, gradAst, ctx);
+    return vec3(gx, gy, gz);
   };
 
   const surfaceColor = Fn(() => {
