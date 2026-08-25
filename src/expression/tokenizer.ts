@@ -10,6 +10,8 @@ export enum TokenKind {
   Caret = "caret",
   LParen = "lparen",
   RParen = "rparen",
+  Semicolon = "semicolon",
+  Equals = "equals",
   Eof = "eof",
 }
 
@@ -33,12 +35,15 @@ const SINGLE: Record<string, TokenKind> = {
   "^": TokenKind.Caret,
   "(": TokenKind.LParen,
   ")": TokenKind.RParen,
+  ";": TokenKind.Semicolon,
+  "=": TokenKind.Equals,
 };
 
 /**
  * Splits an expression string into tokens. Supports numbers (with optional
  * decimal point and exponent), identifiers (letters/digits/underscore starting
- * with a letter or underscore) and the arithmetic operators + - * / ^ ( ).
+ * with a letter or underscore), the arithmetic operators + - * / ^ ( ), and
+ * the sub-expression tokens ; and =.
  * Whitespace is skipped and never part of a token span; `start`/`end` are
  * offsets into the raw input, so carets align with the source the user typed.
  */

@@ -4,7 +4,7 @@ import {
   TokenizeError,
 } from "../src/expression/parser.ts";
 import { ErrorCode } from "../src/expression/errors.ts";
-import { tokenize } from "../src/expression/tokenizer.ts";
+import { tokenize, TokenKind } from "../src/expression/tokenizer.ts";
 import { collectParams, FUNCTIONS } from "../src/expression/ast.ts";
 import { totalDegree, polyDegree } from "../src/expression/degree.ts";
 import { gradient, differentiate } from "../src/expression/differentiate.ts";
@@ -499,6 +499,61 @@ check(
     toks[2].start === 7 && toks[2].end === 9 && toks[2].value === "ab",
   );
   check("tok: eof at end", toks[3].start === 10 && toks[3].end === 10);
+
+  // sub-expression tokens: ';' and '='
+  const subt = tokenize("n=6; x^n");
+  check(
+    "tok: sub ident n",
+    subt[0].type === TokenKind.Ident &&
+      subt[0].value === "n" &&
+      subt[0].start === 0 &&
+      subt[0].end === 1,
+  );
+  check(
+    "tok: sub equals",
+    subt[1].type === TokenKind.Equals &&
+      subt[1].value === "=" &&
+      subt[1].start === 1 &&
+      subt[1].end === 2,
+  );
+  check(
+    "tok: sub num 6",
+    subt[2].type === TokenKind.Num &&
+      subt[2].value === "6" &&
+      subt[2].start === 2 &&
+      subt[2].end === 3,
+  );
+  check(
+    "tok: sub semicolon",
+    subt[3].type === TokenKind.Semicolon &&
+      subt[3].value === ";" &&
+      subt[3].start === 3 &&
+      subt[3].end === 4,
+  );
+  check(
+    "tok: sub ident x",
+    subt[4].type === TokenKind.Ident &&
+      subt[4].value === "x" &&
+      subt[4].start === 5 &&
+      subt[4].end === 6,
+  );
+  check(
+    "tok: sub caret",
+    subt[5].type === TokenKind.Caret &&
+      subt[5].start === 6 &&
+      subt[5].end === 7,
+  );
+  check(
+    "tok: sub ident n 2",
+    subt[6].type === TokenKind.Ident &&
+      subt[6].value === "n" &&
+      subt[6].start === 7 &&
+      subt[6].end === 8,
+  );
+  check(
+    "tok: sub eof",
+    subt[7].type === TokenKind.Eof && subt[7].start === 8 && subt[7].end === 8,
+  );
 
   // AST spans: root covers the trimmed expression, children line up with tokens
   const root = parseExpression("x + 2*y").node;
