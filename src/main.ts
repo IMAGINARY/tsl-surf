@@ -54,6 +54,7 @@ const approxDegInput = document.getElementById(
   "approx-degree",
 ) as HTMLInputElement;
 const approxNote = document.getElementById("approx-note")!;
+const degreeEl = document.getElementById("degree")!;
 
 const zoomVal = document.getElementById("zoom-val")!;
 const alphaVal = document.getElementById("alpha-val")!;
@@ -104,6 +105,7 @@ function rebuild(): void {
     // General (non-polynomial) expressions are approximated by a fixed-degree
     // polynomial interpolant along each ray; N is the configurable fallback.
     const N = polyDegree(ast) ?? approxDegree;
+    degreeEl.textContent = expr.type === "general" ? `∞ (${N})` : String(N);
     approxNote.style.display = expr.type === "general" ? "" : "none";
 
     const paramNames = [...collectParams(ast)].sort();
@@ -154,6 +156,7 @@ function rebuild(): void {
     showError(null);
   } catch (e) {
     showError(e);
+    degreeEl.textContent = "";
   }
 }
 
