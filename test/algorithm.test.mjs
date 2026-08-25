@@ -1,5 +1,6 @@
 import {
   parseExpression,
+  parseProgram,
   ParseError,
   TokenizeError,
 } from "../src/expression/parser.ts";
@@ -35,7 +36,8 @@ function approx(a, b, eps = 1e-9) {
 }
 
 // --- CPU evaluator mirroring compile-tsl semantics ---
-function evalAst(node, env) {
+// defs: optional map of sub-expression name -> definition body node (refs).
+function evalAst(node, env, defs = {}) {
   switch (node.kind) {
     case "num":
       return node.value;
@@ -43,24 +45,26 @@ function evalAst(node, env) {
       return env[node.name];
     case "var":
       return env[node.name];
+    case "ref":
+      return evalAst(defs[node.name], env, defs);
     case "neg":
-      return -evalAst(node.arg, env);
+      return -evalAst(node.arg, env, defs);
     case "add":
-      return evalAst(node.a, env) + evalAst(node.b, env);
+      return evalAst(node.a, env, defs) + evalAst(node.b, env, defs);
     case "sub":
-      return evalAst(node.a, env) - evalAst(node.b, env);
+      return evalAst(node.a, env, defs) - evalAst(node.b, env, defs);
     case "mul":
-      return evalAst(node.a, env) * evalAst(node.b, env);
+      return evalAst(node.a, env, defs) * evalAst(node.b, env, defs);
     case "div":
-      return evalAst(node.a, env) / evalAst(node.b, env);
+      return evalAst(node.a, env, defs) / evalAst(node.b, env, defs);
     case "pow": {
-      const b = evalAst(node.base, env);
+      const b = evalAst(node.base, env, defs);
       const e =
-        typeof node.exp === "number" ? node.exp : evalAst(node.exp, env);
+        typeof node.exp === "number" ? node.exp : evalAst(node.exp, env, defs);
       return b ** e;
     }
     case "func":
-      return FUNCTIONS[node.name].math(evalAst(node.arg, env));
+      return FUNCTIONS[node.name].math(evalAst(node.arg, env, defs));
   }
 }
 
@@ -672,6 +676,151 @@ check(
   // differentiated nodes are synthetic: no userdata
   const [gx] = gradient(parseExpression("x^2 + y").node);
   check("span: differentiated nodes have no data", gx.data === undefined);
+}
+
+// --- sub-expression programs (parseProgram) ---
+{
+  const defsEnv = (prog) =>
+    Object.fromEntries(prog.defs.map((d) => [d.name, d.expr.node]));
+  const countRefs = (node) => {
+    let n = node.kind === "ref" ? 1 : 0;
+    for (const k of ["arg", "a", "b", "base"])
+      if (node[k]) n += countRefs(node[k]);
+    if (node.exp && typeof node.exp !== "number") n += countRefs(node.exp);
+    return n;
+  };
+  const grabProgram = (src) => {
+    try {
+      parseProgram(src);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+
+  // 1. constant def used as exponent
+  let prog = parseProgram("n=6; x^n + y^n + z^n - 1");
+  check("prog1: one def", prog.defs.length === 1);
+  check("prog1: def name n", prog.defs[0].name === "n");
+  check("prog1: def body constant", prog.defs[0].expr.type === "constant");
+  check("prog1: main polynomial", prog.expr.type === "polynomial");
+  // x^n folds to pow(x, 6) via the constant-ref exponent fast path — no refs
+  // remain in the exponent; refs stay only where bodies are not numeric.
+  check("prog1: exponents folded, no refs", countRefs(prog.expr.node) === 0);
+  check(
+    "prog1: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), -1),
+  );
+  check(
+    "prog1: eval on unit sphere",
+    approx(evalAst(prog.expr.node, { x: 1, y: 0, z: 0 }, defsEnv(prog)), 0),
+  );
+
+  // 2. polynomial def
+  prog = parseProgram("p=x^2+y^2; p+z^2-1");
+  check("prog2: def polynomial", prog.defs[0].expr.type === "polynomial");
+  check("prog2: main polynomial", prog.expr.type === "polynomial");
+  check("prog2: main refs p once", countRefs(prog.expr.node) === 1);
+  check(
+    "prog2: eval at (0,0,1)",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 1 }, defsEnv(prog)), 0),
+  );
+  check(
+    "prog2: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), -1),
+  );
+
+  // 3. spatial general def
+  prog = parseProgram("g=sin(x); g+y");
+  check("prog3: def general", prog.defs[0].expr.type === "general");
+  check("prog3: main general", prog.expr.type === "general");
+
+  // 4. defs are not params; unresolved names stay params
+  prog = parseProgram("k=2; x^k + c");
+  const resolve4 = (n) => prog.defs.find((d) => d.name === n)?.expr.node;
+  const params4 = [
+    ...collectParams(prog.expr.node, new Set(), resolve4),
+  ].sort();
+  check("prog4: params = [c]", params4.length === 1 && params4[0] === "c");
+
+  // 5. chained defs
+  prog = parseProgram("a=2; b=a*3; b+x");
+  check("prog5: two defs", prog.defs.length === 2);
+  check("prog5: b body references a", countRefs(prog.defs[1].expr.node) === 1);
+  check(
+    "prog5: eval at x=0",
+    approx(evalAst(prog.expr.node, { x: 0 }, defsEnv(prog)), 6),
+  );
+
+  // 6. integer fast path through a constant ref exponent
+  prog = parseProgram("n=6; x^n");
+  check(
+    "prog6: x^n is pow with exp 6",
+    prog.expr.node.kind === "pow" && prog.expr.node.exp === 6,
+  );
+
+  // 7. program errors
+  let e = grabProgram("x=1; x");
+  check(
+    "prog err: reserved x",
+    e instanceof ParseError && e.code === ErrorCode.ReservedName && e.pos === 0,
+  );
+
+  e = grabProgram("y=2; x");
+  check(
+    "prog err: reserved y",
+    e.code === ErrorCode.ReservedName && e.pos === 0,
+  );
+
+  e = grabProgram("n=1; n=2; x");
+  check(
+    "prog err: duplicate n",
+    e.code === ErrorCode.DuplicateName && e.pos === 5,
+  );
+
+  e = grabProgram("a=a+1; x");
+  check(
+    "prog err: self reference",
+    e.code === ErrorCode.SelfReference && e.pos === 0,
+  );
+
+  let exprErr = null;
+  try {
+    parseExpression("n=6; x");
+  } catch (err) {
+    exprErr = err;
+  }
+  check(
+    "prog err: parseExpression rejects defs",
+    exprErr !== null &&
+      exprErr.code === ErrorCode.UnexpectedToken &&
+      exprErr.pos === 1,
+  );
+
+  // 8. spans
+  prog = parseProgram("n = 6; x");
+  const sp = prog.defs[0].span;
+  check("prog spans: def name", sp.start === 0 && sp.end === 1);
+  check(
+    "prog spans: def body",
+    prog.defs[0].expr.node.data.span.start === 4 &&
+      prog.defs[0].expr.node.data.span.end === 5,
+  );
+  check(
+    "prog spans: main",
+    prog.expr.node.data.span.start === 7 && prog.expr.node.data.span.end === 8,
+  );
+
+  // 10. no main expression
+  e = grabProgram("n=6;");
+  check("prog err: missing main throws", e !== null);
+
+  // 11. empty main at leading semicolon
+  e = grabProgram(";x");
+  check(
+    "prog err: ;x unexpected token",
+    e !== null && e.code === ErrorCode.UnexpectedToken,
+  );
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);
