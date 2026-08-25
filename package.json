@@ -4,7 +4,7 @@
   "description": "Ray-traced implicit algebraic surface renderer using Three.js TSL",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --no-open",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
