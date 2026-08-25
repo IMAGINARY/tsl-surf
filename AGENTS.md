@@ -65,6 +65,16 @@ per-fragment ray-traced hit point. `material.normalNode` _does_ flow into
 `normalView`, but point/spot attenuation and specular view direction would be
 wrong. Keep lighting in our own loop.
 
+Lights are **world-space directionals**. Directions live in persistent
+`lightDirUniforms` (`src/shading/lights.ts`) — mutating them is value-level,
+no rebuild. The proxy spheres in `renderer.ts` (`screen.lightMarkers`) are
+scene-parented; a marker's normalized position **is** the light direction. A
+`TransformControls` gizmo in `main.ts` attaches to a clicked marker when the
+"manipulate lights" toggle is on and writes `marker.position.normalized()`
+into the uniform on `objectChange`. The gizmo must never fight
+`TrackballControls`: `dragging-changed` and the toggle manage
+`controls.enabled`.
+
 ## Expression language invariants
 
 The AST is a three-level hierarchy (`src/expression/ast.ts`):

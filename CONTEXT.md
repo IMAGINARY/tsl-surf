@@ -23,13 +23,13 @@ Domain vocabulary for tsl-surfer. Use these terms in code, docs, and review.
 - **box space** — the coordinate system of the expression F and the
   unit-sphere clip: the box's local frame. Rays are built per fragment from
   the live scene camera mapped through `modelWorldMatrixInverse`.
-- **headlamp rig** — the light setup: directions are defined in camera space
-  and rotated to world space by `cameraWorldMatrix`, so lighting is fixed
-  relative to the viewer while the camera orbits.
+- **light rig** — three world-space directional lights; directions live in
+  persistent `lightDirUniforms` and are editable at runtime via the
+  TransformControls gizmo on the proxy-sphere markers (value change).
 - **field scale** — the `zoom` uniform: scales F sampling (`F(point/zoom)`),
   i.e. grows/shrinks the surface. Distinct from camera dolly (moves the eye)
   and from box scale (object transform).
 - **structural change** — expression text or interpolation node type changed;
   requires a full rebuild of the node graph and material.
-- **value change** — parameter slider, zoom, alpha, material tweak; mutates a
-  persistent uniform only, no rebuild.
+- **value change** — parameter slider, zoom, alpha, material tweak, light
+  direction; mutates a persistent uniform only, no rebuild.

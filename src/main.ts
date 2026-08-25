@@ -2,6 +2,9 @@ import { uniform, float } from "three/tsl";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { Raycaster, Vector2, type Mesh } from "three";
+import { lightDirUniforms } from "./shading/lights";
 
 import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -43,6 +46,9 @@ const clipInput = document.getElementById("show-clip") as HTMLInputElement;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
 );
+const manipulateInput = document.getElementById(
+  "manipulate",
+) as HTMLInputElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const approxDegInput = document.getElementById(
   "approx-degree",
@@ -158,6 +164,65 @@ const screen = await createScreenRenderer(view, placeholder);
 const controls = new TrackballControls(screen.camera, view);
 controls.target.set(0, 0, 0);
 
+// --- light manipulation gizmo ---
+// One TransformControls, attached on demand to a light marker (the proxy
+// spheres in renderer.ts). Rotate+translate both allowed; only the marker's
+// normalized position matters — it IS the world-space light direction,
+// written live into lightDirUniforms (value-level change, no rebuild).
+const tcontrols = new TransformControls(
+  screen.camera,
+  screen.renderer.domElement,
+);
+const tcontrolsHelper = tcontrols.getHelper();
+screen.scene.add(tcontrolsHelper);
+tcontrols.detach();
+
+function syncLightFromMarker(marker: Mesh): void {
+  const i = marker.userData.lightIndex as number;
+  lightDirUniforms[i].value.copy(marker.position).normalize();
+}
+tcontrols.addEventListener("objectChange", () => {
+  const obj = tcontrols.object;
+  if (obj) syncLightFromMarker(obj as Mesh);
+});
+tcontrols.addEventListener("dragging-changed", (e) => {
+  // never let the gizmo and the trackball fight over the same drag
+  controls.enabled = !e.value && !manipulateInput.checked;
+});
+
+// Click-to-select: in manipulate mode, pick a visible marker to attach the
+// gizmo; clicking empty space detaches.
+const raycaster = new Raycaster();
+const pointer = new Vector2();
+screen.renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (!manipulateInput.checked || tcontrols.dragging) return;
+  const el = screen.renderer.domElement;
+  const rect = el.getBoundingClientRect();
+  pointer.set(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  raycaster.setFromCamera(pointer, screen.camera);
+  const hits = raycaster.intersectObjects(
+    screen.lightMarkers.filter((m) => m.visible),
+  );
+  if (hits.length > 0) tcontrols.attach(hits[0].object);
+  else tcontrols.detach();
+});
+
+function applyManipulateMode(): void {
+  if (manipulateInput.checked) {
+    // markers are the handles — force them visible while manipulating
+    controls.enabled = false;
+    lightInputs.forEach((_, i) => screen.setLightVisible(i, true));
+  } else {
+    tcontrols.detach();
+    controls.enabled = true;
+    lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
+  }
+}
+manipulateInput.addEventListener("change", applyManipulateMode);
+
 // --- control wiring ---
 exprInput.addEventListener("change", rebuild);
 nodesSelect.addEventListener("change", () => {
@@ -217,6 +282,7 @@ window.addEventListener("resize", () => {
 screen.setProxyVisible(proxyInput.checked);
 screen.setClipVisible(clipInput.checked);
 lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
+applyManipulateMode();
 material.setBaseColor(colorInput.value);
 material.setMetalness(Number(metalInput.value));
 material.setRoughness(Number(roughInput.value));

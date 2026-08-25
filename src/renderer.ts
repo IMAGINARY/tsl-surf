@@ -26,6 +26,8 @@ export interface ScreenRenderer {
   setClipVisible(visible: boolean): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
+  /** World-space marker spheres of the default light rig (gizmo handles). */
+  readonly lightMarkers: Mesh[];
   resize(): void;
 }
 
@@ -98,14 +100,13 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
-  // Markers for the camera-space directional rig (see shading/lights.ts).
-  // Parented to the camera so they follow the headlamp rig as it orbits.
-  // Unlit basic material: these are indicators, not lit geometry. Placed at a
-  // fixed distance along each light's direction (directionals have no true
-  // position); later sessions will make this the handle for moving lights.
+  // Markers for the world-space directional rig (see shading/lights.ts).
+  // Parented to the scene; their normalized position IS the light direction,
+  // so they double as handles for the TransformControls gizmo in main.ts.
+  // Unlit basic material: these are indicators/handles, not lit geometry.
   scene.add(camera);
-  const markerGeo = new SphereGeometry(0.04, 16, 12);
-  const lightMarkers = DEFAULT_LIGHTS.map((light) => {
+  const markerGeo = new SphereGeometry(0.07, 16, 12);
+  const lightMarkers = DEFAULT_LIGHTS.map((light, index) => {
     const [r, g, b] = light.color;
     const marker = new Mesh(
       markerGeo,
@@ -120,7 +121,8 @@ export async function createScreenRenderer(
       (light.dir[2] / l) * 1.6,
     );
     marker.visible = false;
-    camera.add(marker);
+    marker.userData.lightIndex = index;
+    scene.add(marker);
     return marker;
   });
 
@@ -138,6 +140,7 @@ export async function createScreenRenderer(
     scene,
     camera,
     mesh,
+    lightMarkers,
     setMaterial(material: Material) {
       mesh.material = material;
     },
