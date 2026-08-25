@@ -3,7 +3,9 @@ import {
   PerspectiveCamera,
   Mesh,
   BoxGeometry,
+  SphereGeometry,
   EdgesGeometry,
+  WireframeGeometry,
   LineSegments,
   LineBasicMaterial,
   Color,
@@ -19,6 +21,7 @@ export interface ScreenRenderer {
   mesh: Mesh<BoxGeometry, Material>;
   setMaterial(material: Material): void;
   setProxyVisible(visible: boolean): void;
+  setClipVisible(visible: boolean): void;
   resize(): void;
 }
 
@@ -81,6 +84,16 @@ export async function createScreenRenderer(
   proxyEdges.visible = false;
   mesh.add(proxyEdges);
 
+  // Wireframe of the unit-sphere clip (|r| = 1 in box-local space, see
+  // intersection/tsl.ts). Also a child of the mesh → box-local coords.
+  // Depth-correct: the surface writes hit depth, so lines in front occlude.
+  const clipEdges = new LineSegments(
+    new WireframeGeometry(new SphereGeometry(1, 24, 16)),
+    new LineBasicMaterial({ color: 0x88aa88 }),
+  );
+  clipEdges.visible = false;
+  mesh.add(clipEdges);
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -100,6 +113,9 @@ export async function createScreenRenderer(
     },
     setProxyVisible(visible: boolean) {
       proxyEdges.visible = visible;
+    },
+    setClipVisible(visible: boolean) {
+      clipEdges.visible = visible;
     },
     resize,
   };

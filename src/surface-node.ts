@@ -1,8 +1,12 @@
 import {
   Fn,
+  float,
   vec3,
   vec4,
   cameraPosition,
+  cameraProjectionMatrix,
+  cameraViewMatrix,
+  depth,
   positionLocal,
   modelWorldMatrix,
   modelWorldMatrixInverse,
@@ -104,6 +108,10 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
 
     // over-composite one shaded intersection into the premultiplied color var
     const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
+    // fragment depth of the nearest hit so far (1.0 = far plane / no hit);
+    // written to the built-in depth output so scene depth (wireframes etc.)
+    // occludes the surface at the hit point, not at the box face
+    const hitDepth = float(1.0).toVar();
     const updateColor = (point: Node<"vec3">): void => {
       const worldGrad = localToWorldDir.mul(evalGrad(point)).normalize();
       const normal = faceForwardNormal(worldGrad, viewDir);
@@ -115,11 +123,22 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
           color.a.mul(oneMinusA).add(alpha),
         ),
       );
+      // clip-space depth of this hit: P · V · M · point
+      const clipPos = cameraProjectionMatrix
+        .mul(cameraViewMatrix)
+        .mul(modelWorldMatrix)
+        .mul(vec4(point, 1.0));
+      hitDepth.assign(hitDepth.min(clipPos.z.div(clipPos.w)));
     };
 
     finder.find(ray, evalF, { backToFront: findAllRoots }, (_t, point) => {
       updateColor(point);
     });
+
+    // overwrites the default positionView-based depth (setupDepth runs before
+    // the color node, so this later assignment wins); toStack required: bare
+    // assigns at Fn top level are not emitted
+    depth.assign(hitDepth).toStack();
 
     // convert premultiplied → straight alpha for standard transparent blending
     const outA = color.a;

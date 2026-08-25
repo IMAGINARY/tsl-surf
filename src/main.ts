@@ -39,6 +39,7 @@ const metalInput = document.getElementById("metalness") as HTMLInputElement;
 const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
+const clipInput = document.getElementById("show-clip") as HTMLInputElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const approxDegInput = document.getElementById(
   "approx-degree",
@@ -134,7 +135,9 @@ function rebuild(): void {
     mat.colorNode = surf.rgb;
     mat.opacityNode = surf.a;
     mat.transparent = true;
-    mat.depthWrite = false;
+    // write hit depth (surface-node assigns the built-in depth output) so
+    // wireframe overlays and future scene objects occlude correctly
+    mat.depthWrite = true;
 
     screen.setMaterial(mat);
     if (currentMaterial) currentMaterial.dispose();
@@ -193,6 +196,9 @@ twoSidedInput.addEventListener("change", () =>
 proxyInput.addEventListener("change", () =>
   screen.setProxyVisible(proxyInput.checked),
 );
+clipInput.addEventListener("change", () =>
+  screen.setClipVisible(clipInput.checked),
+);
 
 window.addEventListener("resize", () => {
   screen.resize();
@@ -200,6 +206,8 @@ window.addEventListener("resize", () => {
 });
 
 // --- init ---
+screen.setProxyVisible(proxyInput.checked);
+screen.setClipVisible(clipInput.checked);
 material.setBaseColor(colorInput.value);
 material.setMetalness(Number(metalInput.value));
 material.setRoughness(Number(roughInput.value));
