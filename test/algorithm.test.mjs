@@ -823,5 +823,113 @@ check(
   );
 }
 
+// --- sub-expression resolution in degree + differentiation (step 4) ---
+{
+  const progEnv = (src) => {
+    const p = parseProgram(src);
+    const defs = Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node]));
+    const resolve = (name) => defs[name];
+    return { p, defs, resolve };
+  };
+  const fdDef = (node, env, v, defs) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...env, [v]: env[v] + h }, defs) -
+        evalAst(node, { ...env, [v]: env[v] - h }, defs)) /
+      (2 * h)
+    );
+  };
+  const countRefsIn = (node) => {
+    let n = node.kind === "ref" ? 1 : 0;
+    for (const k of ["arg", "a", "b", "base"])
+      if (node[k]) n += countRefsIn(node[k]);
+    if (node.exp && typeof node.exp !== "number") n += countRefsIn(node.exp);
+    return n;
+  };
+
+  // a) degree through refs
+  let { p, resolve } = progEnv("p=x^2+y^2; p+z^2-1");
+  check(
+    "ref degree: p+z^2-1 unresolved → null",
+    polyDegree(p.expr.node) === null,
+  );
+  check(
+    "ref degree: p+z^2-1 with resolve = 2",
+    polyDegree(p.expr.node, resolve) === 2,
+  );
+
+  ({ p, resolve } = progEnv("q=x^2; r=q+y^2; r+z^2-1"));
+  check(
+    "ref degree: chained q→r with resolve = 2",
+    polyDegree(p.expr.node, resolve) === 2,
+  );
+  check(
+    "ref degree: chained main stays polynomial",
+    p.expr.type === "polynomial",
+  );
+  check(
+    "ref degree: totalDegree with resolve = 2",
+    totalDegree(p.expr.node, resolve) === 2,
+  );
+
+  ({ p, resolve } = progEnv("g=sin(x); g+y"));
+  check(
+    "ref degree: general def → null",
+    polyDegree(p.expr.node, resolve) === null,
+  );
+
+  ({ p, resolve } = progEnv("a=x; b=a*a; c=b*b; c-1"));
+  check(
+    "ref degree: a=x,b=a*a,c=b*b → 4",
+    polyDegree(p.expr.node, resolve) === 4,
+  );
+
+  // b) differentiation through refs (finite differences vs evalAst with defs)
+  const gradCases = [
+    ["p=x^2+y^2; p+z^2-1", { x: 0.3, y: -0.7, z: 0.5 }],
+    ["k=2; x^k*y + z", { x: 0.5, y: 0.7, z: -0.1 }],
+    ["r=x*y; s=r*z; s+x", { x: 0.4, y: 0.5, z: 0.6 }],
+    ["p=x^2+y^2; p^2+z", { x: 0.3, y: -0.7, z: 0.5 }],
+  ];
+  for (const [src, env] of gradCases) {
+    const { p, defs, resolve } = progEnv(src);
+    const [gx, gy, gz] = gradient(p.expr.node, resolve);
+    for (const [v, g] of [
+      ["x", gx],
+      ["y", gy],
+      ["z", gz],
+    ]) {
+      check(
+        `ref grad ${src}: d${v}`,
+        approx(evalAst(g, env, defs), fdDef(p.expr.node, env, v, defs), 1e-4),
+      );
+    }
+  }
+
+  // surviving refs in the derivative tree: d(p^2)/dx keeps ref(p)
+  {
+    const { p, defs, resolve } = progEnv("p=x^2+y^2; p^2+z");
+    const dx = differentiate(p.expr.node, "x", resolve);
+    check("ref grad: derivative keeps ref(p)", countRefsIn(dx) >= 1);
+    check(
+      "ref grad: derivative evaluates with defs",
+      approx(
+        evalAst(dx, { x: 0.3, y: -0.7, z: 0.5 }, defs),
+        fdDef(p.expr.node, { x: 0.3, y: -0.7, z: 0.5 }, "x", defs),
+        1e-4,
+      ),
+    );
+  }
+
+  // c) unresolved ref still throws
+  let unresolvedThrew = false;
+  try {
+    differentiate(A.ref("nope"), "x");
+  } catch {
+    unresolvedThrew = true;
+  }
+  check("ref diff: unresolved ref throws", unresolvedThrew);
+}
+
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

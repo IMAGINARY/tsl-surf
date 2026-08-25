@@ -104,39 +104,54 @@ const FUNCDERIV: Record<FuncName, (g: GenNode) => GenNode> = {
  * variable `v`. Works on general (non-polynomial) expressions; the result is a
  * `GenNode` mirroring the analytic gradient used for the surface normal.
  */
-export function differentiate(node: GenNode, v: Var): GenNode {
+export function differentiate(
+  node: GenNode,
+  v: Var,
+  resolve?: A.Resolve,
+): GenNode {
   switch (node.kind) {
     case "num":
     case "param":
       return A.num(0);
     case "var":
       return A.num(node.name === v ? 1 : 0);
-    case "ref":
-      // Differentiating a ref needs its definition body; resolution lands
-      // with the parser in step 3. A ref reaching here is an internal error.
-      throw new Error(
-        `Unresolved sub-expression reference '${node.name}' during differentiation.`,
-      );
+    case "ref": {
+      // Differentiating a ref needs its definition body; without a resolver a
+      // ref reaching here is an internal error. The body may contain refs to
+      // earlier defs, which this recursion resolves the same way.
+      const body = resolve?.(node.name);
+      if (!body)
+        throw new Error(
+          `Unresolved sub-expression reference '${node.name}' during differentiation.`,
+        );
+      return differentiate(body, v, resolve);
+    }
     case "neg":
-      return sNeg(differentiate(node.arg, v));
+      return sNeg(differentiate(node.arg, v, resolve));
     case "add":
-      return sAdd(differentiate(node.a, v), differentiate(node.b, v));
+      return sAdd(
+        differentiate(node.a, v, resolve),
+        differentiate(node.b, v, resolve),
+      );
     case "sub":
-      return sSub(differentiate(node.a, v), differentiate(node.b, v));
+      return sSub(
+        differentiate(node.a, v, resolve),
+        differentiate(node.b, v, resolve),
+      );
     case "mul": {
       // (a*b)' = a'*b + a*b'
-      const da = differentiate(node.a, v);
-      const db = differentiate(node.b, v);
+      const da = differentiate(node.a, v, resolve);
+      const db = differentiate(node.b, v, resolve);
       return sAdd(sMul(da, node.b), sMul(node.a, db));
     }
     case "div": {
       // (a/b)' = (a'*b - a*b') / b^2
-      const da = differentiate(node.a, v);
-      const db = differentiate(node.b, v);
+      const da = differentiate(node.a, v, resolve);
+      const db = differentiate(node.b, v, resolve);
       return sDiv(sSub(sMul(da, node.b), sMul(node.a, db)), sPow(node.b, 2));
     }
     case "pow": {
-      const dbase = differentiate(node.base, v);
+      const dbase = differentiate(node.base, v, resolve);
       if (typeof node.exp === "number") {
         // (base^n)' = n * base^(n-1) * base'
         return sMul(
@@ -145,7 +160,7 @@ export function differentiate(node: GenNode, v: Var): GenNode {
         );
       }
       // (b^e)' = b^e * (e'*log(b) + e*b'/b)   — general TSL pow, b > 0
-      const dexp = differentiate(node.exp, v);
+      const dexp = differentiate(node.exp, v, resolve);
       return sMul(
         sPowGen(node.base, node.exp),
         sAdd(
@@ -156,17 +171,20 @@ export function differentiate(node: GenNode, v: Var): GenNode {
     }
     case "func": {
       // chain rule: f(g)' = f'(g) * g'
-      const darg = differentiate(node.arg, v);
+      const darg = differentiate(node.arg, v, resolve);
       return sMul(FUNCDERIV[node.name](node.arg), darg);
     }
   }
 }
 
 /** Gradient ∇f = (∂f/∂x, ∂f/∂y, ∂f/∂z). */
-export function gradient(node: GenNode): [GenNode, GenNode, GenNode] {
+export function gradient(
+  node: GenNode,
+  resolve?: A.Resolve,
+): [GenNode, GenNode, GenNode] {
   return [
-    differentiate(node, "x"),
-    differentiate(node, "y"),
-    differentiate(node, "z"),
+    differentiate(node, "x", resolve),
+    differentiate(node, "y", resolve),
+    differentiate(node, "z", resolve),
   ];
 }
