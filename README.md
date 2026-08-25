@@ -31,6 +31,12 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 
 - **Variables:** `x`, `y`, `z`. Any other letter (`a`, `b`, `t`, …) becomes a
   **live parameter** with its own slider.
+- **Sub-expressions:** prefix the equation with `name = expr;` definitions to
+  name reusable parts, e.g. `n=6; x^n + y^n + z^n - 1` or
+  `p=x^2+y^2; p+z^2-1`. Definitions see earlier definitions, the variables and
+  parameters; unknown names stay parameters. The names `x`, `y`, `z`,
+  redefinition and self-reference (`a=a+1`) are errors. Each definition is
+  evaluated once per shader invocation, no matter how often it is used.
 - **Operators:** `+ - * / ^`, unary minus, parentheses. Multiplication must
   always be explicit: `4*a`, `2*(x+1)`, `x*y*z`. Juxtaposition (`4a`, `x x`) is
   a syntax error, and a bare multi-letter name like `xyz` is one parameter.
@@ -56,7 +62,7 @@ the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions.
 
-Examples to try: `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
+Examples to try: `n=6; x^n+y^n+z^n-1` (superellipsoid), `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
 negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
 `sin(4*x)+y^2+z^2-0.5`, `x^2+y^2+tanh(3*z)-z` or `(x^2+y^2-0.3)/(z^2+0.1)-1`.
 

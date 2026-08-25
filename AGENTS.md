@@ -93,7 +93,23 @@ preserves each node's `data`.
   uniforms at render time), `{type:'polynomial', node: PolyNode}` (contains
   x/y/z, well-defined total degree), or `{type:'general', node: GenNode}`
   (anything else: division by non-constants, functions on x/y/z, `^` with
-  non-integer or parameter exponents).
+  non-integer or parameter exponents). `parseExpression` rejects `;`/`=`;
+  the app uses `parseProgram` (below).
+- **Sub-expressions.** `parseProgram(input)` parses `(name = expr;)* expr` into
+  `{ defs, expr }`. Scope is sequential: a body sees earlier defs (emitted as
+  `ref` nodes), x/y/z and parameters — never later defs or itself
+  (`ReservedName` for x/y/z names, `DuplicateName`, `SelfReference`). A `ref`'s
+  category equals its definition body's category; narrowing survives refs
+  (bodies are never inlined). Analytic passes — `asConst`/`asPoly`,
+  `collectParams`, `polyDegree`, `differentiate` — take an optional trailing
+  `Resolve` callback `(name) => body | undefined` and look through refs
+  read-only; `evalNumeric` resolves refs too, so `n=6; x^n` keeps the integer
+  fast path (polynomial, degree 6). In the shader, `compileProgram(defs,
+mains, ctx)` (`compile-tsl.ts`) compiles each def body once per invocation
+  into a `.toVar()` in source order and refs read the var — **never substitute
+  a def body into a use site** (chains like `a=x+y; b=a*a; c=b*b` would explode
+  exponentially). Precondition: `compileProgram` must run inside an active
+  `Fn` body (invariant 3); `evalF`/`evalGrad` already do.
 - Constness/polynomial narrowing happens at parse time via `A.asConst` /
   `A.asPoly`, not by a post-pass. `pow` keeps a non-negative **integer literal**
   fast path (`exp: number`, repeated multiplication — robust for negative
