@@ -14,7 +14,7 @@ import {
 } from "three";
 import type { Material } from "three";
 import { WebGPURenderer } from "three/webgpu";
-import { DEFAULT_LIGHTS } from "./shading/lights";
+import { DEFAULT_LIGHTS } from "./rt/lights";
 
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
@@ -91,7 +91,7 @@ export async function createScreenRenderer(
   mesh.add(proxyEdges);
 
   // Wireframe of the unit-sphere clip (|r| = 1 in box-local space, see
-  // intersection/tsl.ts). Also a child of the mesh → box-local coords.
+  // rt/clip.ts). Also a child of the mesh → box-local coords.
   // Depth-correct: the surface writes hit depth, so lines in front occlude.
   const clipEdges = new LineSegments(
     new WireframeGeometry(new SphereGeometry(1, 24, 16)),
@@ -100,7 +100,7 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
-  // Markers for the world-space directional rig (see shading/lights.ts).
+  // Markers for the world-space directional rig (see rt/lights.ts).
   // Parented to the scene; their normalized position IS the light direction,
   // so they double as handles for the TransformControls gizmo in main.ts.
   // Unlit basic material: these are indicators/handles, not lit geometry.

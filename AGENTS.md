@@ -45,9 +45,10 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
    compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
-   the TSL finder adapter's `find`). Never call them at module top level.
+   the finder's `find` and the rt/ factory pieces). Never call them at module
+   top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
-   premultiplied (`updateColor`). The final node converts to straight alpha
+   premultiplied (`onHit` in `src/rt/shade.ts`). The final node converts to straight alpha
    (`rgb / max(a, ε)`) because the material uses normal transparent blending.
    Preserve this at the boundary.
 5. **Normal ignores the `1/zoom` chain-rule factor** — it is a uniform scale that
@@ -57,7 +58,7 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 ## Lighting: why we reuse functions, not the pipeline
 
 We call Three's low-level BSDF nodes (`BRDF_Lambert`, `F_Schlick`, `D_GGX`,
-`V_GGX_SmithCorrelated`) directly in `src/shading/brdf.ts`, feeding our own
+`V_GGX_SmithCorrelated`) directly in `src/rt/brdf.ts`, feeding our own
 normal, ray-based view direction and light list. We do **not** use the stock
 lights/`LightingModel` pipeline, because `positionView` is baked as a
 vertex-stage varying (`three/src/nodes/accessors/Position.js`) and cannot carry a
@@ -66,7 +67,7 @@ per-fragment ray-traced hit point. `material.normalNode` _does_ flow into
 wrong. Keep lighting in our own loop.
 
 Lights are **world-space directionals**. Directions live in persistent
-`lightDirUniforms` (`src/shading/lights.ts`) — mutating them is value-level,
+`lightDirUniforms` (`src/rt/lights.ts`) — mutating them is value-level,
 no rebuild. The proxy spheres in `renderer.ts` (`screen.lightMarkers`) are
 scene-parented; a marker's normalized position **is** the light direction. A
 `TransformControls` gizmo in `main.ts` attaches to a clicked marker when the
@@ -157,7 +158,7 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
   re-exported from `three/tsl`). Known upstream gaps, worked around with
-  documented casts in `src/shading/brdf.ts`: the BSDF helpers (`F_Schlick`,
+  documented casts in `src/rt/brdf.ts`: the BSDF helpers (`F_Schlick`,
   `D_GGX`, `V_GGX_SmithCorrelated`, `BRDF_Lambert`) return `OperatorNode`,
   which lacks method chaining — cast to `Node<"float">`. Also avoid
   `vec3(colorNode)` (no overload for `Node<"color">`); use the `.rgb` swizzle.
@@ -167,20 +168,22 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated
   `renderAsync()`.
-- The **intersection finder** (`src/intersection/`) is the single source of
-  truth for the intersection algorithm: unit-sphere clip, `nsign`, `bisectf`,
-  the `gets`/`next` heap helpers, and the DFS. Interface in `index.ts`; one
-  implementation — `tsl.ts` (unrolled TSL emission, runs inside the caller's
-  `Fn` body, fragment or compute context alike). There is no CPU adapter:
-  end-to-end root-finding is tested on the GPU (`npm run test:gpu`,
+- The **intersection finder** (`src/rt/`) is the single source of
+  truth for the intersection algorithm: unit-sphere clip (`clip.ts`), `nsign`
+  (`isolate.ts`), `bisectf` (`refine.ts`), the `gets`/`next` heap helpers and
+  the DFS (`traverse.ts`), composed by `finder.ts` (`buildRootFinderTSL`,
+  unrolled TSL emission, runs inside the caller's `Fn` body, fragment or
+  compute context alike). There is no CPU adapter: end-to-end root-finding is
+  tested on the GPU (`npm run test:gpu`,
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +
   buffer readback; cases live in `test/gpu/cases.mjs`). When editing the
   algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
   drop and hard to see — and extend `cases.mjs`.
-- `surface-node.ts` keeps ray setup (box-local rays from camera/position
-  built-ins) and shading (`updateColor` premultiplied compositing, normals and
-  view direction mapped to world space via `modelWorldMatrix.toMat3()`);
-  it calls the finder via `finder.find(ray, evalF, {backToFront}, onHit)`.
+- `surface-node.ts` is orchestration only: it builds the finder, the
+  box-local ray (`rt/ray.ts`), and the hit shader (`rt/shade.ts` —
+  premultiplied compositing, normals and view direction mapped to world space
+  via `modelWorldMatrix.toMat3()`); it calls the finder via
+  `finder.find(ray, evalF, {backToFront}, onHit)`.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

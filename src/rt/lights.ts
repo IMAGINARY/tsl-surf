@@ -3,7 +3,7 @@ import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import type { Vector3 } from "three";
 import { shadeLight } from "./brdf";
-import type { MaterialParams } from "./material-params";
+import type { MaterialParams } from "./material";
 
 /** A directional light defined in world space (direction points toward the light). */
 export interface DirLight {

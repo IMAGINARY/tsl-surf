@@ -93,6 +93,6 @@ changing a **parameter/zoom/material** value only updates a uniform.
 
 The `src/` tree is organized by concern: `expression/` (text → AST → TSL and
 symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
-`shading/` (BSDF, lights, normal, material params), plus `surface-node.ts` (the
+`rt/` (ray, clip, isolate, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `surface-node.ts` (the
 ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.

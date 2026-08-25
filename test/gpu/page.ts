@@ -22,7 +22,7 @@ import {
   buildInterpolation,
   quadraticClipMatrix,
 } from "../../src/algorithm/interpolation";
-import { buildRootFinderTSL } from "../../src/intersection/tsl";
+import { buildRootFinderTSL } from "../../src/rt/finder";
 import { CASES, MAX_ROOTS, STRIDE } from "./cases.mjs";
 
 declare global {

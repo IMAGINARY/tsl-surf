@@ -4,7 +4,7 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { Raycaster, Vector2, type Mesh } from "three";
-import { lightDirUniforms } from "./shading/lights";
+import { lightDirUniforms } from "./rt/lights";
 
 import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -16,7 +16,7 @@ import {
   type NodeType,
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
-import { MaterialParams } from "./shading/material-params";
+import { MaterialParams } from "./rt/material";
 import { createScreenRenderer } from "./renderer";
 import { ParameterPanel } from "./ui";
 import type { TSLNode } from "./expression/compile-tsl";

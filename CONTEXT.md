@@ -11,11 +11,11 @@ Domain vocabulary for tsl-surfer. Use these terms in code, docs, and review.
 - **intersection finder** — the module that, given a ray and the scalar field
   F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
   discriminant → Bernstein sign count → bisection → heap-index DFS
-  (`src/intersection/`). Two adapters: TSL (shader) and CPU (tests).
+  (`src/rt/`). The only consumer is the TSL shader path.
   Interface: `buildRootFinder({degree, nodes, B, B3, vec3}) → finder`;
   `finder.find(ray, F, {backToFront}, onHit)`.
 - **shading** — per-hit normal orientation, PBR lighting, and premultiplied
-  over-compositing (`src/shading/`, `updateColor` in `src/surface-node.ts`).
+  over-compositing (`src/rt/shade.ts`, `onHit`).
 - **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
   material renders on. It is the rasterization mask and the transform handle:
   the ray tracer runs in box-local space, so transforming the box transforms
