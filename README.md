@@ -20,6 +20,7 @@ npm install
 npm run dev        # Vite dev server
 npm run build      # type-check + production build
 npm test           # headless CPU tests for the math/parser (no GPU needed)
+npm run test:gpu   # GPU tests (headless Chrome; slower)
 ```
 
 Requires a browser with WebGPU or WebGL2. A GPU is only needed to _see_ the
