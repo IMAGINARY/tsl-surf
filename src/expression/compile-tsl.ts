@@ -46,6 +46,8 @@ export interface CompileContext {
   z: TSLNode;
   /** Parameter name → TSL node (typically a uniform). */
   params: Record<string, TSLNode>;
+  /** Sub-expression name → lazy reader of its already-assigned TSL def var. */
+  defs?: Record<string, () => TSLNode>;
 }
 
 /** Integer power expanded into repeated multiplication (robust for negative bases). */
@@ -76,6 +78,14 @@ export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
     }
     case "var":
       return ctx[node.name];
+    case "ref": {
+      const d = ctx.defs?.[node.name];
+      if (d === undefined)
+        throw new Error(
+          `Unresolved sub-expression reference '${node.name}' during TSL compilation.`,
+        );
+      return d();
+    }
     case "neg":
       return compileToTSL(node.arg, ctx).negate();
     case "add":
@@ -97,4 +107,33 @@ export function compileToTSL(node: GenNode, ctx: CompileContext): TSLNode {
       return TSL_FUNCS[node.name](arg);
     }
   }
+}
+
+/** A named sub-expression definition ready for TSL compilation. */
+export interface DefinitionTSL {
+  name: string;
+  node: GenNode;
+}
+
+/**
+ * Compile a program: each def body once, in order, into a TSL var
+ * (`.toVar()`), then each `mains` expression with all def vars in scope.
+ *
+ * Precondition: must run inside an active Fn body (uses `.toVar()`). Defs are
+ * evaluated once per invocation of that body (i.e. once per evalF/evalGrad
+ * call), in source order; a `ref` to a def reads its var. The JS loop
+ * unrolls into straight-line TSL at shader-build time — no runtime loop over
+ * defs in the shader (AGENTS.md invariant 1).
+ */
+export function compileProgram(
+  defs: readonly DefinitionTSL[],
+  mains: readonly GenNode[],
+  ctx: CompileContext,
+): TSLNode[] {
+  const scope: CompileContext = { ...ctx, defs: { ...ctx.defs } };
+  for (const def of defs) {
+    const v = compileToTSL(def.node, scope).toVar();
+    scope.defs![def.name] = () => v;
+  }
+  return mains.map((m) => compileToTSL(m, scope));
 }

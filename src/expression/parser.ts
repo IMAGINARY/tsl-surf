@@ -1,4 +1,4 @@
-import type { Expression, GenNode, Span, Var } from "./ast";
+import type { Expression, GenNode, Resolve, Span, Var } from "./ast";
 import * as A from "./ast";
 import { ErrorCode, ParseError } from "./errors";
 import { tokenize, TokenKind, type Token } from "./tokenizer";
@@ -14,6 +14,20 @@ const VARS: ReadonlySet<string> = new Set(["x", "y", "z"]);
  */
 export interface SpanData {
   span: Span;
+}
+
+/** A named sub-expression definition: `name = expr;`. */
+export interface Definition {
+  name: string;
+  /** Span of the name token. */
+  span: Span;
+  expr: Expression<SpanData>;
+}
+
+/** Result of `parseProgram`: the definitions in source order, then the main expression. */
+export interface Program {
+  defs: Definition[];
+  expr: Expression<SpanData>;
 }
 
 type PNode = GenNode<SpanData>;
@@ -45,6 +59,10 @@ const spanBetween = (a: PNode, b: PNode): SpanData => ({
 class Parser {
   private tokens: Token[];
   private i = 0;
+  /** Sub-expression definitions in scope (name → narrowed body node). */
+  private defs = new Map<string, PNode>();
+  /** Resolves a definition name to its body; feeds asConst/asPoly/collectParams. */
+  readonly resolve: Resolve<SpanData> = (name) => this.defs.get(name);
 
   constructor(private input: string) {
     this.tokens = tokenize(input);
@@ -52,6 +70,10 @@ class Parser {
 
   private peek(): Token {
     return this.tokens[this.i];
+  }
+
+  private peek2(): Token {
+    return this.tokens[this.i + 1];
   }
 
   private next(): Token {
@@ -79,6 +101,92 @@ class Parser {
     if (t.type !== TokenKind.Eof)
       this.fail(`Unexpected '${t.value}'`, ErrorCode.UnexpectedToken, t.start);
     return node;
+  }
+
+  /**
+   * Parse a program: `(IDENT '=' expr ';')* expr`. Definitions are in scope
+   * sequentially: a body may reference earlier defs (emitted as `ref` nodes),
+   * x/y/z and free parameters, never later defs. The main expression and each
+   * body are narrowed with `this.resolve` so refs classify into the category
+   * of their definition's body.
+   */
+  parseProgram(): Program {
+    const defs: Definition[] = [];
+    for (;;) {
+      const t = this.peek();
+      if (t.type !== TokenKind.Ident || this.peek2().type !== TokenKind.Equals)
+        break;
+      const nameTok = this.next();
+      const span = { start: nameTok.start, end: nameTok.end };
+      if (VARS.has(nameTok.value))
+        this.fail(
+          `Cannot define '${nameTok.value}' — it is a reserved spatial variable`,
+          ErrorCode.ReservedName,
+          nameTok.start,
+        );
+      if (this.defs.has(nameTok.value))
+        this.fail(
+          `Sub-expression '${nameTok.value}' is already defined`,
+          ErrorCode.DuplicateName,
+          nameTok.start,
+        );
+      this.expect(TokenKind.Equals);
+      const node = this.parseExpr();
+      // `name` is not in scope in its own RHS, so a direct self-reference
+      // parses as a param node; catch it here. Transitive cycles cannot
+      // occur: a later def already resolves the earlier ones to refs.
+      if (this.hasParam(node, nameTok.value))
+        this.fail(
+          `Sub-expression '${nameTok.value}' references itself`,
+          ErrorCode.SelfReference,
+          nameTok.start,
+        );
+      this.expect(TokenKind.Semicolon);
+      const expr = this.classify(node);
+      this.defs.set(nameTok.value, expr.node);
+      defs.push({ name: nameTok.value, span, expr });
+    }
+    const node = this.parseExpr();
+    const t = this.peek();
+    if (t.type !== TokenKind.Eof)
+      this.fail(`Unexpected '${t.value}'`, ErrorCode.UnexpectedToken, t.start);
+    return { defs, expr: this.classify(node) };
+  }
+
+  /** Narrow a parsed node to its category, resolving refs through the defs in scope. */
+  private classify(node: PNode): Expression<SpanData> {
+    const constant = A.asConst(node, this.resolve);
+    if (constant) return { type: "constant", node: constant };
+    const polynomial = A.asPoly(node, this.resolve);
+    if (polynomial) return { type: "polynomial", node: polynomial };
+    return { type: "general", node };
+  }
+
+  /** True if the subtree contains a param leaf named `name` (direct self-reference check). */
+  private hasParam(node: PNode, name: string): boolean {
+    switch (node.kind) {
+      case "num":
+      case "var":
+      case "ref":
+        return false;
+      case "param":
+        return node.name === name;
+      case "neg":
+        return this.hasParam(node.arg, name);
+      case "pow": {
+        return (
+          this.hasParam(node.base, name) ||
+          (typeof node.exp !== "number" && this.hasParam(node.exp, name))
+        );
+      }
+      case "func":
+        return this.hasParam(node.arg, name);
+      case "add":
+      case "sub":
+      case "mul":
+      case "div":
+        return this.hasParam(node.a, name) || this.hasParam(node.b, name);
+    }
   }
 
   private parseExpr(): PNode {
@@ -202,6 +310,10 @@ class Parser {
         const a = this.evalNumeric(node.arg);
         return a === null ? null : A.FUNCTIONS[node.name].math(a);
       }
+      case "ref": {
+        const b = this.defs.get(node.name);
+        return b ? this.evalNumeric(b) : null;
+      }
       default:
         return null; // var or param
     }
@@ -221,6 +333,7 @@ class Parser {
         return this.parseCall(t, span);
       }
       if (VARS.has(t.value)) return A.variable(t.value as Var, { span });
+      if (this.defs.has(t.value)) return A.ref(t.value, { span });
       return A.param(t.value, { span });
     }
     if (t.type === TokenKind.LParen) {
@@ -275,4 +388,18 @@ export function parseExpression(input: string): Expression<SpanData> {
   const polynomial = A.asPoly(node);
   if (polynomial) return { type: "polynomial", node: polynomial };
   return { type: "general", node };
+}
+
+/**
+ * Parses a program: zero or more `name = expr;` definitions followed by the
+ * main expression. Scope is sequential: a definition body may reference
+ * earlier definitions (emitted as `ref` nodes), x/y/z and free parameters,
+ * but never later definitions or itself. Defining `x`/`y`/`z` throws
+ * `ReservedName`, defining the same name twice `DuplicateName`, and a direct
+ * self-reference `SelfReference`. Throws on any other parse error.
+ */
+export function parseProgram(input: string): Program {
+  if (input.trim() === "")
+    throw new ParseError("Empty expression.", ErrorCode.EmptyExpression);
+  return new Parser(input).parseProgram();
 }

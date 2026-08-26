@@ -16,8 +16,8 @@ import {
   vec3,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import { parseExpression } from "../../src/expression/parser";
-import { compileToTSL, type TSLNode } from "../../src/expression/compile-tsl";
+import { parseProgram } from "../../src/expression/parser";
+import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
 import {
   buildInterpolation,
   quadraticClipMatrix,
@@ -43,7 +43,8 @@ async function main() {
   const results: NonNullable<Window["__results"]> = {};
 
   for (const c of CASES) {
-    const expr = parseExpression(c.src);
+    const prog = parseProgram(c.src);
+    const expr = prog.expr;
     const { nodes, B } = buildInterpolation("equidistant", c.degree);
     const B3 = quadraticClipMatrix();
     const finder = buildRootFinderTSL({ degree: c.degree, nodes, B, B3 });
@@ -59,13 +60,14 @@ async function main() {
     // ray(t) = origin + t * dir; evalF has no zoom/params (test rays are
     // pre-scaled, expressions parameter-free)
     const ray = (t: TSLNode): Vec3Node => origin.add(dir.mul(t));
+    const defs = prog.defs.map((d) => ({ name: d.name, node: d.expr.node }));
     const evalF = (point: Vec3Node): TSLNode =>
-      compileToTSL(expr.node, {
+      compileProgram(defs, [expr.node], {
         x: point.x,
         y: point.y,
         z: point.z,
         params: {},
-      });
+      })[0];
 
     const computeNode = Fn(() => {
       // instanceIndex is uint; storage element() wants a uint index. The

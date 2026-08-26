@@ -1,13 +1,25 @@
 import {
   parseExpression,
+  parseProgram,
   ParseError,
   TokenizeError,
 } from "../src/expression/parser.ts";
 import { ErrorCode } from "../src/expression/errors.ts";
-import { tokenize } from "../src/expression/tokenizer.ts";
-import { collectParams, FUNCTIONS } from "../src/expression/ast.ts";
+import { tokenize, TokenKind } from "../src/expression/tokenizer.ts";
+import * as A from "../src/expression/ast.ts";
+import {
+  collectParams,
+  FUNCTIONS,
+  asConst,
+  asPoly,
+  isConstantInSpace,
+} from "../src/expression/ast.ts";
 import { totalDegree, polyDegree } from "../src/expression/degree.ts";
-import { gradient, differentiate } from "../src/expression/differentiate.ts";
+import {
+  gradient,
+  differentiate,
+  differentiateProgram,
+} from "../src/expression/differentiate.ts";
 import {
   buildInterpolation,
   quadraticClipMatrix,
@@ -28,7 +40,8 @@ function approx(a, b, eps = 1e-9) {
 }
 
 // --- CPU evaluator mirroring compile-tsl semantics ---
-function evalAst(node, env) {
+// defs: optional map of sub-expression name -> definition body node (refs).
+function evalAst(node, env, defs = {}) {
   switch (node.kind) {
     case "num":
       return node.value;
@@ -36,24 +49,26 @@ function evalAst(node, env) {
       return env[node.name];
     case "var":
       return env[node.name];
+    case "ref":
+      return evalAst(defs[node.name], env, defs);
     case "neg":
-      return -evalAst(node.arg, env);
+      return -evalAst(node.arg, env, defs);
     case "add":
-      return evalAst(node.a, env) + evalAst(node.b, env);
+      return evalAst(node.a, env, defs) + evalAst(node.b, env, defs);
     case "sub":
-      return evalAst(node.a, env) - evalAst(node.b, env);
+      return evalAst(node.a, env, defs) - evalAst(node.b, env, defs);
     case "mul":
-      return evalAst(node.a, env) * evalAst(node.b, env);
+      return evalAst(node.a, env, defs) * evalAst(node.b, env, defs);
     case "div":
-      return evalAst(node.a, env) / evalAst(node.b, env);
+      return evalAst(node.a, env, defs) / evalAst(node.b, env, defs);
     case "pow": {
-      const b = evalAst(node.base, env);
+      const b = evalAst(node.base, env, defs);
       const e =
-        typeof node.exp === "number" ? node.exp : evalAst(node.exp, env);
+        typeof node.exp === "number" ? node.exp : evalAst(node.exp, env, defs);
       return b ** e;
     }
     case "func":
-      return FUNCTIONS[node.name].math(evalAst(node.arg, env));
+      return FUNCTIONS[node.name].math(evalAst(node.arg, env, defs));
   }
 }
 
@@ -101,6 +116,83 @@ check("sphere degree 2", totalDegree(poly("x^2+y^2+z^2-1")) === 2);
   check(
     "polynomial: node usable",
     approx(evalAst(p.node, { x: 2, a: 1 }), 3, 1e-12),
+  );
+}
+
+// --- sub-expression ref nodes (ast machinery; parser support is step 3) ---
+{
+  const envOf = (defs) => (name) => defs[name];
+
+  // node kind + ctor
+  const r = A.ref("p");
+  check("ref: kind", r.kind === "ref");
+  check("ref: name", r.name === "p");
+
+  // asConst narrowing with environment
+  const c1 = asConst(A.ref("n"), envOf({ n: A.num(6) }));
+  check("asConst ref: const body narrows", c1 !== null);
+  check(
+    "asConst ref: stays a ref (body not inlined)",
+    c1 !== null && c1.kind === "ref" && c1.name === "n",
+  );
+  check("asConst ref: no resolver -> null", asConst(A.ref("n")) === null);
+  check(
+    "asConst ref: unknown name -> null",
+    asConst(A.ref("n"), envOf({})) === null,
+  );
+  check(
+    "asConst ref: spatial body -> null",
+    asConst(A.ref("p"), envOf({ p: A.variable("x") })) === null,
+  );
+
+  // asPoly narrowing with environment
+  const p1 = asPoly(
+    A.add(A.ref("p"), A.variable("z")),
+    envOf({ p: A.mul(A.variable("x"), A.variable("y")) }),
+  );
+  check("asPoly ref: poly body narrows", p1 !== null);
+  check(
+    "asPoly ref: ref child survives",
+    p1 !== null && p1.kind === "add" && p1.a.kind === "ref",
+  );
+  check(
+    "asPoly ref: general body -> null",
+    asPoly(A.ref("g"), envOf({ g: A.func("sin", A.variable("x")) })) === null,
+  );
+  check("asPoly ref: no resolver -> null", asPoly(A.ref("p")) === null);
+
+  // collectParams resolves refs transitively through the environment
+  const chain = envOf({
+    n: A.param("a"),
+    m: A.add(A.param("b"), A.ref("n")),
+  });
+  const out = collectParams(A.add(A.ref("n"), A.ref("m")), new Set(), chain);
+  check(
+    "collectParams ref: transitive {a,b}",
+    out.size === 2 && out.has("a") && out.has("b"),
+  );
+  const bare = collectParams(A.ref("n"));
+  check("collectParams ref: no resolver adds nothing", bare.size === 0);
+
+  // isConstantInSpace honors the resolver too
+  check(
+    "isConstantInSpace ref: const def",
+    isConstantInSpace(A.ref("n"), envOf({ n: A.num(6) })) === true,
+  );
+  check(
+    "isConstantInSpace ref: spatial def",
+    isConstantInSpace(A.ref("p"), envOf({ p: A.variable("x") })) === false,
+  );
+
+  // new error codes exist
+  check("ErrorCode.ReservedName", ErrorCode.ReservedName === "reserved-name");
+  check(
+    "ErrorCode.DuplicateName",
+    ErrorCode.DuplicateName === "duplicate-name",
+  );
+  check(
+    "ErrorCode.SelfReference",
+    ErrorCode.SelfReference === "self-reference",
   );
 }
 
@@ -500,6 +592,61 @@ check(
   );
   check("tok: eof at end", toks[3].start === 10 && toks[3].end === 10);
 
+  // sub-expression tokens: ';' and '='
+  const subt = tokenize("n=6; x^n");
+  check(
+    "tok: sub ident n",
+    subt[0].type === TokenKind.Ident &&
+      subt[0].value === "n" &&
+      subt[0].start === 0 &&
+      subt[0].end === 1,
+  );
+  check(
+    "tok: sub equals",
+    subt[1].type === TokenKind.Equals &&
+      subt[1].value === "=" &&
+      subt[1].start === 1 &&
+      subt[1].end === 2,
+  );
+  check(
+    "tok: sub num 6",
+    subt[2].type === TokenKind.Num &&
+      subt[2].value === "6" &&
+      subt[2].start === 2 &&
+      subt[2].end === 3,
+  );
+  check(
+    "tok: sub semicolon",
+    subt[3].type === TokenKind.Semicolon &&
+      subt[3].value === ";" &&
+      subt[3].start === 3 &&
+      subt[3].end === 4,
+  );
+  check(
+    "tok: sub ident x",
+    subt[4].type === TokenKind.Ident &&
+      subt[4].value === "x" &&
+      subt[4].start === 5 &&
+      subt[4].end === 6,
+  );
+  check(
+    "tok: sub caret",
+    subt[5].type === TokenKind.Caret &&
+      subt[5].start === 6 &&
+      subt[5].end === 7,
+  );
+  check(
+    "tok: sub ident n 2",
+    subt[6].type === TokenKind.Ident &&
+      subt[6].value === "n" &&
+      subt[6].start === 7 &&
+      subt[6].end === 8,
+  );
+  check(
+    "tok: sub eof",
+    subt[7].type === TokenKind.Eof && subt[7].start === 8 && subt[7].end === 8,
+  );
+
   // AST spans: root covers the trimmed expression, children line up with tokens
   const root = parseExpression("x + 2*y").node;
   check("span: root", root.data.span.start === 0 && root.data.span.end === 7);
@@ -533,6 +680,371 @@ check(
   // differentiated nodes are synthetic: no userdata
   const [gx] = gradient(parseExpression("x^2 + y").node);
   check("span: differentiated nodes have no data", gx.data === undefined);
+}
+
+// --- sub-expression programs (parseProgram) ---
+{
+  const defsEnv = (prog) =>
+    Object.fromEntries(prog.defs.map((d) => [d.name, d.expr.node]));
+  const countRefs = (node) => {
+    let n = node.kind === "ref" ? 1 : 0;
+    for (const k of ["arg", "a", "b", "base"])
+      if (node[k]) n += countRefs(node[k]);
+    if (node.exp && typeof node.exp !== "number") n += countRefs(node.exp);
+    return n;
+  };
+  const grabProgram = (src) => {
+    try {
+      parseProgram(src);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+
+  // 1. constant def used as exponent
+  let prog = parseProgram("n=6; x^n + y^n + z^n - 1");
+  check("prog1: one def", prog.defs.length === 1);
+  check("prog1: def name n", prog.defs[0].name === "n");
+  check("prog1: def body constant", prog.defs[0].expr.type === "constant");
+  check("prog1: main polynomial", prog.expr.type === "polynomial");
+  // x^n folds to pow(x, 6) via the constant-ref exponent fast path — no refs
+  // remain in the exponent; refs stay only where bodies are not numeric.
+  check("prog1: exponents folded, no refs", countRefs(prog.expr.node) === 0);
+  check(
+    "prog1: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), -1),
+  );
+  check(
+    "prog1: eval on unit sphere",
+    approx(evalAst(prog.expr.node, { x: 1, y: 0, z: 0 }, defsEnv(prog)), 0),
+  );
+
+  // 2. polynomial def
+  prog = parseProgram("p=x^2+y^2; p+z^2-1");
+  check("prog2: def polynomial", prog.defs[0].expr.type === "polynomial");
+  check("prog2: main polynomial", prog.expr.type === "polynomial");
+  check("prog2: main refs p once", countRefs(prog.expr.node) === 1);
+  check(
+    "prog2: eval at (0,0,1)",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 1 }, defsEnv(prog)), 0),
+  );
+  check(
+    "prog2: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), -1),
+  );
+
+  // 3. spatial general def
+  prog = parseProgram("g=sin(x); g+y");
+  check("prog3: def general", prog.defs[0].expr.type === "general");
+  check("prog3: main general", prog.expr.type === "general");
+
+  // 4. defs are not params; unresolved names stay params
+  prog = parseProgram("k=2; x^k + c");
+  const resolve4 = (n) => prog.defs.find((d) => d.name === n)?.expr.node;
+  const params4 = [
+    ...collectParams(prog.expr.node, new Set(), resolve4),
+  ].sort();
+  check("prog4: params = [c]", params4.length === 1 && params4[0] === "c");
+
+  // 5. chained defs
+  prog = parseProgram("a=2; b=a*3; b+x");
+  check("prog5: two defs", prog.defs.length === 2);
+  check("prog5: b body references a", countRefs(prog.defs[1].expr.node) === 1);
+  check(
+    "prog5: eval at x=0",
+    approx(evalAst(prog.expr.node, { x: 0 }, defsEnv(prog)), 6),
+  );
+
+  // 6. integer fast path through a constant ref exponent
+  prog = parseProgram("n=6; x^n");
+  check(
+    "prog6: x^n is pow with exp 6",
+    prog.expr.node.kind === "pow" && prog.expr.node.exp === 6,
+  );
+
+  // 7. program errors
+  let e = grabProgram("x=1; x");
+  check(
+    "prog err: reserved x",
+    e instanceof ParseError && e.code === ErrorCode.ReservedName && e.pos === 0,
+  );
+
+  e = grabProgram("y=2; x");
+  check(
+    "prog err: reserved y",
+    e.code === ErrorCode.ReservedName && e.pos === 0,
+  );
+
+  e = grabProgram("n=1; n=2; x");
+  check(
+    "prog err: duplicate n",
+    e.code === ErrorCode.DuplicateName && e.pos === 5,
+  );
+
+  e = grabProgram("a=a+1; x");
+  check(
+    "prog err: self reference",
+    e.code === ErrorCode.SelfReference && e.pos === 0,
+  );
+
+  let exprErr = null;
+  try {
+    parseExpression("n=6; x");
+  } catch (err) {
+    exprErr = err;
+  }
+  check(
+    "prog err: parseExpression rejects defs",
+    exprErr !== null &&
+      exprErr.code === ErrorCode.UnexpectedToken &&
+      exprErr.pos === 1,
+  );
+
+  // 8. spans
+  prog = parseProgram("n = 6; x");
+  const sp = prog.defs[0].span;
+  check("prog spans: def name", sp.start === 0 && sp.end === 1);
+  check(
+    "prog spans: def body",
+    prog.defs[0].expr.node.data.span.start === 4 &&
+      prog.defs[0].expr.node.data.span.end === 5,
+  );
+  check(
+    "prog spans: main",
+    prog.expr.node.data.span.start === 7 && prog.expr.node.data.span.end === 8,
+  );
+
+  // 10. no main expression
+  e = grabProgram("n=6;");
+  check("prog err: missing main throws", e !== null);
+
+  // 11. empty main at leading semicolon
+  e = grabProgram(";x");
+  check(
+    "prog err: ;x unexpected token",
+    e !== null && e.code === ErrorCode.UnexpectedToken,
+  );
+}
+
+// --- sub-expression resolution in degree + differentiation (step 4) ---
+{
+  const progEnv = (src) => {
+    const p = parseProgram(src);
+    const defs = Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node]));
+    const resolve = (name) => defs[name];
+    return { p, defs, resolve };
+  };
+  const fdDef = (node, env, v, defs) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...env, [v]: env[v] + h }, defs) -
+        evalAst(node, { ...env, [v]: env[v] - h }, defs)) /
+      (2 * h)
+    );
+  };
+  const countRefsIn = (node) => {
+    let n = node.kind === "ref" ? 1 : 0;
+    for (const k of ["arg", "a", "b", "base"])
+      if (node[k]) n += countRefsIn(node[k]);
+    if (node.exp && typeof node.exp !== "number") n += countRefsIn(node.exp);
+    return n;
+  };
+
+  // a) degree through refs
+  let { p, resolve } = progEnv("p=x^2+y^2; p+z^2-1");
+  check(
+    "ref degree: p+z^2-1 unresolved → null",
+    polyDegree(p.expr.node) === null,
+  );
+  check(
+    "ref degree: p+z^2-1 with resolve = 2",
+    polyDegree(p.expr.node, resolve) === 2,
+  );
+
+  ({ p, resolve } = progEnv("q=x^2; r=q+y^2; r+z^2-1"));
+  check(
+    "ref degree: chained q→r with resolve = 2",
+    polyDegree(p.expr.node, resolve) === 2,
+  );
+  check(
+    "ref degree: chained main stays polynomial",
+    p.expr.type === "polynomial",
+  );
+  check(
+    "ref degree: totalDegree with resolve = 2",
+    totalDegree(p.expr.node, resolve) === 2,
+  );
+
+  ({ p, resolve } = progEnv("g=sin(x); g+y"));
+  check(
+    "ref degree: general def → null",
+    polyDegree(p.expr.node, resolve) === null,
+  );
+
+  ({ p, resolve } = progEnv("a=x; b=a*a; c=b*b; c-1"));
+  check(
+    "ref degree: a=x,b=a*a,c=b*b → 4",
+    polyDegree(p.expr.node, resolve) === 4,
+  );
+
+  // b) differentiation through refs (finite differences vs evalAst with defs)
+  const gradCases = [
+    ["p=x^2+y^2; p+z^2-1", { x: 0.3, y: -0.7, z: 0.5 }],
+    ["k=2; x^k*y + z", { x: 0.5, y: 0.7, z: -0.1 }],
+    ["r=x*y; s=r*z; s+x", { x: 0.4, y: 0.5, z: 0.6 }],
+    ["p=x^2+y^2; p^2+z", { x: 0.3, y: -0.7, z: 0.5 }],
+  ];
+  for (const [src, env] of gradCases) {
+    const { p, defs, resolve } = progEnv(src);
+    const [gx, gy, gz] = gradient(p.expr.node, resolve);
+    for (const [v, g] of [
+      ["x", gx],
+      ["y", gy],
+      ["z", gz],
+    ]) {
+      check(
+        `ref grad ${src}: d${v}`,
+        approx(evalAst(g, env, defs), fdDef(p.expr.node, env, v, defs), 1e-4),
+      );
+    }
+  }
+
+  // surviving refs in the derivative tree: d(p^2)/dx keeps ref(p)
+  {
+    const { p, defs, resolve } = progEnv("p=x^2+y^2; p^2+z");
+    const dx = differentiate(p.expr.node, "x", resolve);
+    check("ref grad: derivative keeps ref(p)", countRefsIn(dx) >= 1);
+    check(
+      "ref grad: derivative evaluates with defs",
+      approx(
+        evalAst(dx, { x: 0.3, y: -0.7, z: 0.5 }, defs),
+        fdDef(p.expr.node, { x: 0.3, y: -0.7, z: 0.5 }, "x", defs),
+        1e-4,
+      ),
+    );
+  }
+
+  // c) unresolved ref still throws
+  let unresolvedThrew = false;
+  try {
+    differentiate(A.ref("nope"), "x");
+  } catch {
+    unresolvedThrew = true;
+  }
+  check("ref diff: unresolved ref throws", unresolvedThrew);
+}
+
+// --- memoized program differentiation (reverse-mode over the def graph) ---
+{
+  const progEnv = (src) => {
+    const p = parseProgram(src);
+    const defs = Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node]));
+    const resolve = (name) => defs[name];
+    return { p, defs, resolve };
+  };
+  const fdDef = (node, env, v, defs) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...env, [v]: env[v] + h }, defs) -
+        evalAst(node, { ...env, [v]: env[v] - h }, defs)) /
+      (2 * h)
+    );
+  };
+  // full eval env: user defs + synthesized derivative defs (name -> body)
+  const fullDefs = (p, derivDefs) => ({
+    ...Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node])),
+    ...Object.fromEntries(derivDefs.map((d) => [d.name, d.node])),
+  });
+
+  // a) gradient is correct (finite differences), refs resolve to deriv defs
+  const cases = [
+    ["p=x^2+y^2; p+z^2-1", { x: 0.3, y: -0.7, z: 0.5 }],
+    ["k=2; x^k*y + z", { x: 0.5, y: 0.7, z: -0.1 }],
+    ["r=x*y; s=r*z; s+x", { x: 0.4, y: 0.5, z: 0.6 }],
+    ["a=x+y; b=a*a; c=b*b; c", { x: 0.4, y: 0.3, z: 0.0 }],
+    ["g=sin(x); g*y + z", { x: 0.6, y: 0.8, z: -0.2 }],
+  ];
+  for (const [src, env] of cases) {
+    const { p } = progEnv(src);
+    const userDefs = p.defs.map((d) => ({ name: d.name, node: d.expr.node }));
+    const { grad, derivDefs } = differentiateProgram(userDefs, p.expr.node);
+    const all = fullDefs(p, derivDefs);
+    for (const [i, v] of ["x", "y", "z"].entries()) {
+      check(
+        `dprog ${src}: d${v}`,
+        approx(
+          evalAst(grad[i], env, all),
+          fdDef(p.expr.node, env, v, all),
+          1e-4,
+        ),
+      );
+    }
+  }
+
+  // b) memoization: def-chain derivative count grows linearly, not 2^depth.
+  //    a=x+y; b=a*a; c=b*b; ... (k defs) → ≤ 3k deriv defs (z-derivatives are
+  //    constant 0 here, so exactly 2k materialize). The naive inline path
+  //    re-emits each def's derivative per ref occurrence → 2^(k-1) copies.
+  const treeSize = (node) => {
+    let n = 1;
+    for (const key of ["arg", "a", "b", "base"])
+      if (node[key]) n += treeSize(node[key]);
+    if (node.exp && typeof node.exp !== "number") n += treeSize(node.exp);
+    return n;
+  };
+  let prevInline = null;
+  for (const k of [2, 3, 4, 5]) {
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h"].slice(0, k);
+    const src =
+      names
+        .map((n, i) =>
+          i === 0 ? `${n}=x+y` : `${n}=${names[i - 1]}*${names[i - 1]}`,
+        )
+        .join("; ") + `; ${names[k - 1]}`;
+    const { p, resolve } = progEnv(src);
+    const userDefs = p.defs.map((d) => ({ name: d.name, node: d.expr.node }));
+    const { grad, derivDefs } = differentiateProgram(userDefs, p.expr.node);
+    // linear: exactly 2k here (z-derivatives are constant 0 and dropped), ≤ 3k
+    check(
+      `dprog chain k=${k}: ≤ ${3 * k} deriv defs (linear)`,
+      derivDefs.length <= 3 * k && derivDefs.length === 2 * k,
+    );
+    // memoized dx stays tiny (a chain of shared refs), inline dx ≥ doubles
+    const inlineSize = treeSize(gradient(p.expr.node, resolve)[0]);
+    if (prevInline !== null)
+      check(
+        `dprog chain k=${k}: inline dx grows ≥2× (exponential)`,
+        inlineSize >= 2 * prevInline,
+      );
+    prevInline = inlineSize;
+    check(
+      `dprog chain k=${k}: memoized dx tree stays small`,
+      treeSize(grad[0]) <= 8,
+    );
+    // and the memoized gradient is still correct at depth (finite differences)
+    const all = fullDefs(p, derivDefs);
+    const env = { x: 0.2, y: 0.1, z: 0 };
+    check(
+      `dprog chain k=${k}: dx correct`,
+      approx(
+        evalAst(grad[0], env, all),
+        fdDef(p.expr.node, env, "x", all),
+        1e-4,
+      ),
+    );
+  }
+
+  // c) synthesized names use the $ separator and cannot collide with user defs
+  {
+    let dollarRejected = false;
+    try {
+      parseProgram("a$dx = x; a$dx");
+    } catch (e) {
+      dollarRejected = e instanceof TokenizeError;
+    }
+    check("dprog: $ rejected in user identifiers", dollarRejected);
+  }
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);

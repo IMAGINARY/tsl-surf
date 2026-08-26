@@ -15,6 +15,17 @@
  *   polynomial degree; the renderer approximates it with a configurable
  *   fixed-degree polynomial interpolant along each ray.
  *
+ * A `ref` node is a reference to a named sub-expression definition
+ * (`p = x^2+y^2; p+z^2-1`). The parser only emits refs for names bound in the
+ * enclosing program, so a ref always names a known definition. The category
+ * of a ref equals the category of its definition's body — refs to constant
+ * bodies are `ConstNode`s. Refs are resolved analytically through a `Resolve`
+ * callback; no substitution ever inlines a body into the use site.
+ * `ref` appears only as a leaf variant of each category union, never inside
+ * recursive children (a def body contains no refs of its own category after
+ * narrowing), so downstream exhaustive switches keep compiling without a ref
+ * case until they learn to resolve one.
+ *
  * The parser enforces the constness invariants when building the tree: it
  * always produces the narrowest category the expression fits.
  *
@@ -66,6 +77,7 @@ export type PolyNode<T = unknown> =
  */
 export type GenNode<T = unknown> =
   | PolyNode<T>
+  | ({ kind: "ref"; name: string } & Slot<T>)
   | ({ kind: "neg"; arg: GenNode<T> } & Slot<T>)
   | ({ kind: "add"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
   | ({ kind: "sub"; a: GenNode<T>; b: GenNode<T> } & Slot<T>)
@@ -145,6 +157,16 @@ export const num = <T = unknown>(value: number, data?: T): ConstNode<T> =>
   withData({ kind: "num", value }, data);
 export const param = <T = unknown>(name: string, data?: T): ConstNode<T> =>
   withData({ kind: "param", name }, data);
+/**
+ * Reference to a named sub-expression definition. The parser only emits refs
+ * for names bound in the enclosing program; the ref's category equals the
+ * category of the definition's body. Typed as `ConstNode` for convenience
+ * (assignable to every category) — the actual `ref` variant lives on
+ * `GenNode`, so this is a cast; treat the result as opaque until narrowed
+ * with a resolver.
+ */
+export const ref = <T = unknown>(name: string, data?: T): ConstNode<T> =>
+  withData({ kind: "ref", name } as unknown as ConstNode<T>, data);
 export const variable = <T = unknown>(name: Var, data?: T): PolyNode<T> =>
   withData({ kind: "var", name }, data);
 
@@ -241,10 +263,23 @@ export function func<T>(name: FuncName, arg: GenNode<T>, data?: T): GenNode<T> {
 export const sqrt = <T = unknown>(arg: ConstNode<T>): ConstNode<T> =>
   func("sqrt", arg);
 
-/** Collects the names of all free parameters (identifiers other than x/y/z). */
+/**
+ * Resolves a sub-expression name to its definition body. `undefined` means the
+ * name is unknown (a free parameter, not a definition). The parser only emits
+ * `ref` nodes for names the resolver would resolve, so `collectParams`/
+ * `asConst`/`asPoly` treat an unresolvable ref conservatively.
+ */
+export type Resolve<T = unknown> = (name: string) => GenNode<T> | undefined;
+
+/**
+ * Collects the names of all free parameters (identifiers other than x/y/z).
+ * With a `resolve` callback, `ref` nodes contribute the parameters of their
+ * definition bodies (transitively); without one, refs contribute nothing.
+ */
 export function collectParams<T>(
   node: Node<T>,
   out: Set<string> = new Set(),
+  resolve?: Resolve<T>,
 ): Set<string> {
   switch (node.kind) {
     case "num":
@@ -253,22 +288,27 @@ export function collectParams<T>(
     case "param":
       out.add(node.name);
       break;
+    case "ref": {
+      const body = resolve?.(node.name);
+      if (body) collectParams(body, out, resolve);
+      break;
+    }
     case "neg":
-      collectParams(node.arg, out);
+      collectParams(node.arg, out, resolve);
       break;
     case "pow":
-      collectParams(node.base, out);
-      if (typeof node.exp !== "number") collectParams(node.exp, out);
+      collectParams(node.base, out, resolve);
+      if (typeof node.exp !== "number") collectParams(node.exp, out, resolve);
       break;
     case "func":
-      collectParams(node.arg, out);
+      collectParams(node.arg, out, resolve);
       break;
     case "add":
     case "sub":
     case "mul":
     case "div":
-      collectParams(node.a, out);
-      collectParams(node.b, out);
+      collectParams(node.a, out, resolve);
+      collectParams(node.b, out, resolve);
       break;
   }
   return out;
@@ -278,34 +318,46 @@ export function collectParams<T>(
  * Narrows a `GenNode` to `ConstNode` if the subtree contains no x/y/z
  * variables (i.e. it is a scalar coefficient). Returns null otherwise.
  * The rebuilt nodes keep the userdata of the node they were narrowed from.
+ * Refs survive narrowing when their definition body narrows — the category of
+ * a ref equals the category of the body — and stay refs (the body is not
+ * inlined) so TSL can still compile them to a shared var. Refs that do not
+ * resolve narrow to null.
  */
-export function asConst<T>(node: GenNode<T>): ConstNode<T> | null {
+export function asConst<T>(
+  node: GenNode<T>,
+  resolve?: Resolve<T>,
+): ConstNode<T> | null {
   switch (node.kind) {
     case "num":
     case "param":
       return node;
     case "var":
       return null;
+    case "ref": {
+      const body = resolve?.(node.name);
+      if (!body) return null;
+      return asConst(body, resolve) !== null ? ref(node.name, node.data) : null;
+    }
     case "neg": {
-      const a = asConst(node.arg);
+      const a = asConst(node.arg, resolve);
       return a && neg(a, node.data);
     }
     case "pow": {
-      const b = asConst(node.base);
+      const b = asConst(node.base, resolve);
       if (!b || typeof node.exp !== "number") return null;
       return pow(b, node.exp, node.data);
     }
     case "func": {
-      const a = asConst(node.arg);
+      const a = asConst(node.arg, resolve);
       return a && func(node.name, a, node.data);
     }
     case "add":
     case "sub":
     case "mul":
     case "div": {
-      const a = asConst(node.a);
+      const a = asConst(node.a, resolve);
       if (!a) return null;
-      const b = asConst(node.b);
+      const b = asConst(node.b, resolve);
       if (!b) return null;
       switch (node.kind) {
         case "add":
@@ -326,30 +378,41 @@ export function asConst<T>(node: GenNode<T>): ConstNode<T> | null {
  * x, y, z (constant denominators, integer-literal exponents, functions only on
  * constants). Returns null for general expressions.
  * The rebuilt nodes keep the userdata of the node they were narrowed from.
+ * Refs survive narrowing when their definition body narrows (see `asConst`).
  */
-export function asPoly<T>(node: GenNode<T>): PolyNode<T> | null {
+export function asPoly<T>(
+  node: GenNode<T>,
+  resolve?: Resolve<T>,
+): PolyNode<T> | null {
   switch (node.kind) {
     case "num":
     case "param":
     case "var":
       return node as PolyNode<T>; // T is phantom on leaves with no userdata set
+    case "ref": {
+      const body = resolve?.(node.name);
+      if (!body) return null;
+      return asPoly(body, resolve) !== null
+        ? (ref(node.name, node.data) as PolyNode<T>)
+        : null;
+    }
     case "neg": {
-      const a = asPoly(node.arg);
+      const a = asPoly(node.arg, resolve);
       return a && neg(a, node.data);
     }
     case "pow": {
-      const b = asPoly(node.base);
+      const b = asPoly(node.base, resolve);
       if (!b || typeof node.exp !== "number") return null;
       return pow(b, node.exp, node.data);
     }
     case "func":
       // polynomial functions must have constant arguments
-      return asConst(node) as PolyNode<T> | null;
+      return asConst(node, resolve) as PolyNode<T> | null;
     case "add":
     case "sub":
     case "mul": {
-      const a = asPoly(node.a);
-      const b = asPoly(node.b);
+      const a = asPoly(node.a, resolve);
+      const b = asPoly(node.b, resolve);
       if (!a || !b) return null;
       return node.kind === "add"
         ? add(a, b, node.data)
@@ -358,8 +421,8 @@ export function asPoly<T>(node: GenNode<T>): PolyNode<T> | null {
           : mul(a, b, node.data);
     }
     case "div": {
-      const a = asPoly(node.a);
-      const b = asConst(node.b);
+      const a = asPoly(node.a, resolve);
+      const b = asConst(node.b, resolve);
       if (!a || !b) return null;
       return div(a, b, node.data);
     }
@@ -367,6 +430,9 @@ export function asPoly<T>(node: GenNode<T>): PolyNode<T> | null {
 }
 
 /** True if the subtree contains no x/y/z variables (i.e. is a scalar coefficient). */
-export function isConstantInSpace<T>(node: Node<T>): boolean {
-  return asConst(node) !== null;
+export function isConstantInSpace<T>(
+  node: Node<T>,
+  resolve?: Resolve<T>,
+): boolean {
+  return asConst(node, resolve) !== null;
 }

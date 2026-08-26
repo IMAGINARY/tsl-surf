@@ -6,10 +6,10 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { Raycaster, Vector2, type Mesh } from "three";
 import { lightDirUniforms } from "./rt/lights";
 
-import { parseExpression, ParseError, ErrorCode } from "./expression/parser";
+import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
-import { gradient } from "./expression/differentiate";
+import { differentiateProgram } from "./expression/differentiate";
 import {
   buildInterpolation,
   quadraticClipMatrix,
@@ -95,20 +95,25 @@ function showError(err: unknown): void {
 function rebuild(): void {
   const src = exprInput.value;
   try {
-    const expr = parseExpression(src);
+    const prog = parseProgram(src);
+    const expr = prog.expr;
     if (expr.type === "constant")
       throw new ParseError(
         "Expression must contain x, y or z (degree ≥ 1).",
         ErrorCode.NotASurface,
       );
     const ast = expr.node;
+    // Resolve sub-expression refs to their definition bodies (analytic passes
+    // only — degree, params, gradient; TSL compilation never substitutes).
+    const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));
+    const resolve = (n: string) => defMap.get(n);
     // General (non-polynomial) expressions are approximated by a fixed-degree
     // polynomial interpolant along each ray; N is the configurable fallback.
-    const N = polyDegree(ast) ?? approxDegree;
+    const N = polyDegree(ast, resolve) ?? approxDegree;
     degreeEl.textContent = expr.type === "general" ? `∞ (${N})` : String(N);
     approxNote.style.display = expr.type === "general" ? "" : "none";
 
-    const paramNames = [...collectParams(ast)].sort();
+    const paramNames = [...collectParams(ast, new Set(), resolve)].sort();
     panel.sync(paramNames);
 
     // reconcile parameter uniforms with the panel values
@@ -127,12 +132,21 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    const gradAst = gradient(ast);
+    // Differentiate the whole program, memoizing each def's derivative per
+    // variable into synthesized `name$d{v}` defs (reverse-mode applied
+    // statically). Append them after the user defs so the shader emits each
+    // def's derivative once as a shared var instead of inlining per ref.
+    const userDefs = prog.defs.map((d) => ({
+      name: d.name,
+      node: d.expr.node,
+    }));
+    const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
     const interp = buildInterpolation(nodeType, N);
 
     const surf = buildSurfaceColorNode({
       ast,
       gradAst,
+      defs: [...userDefs, ...derivDefs],
       params: paramNodes,
       zoom: zoomU,
       material,
