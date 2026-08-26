@@ -33,6 +33,7 @@ window.addEventListener("unhandledrejection", (e) => {
 // --- DOM ---
 const view = document.getElementById("view")!;
 const exprInput = document.getElementById("expr") as HTMLInputElement;
+const presetSelect = document.getElementById("preset") as HTMLSelectElement;
 const errorEl = document.getElementById("error")!;
 const paramsEl = document.getElementById("params")!;
 const zoomInput = document.getElementById("zoom") as HTMLInputElement;
@@ -242,6 +243,23 @@ manipulateInput.addEventListener("change", applyManipulateMode);
 
 // --- control wiring ---
 exprInput.addEventListener("change", rebuild);
+presetSelect.addEventListener("change", () => {
+  const opt = presetSelect.selectedOptions[0];
+  if (!opt || !opt.value) return;
+  exprInput.value = opt.value;
+  // data-zoom is an offset on the slider's default (0.5), matching the old
+  // SURFER convention (zoom slider range here is [0.05, 2]).
+  if (opt.dataset.zoom !== undefined) {
+    const z = Math.min(2, Math.max(0.05, 0.5 + Number(opt.dataset.zoom)));
+    zoomInput.value = String(z);
+    zoomU.value = z;
+    zoomVal.textContent = z.toFixed(2);
+  }
+  // Preset the conventional parameter value (data-a); rebuild()'s panel.sync
+  // picks it up for the slider and the uniform.
+  if (opt.dataset.a !== undefined) panel.setValue("a", Number(opt.dataset.a));
+  rebuild();
+});
 nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();

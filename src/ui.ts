@@ -16,6 +16,11 @@ export class ParameterPanel {
     return this.values;
   }
 
+  /** Preset a parameter value; takes effect on the next sync(). */
+  setValue(name: string, value: number): void {
+    this.values.set(name, value);
+  }
+
   /** Rebuild sliders for `names`, preserving values of parameters that persist. */
   sync(names: string[]): void {
     const kept = new Map<string, number>();
