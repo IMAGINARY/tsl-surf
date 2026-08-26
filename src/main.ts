@@ -3,6 +3,7 @@ import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import Stats from "stats.js";
 import { Raycaster, Vector2, type Mesh } from "three";
 import { lightDirUniforms } from "./rt/lights";
 
@@ -44,6 +45,7 @@ const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
+const fpsInput = document.getElementById("show-fps") as HTMLInputElement;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
 );
@@ -193,6 +195,18 @@ placeholder.colorNode = float(0);
 const screen = await createScreenRenderer(view, placeholder);
 const controls = new TrackballControls(screen.camera, view);
 controls.target.set(0, 0, 0);
+
+// FPS meter: stats.js (mrdoob, the de-facto standard with three.js).
+// FPS panel only, positioned top-right (see index.html) to clear #panel.
+// Toggled via the show-fps checkbox.
+const stats = new Stats();
+stats.showPanel(0);
+document.body.appendChild(stats.dom);
+function applyFpsVisibility(): void {
+  stats.dom.style.display = fpsInput.checked ? "" : "none";
+}
+fpsInput.addEventListener("change", applyFpsVisibility);
+applyFpsVisibility();
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
@@ -377,7 +391,9 @@ try {
 
 let frameCount = 0;
 screen.renderer.setAnimationLoop(() => {
+  stats.begin();
   controls.update();
   screen.renderer.render(screen.scene, screen.camera);
+  stats.end();
   if (++frameCount === 3) document.documentElement.dataset.status = "rendered";
 });

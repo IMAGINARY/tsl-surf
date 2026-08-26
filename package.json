@@ -12,9 +12,11 @@
     "test:gpu": "node test/gpu/run.mjs"
   },
   "dependencies": {
+    "stats.js": "^0.17.0",
     "three": "^0.185.0"
   },
   "devDependencies": {
+    "@types/stats.js": "^0.17.4",
     "@types/three": "^0.185.4",
     "prettier": "^3.9.6",
     "puppeteer": "^25.8.0",

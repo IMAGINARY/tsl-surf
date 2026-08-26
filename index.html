@@ -117,6 +117,12 @@
         font-size: 12px;
         margin: 8px 0;
       }
+      /* stats.js FPS meter: top-right, clear of #panel (top-left) */
+      body > div:last-child {
+        position: fixed !important;
+        right: 0;
+        left: auto !important;
+      }
     </style>
   </head>
   <body>
@@ -393,6 +399,12 @@
         <div class="row">
           <label
             ><input id="show-clip" type="checkbox" /> show clip geometry</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="show-fps" type="checkbox" checked /> show FPS
+            meter</label
           >
         </div>
         <div class="row">
