@@ -291,7 +291,10 @@ nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
 });
-approxDegInput.addEventListener("change", () => {
+// Structural: the approximation degree is baked into the shader as the
+// build-time constant N, so rebuild live on slider move (input) — not just
+// on release (change).
+approxDegInput.addEventListener("input", () => {
   const v = Math.round(Number(approxDegInput.value));
   const clamped = Math.min(16, Math.max(2, v));
   approxDegInput.value = String(clamped);
