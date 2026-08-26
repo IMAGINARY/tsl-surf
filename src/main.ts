@@ -56,6 +56,7 @@ const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const approxDegInput = document.getElementById(
   "approx-degree",
 ) as HTMLInputElement;
+const approxDegVal = document.getElementById("approx-degree-val")!;
 const approxNote = document.getElementById("approx-note")!;
 const degreeEl = document.getElementById("degree")!;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
@@ -294,6 +295,7 @@ approxDegInput.addEventListener("change", () => {
   const v = Math.round(Number(approxDegInput.value));
   const clamped = Math.min(16, Math.max(2, v));
   approxDegInput.value = String(clamped);
+  approxDegVal.textContent = String(clamped);
   if (clamped !== approxDegree) {
     approxDegree = clamped;
     rebuild();
@@ -376,6 +378,7 @@ toleranceVal.textContent = Math.pow(
   Number(toleranceInput.value),
 ).toExponential(1);
 maxIterVal.textContent = String(Math.round(Number(maxIterInput.value)));
+approxDegVal.textContent = String(Math.round(Number(approxDegInput.value)));
 
 rebuild();
 
