@@ -415,6 +415,32 @@
             value="8"
           />
         </div>
+        <div class="row">
+          <label for="tolerance"
+            >bisection tolerance <span class="val" id="tolerance-val"></span
+          ></label>
+          <input
+            id="tolerance"
+            type="range"
+            min="-7"
+            max="-1"
+            step="0.5"
+            value="-5"
+          />
+        </div>
+        <div class="row">
+          <label for="max-iter"
+            >bisection max iterations <span class="val" id="max-iter-val"></span
+          ></label>
+          <input
+            id="max-iter"
+            type="range"
+            min="0"
+            max="32"
+            step="1"
+            value="24"
+          />
+        </div>
       </details>
       <div class="hint" id="approx-note" style="display: none">
         Non-polynomial expression: approximated by a degree-N interpolant along

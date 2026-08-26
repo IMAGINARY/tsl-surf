@@ -56,20 +56,30 @@ const approxDegInput = document.getElementById(
 ) as HTMLInputElement;
 const approxNote = document.getElementById("approx-note")!;
 const degreeEl = document.getElementById("degree")!;
+const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
+const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
 
 const zoomVal = document.getElementById("zoom-val")!;
 const alphaVal = document.getElementById("alpha-val")!;
 const metalVal = document.getElementById("metalness-val")!;
 const roughVal = document.getElementById("roughness-val")!;
+const toleranceVal = document.getElementById("tolerance-val")!;
+const maxIterVal = document.getElementById("max-iter-val")!;
 
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
+// Bisection tolerance: value-level float uniform. The slider stores the
+// base-10 exponent (tolExp), so the uniform holds 10^tolExp.
+const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 const material = new MaterialParams();
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
 let approxDegree = Number(approxDegInput.value);
+// Bisection iteration cap: structural — changing it rebuilds the shader
+// (it is the runtime Loop's build-time bound).
+let maxIterations = Math.round(Number(maxIterInput.value));
 let currentMaterial: MeshBasicNodeMaterial | null = null;
 
 const panel = new ParameterPanel(paramsEl, (name, value) => {
@@ -155,6 +165,8 @@ function rebuild(): void {
       nodes: interp.nodes,
       B: interp.B,
       B3,
+      tolerance: toleranceU,
+      maxIterations,
     });
 
     const mat = new MeshBasicNodeMaterial();
@@ -273,10 +285,28 @@ approxDegInput.addEventListener("change", () => {
     rebuild();
   }
 });
+// Structural: maxIterations is the runtime Loop's build-time bound, so each
+// knob move rebuilds the shader (input, live) — not just on release.
+maxIterInput.addEventListener("input", () => {
+  const v = Math.round(Number(maxIterInput.value));
+  const clamped = Math.min(32, Math.max(0, v));
+  maxIterInput.value = String(clamped);
+  maxIterVal.textContent = String(clamped);
+  if (clamped !== maxIterations) {
+    maxIterations = clamped;
+    rebuild();
+  }
+});
 
 zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
   zoomVal.textContent = zoomU.value.toFixed(2);
+});
+// Value-level: tolerance is a float uniform (slider stores the base-10
+// exponent). No rebuild.
+toleranceInput.addEventListener("input", () => {
+  toleranceU.value = Math.pow(10, Number(toleranceInput.value));
+  toleranceVal.textContent = toleranceU.value.toExponential(1);
 });
 alphaInput.addEventListener("input", () => {
   material.setAlpha(Number(alphaInput.value));
@@ -327,6 +357,11 @@ zoomVal.textContent = Number(zoomInput.value).toFixed(2);
 alphaVal.textContent = Number(alphaInput.value).toFixed(2);
 metalVal.textContent = Number(metalInput.value).toFixed(2);
 roughVal.textContent = Number(roughInput.value).toFixed(2);
+toleranceVal.textContent = Math.pow(
+  10,
+  Number(toleranceInput.value),
+).toExponential(1);
+maxIterVal.textContent = String(Math.round(Number(maxIterInput.value)));
 
 rebuild();
 

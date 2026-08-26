@@ -5,8 +5,8 @@
  *   ray.ts     — box-local ray from the camera/position built-ins
  *   clip.ts    — unit-sphere quadratic clip → [l, u] + valid
  *   isolate.ts — Bernstein sign count (root isolation)
- *   refine.ts  — bisection (root refinement)
- *   traverse.ts— binary-heap DFS over [l, u] (only runtime Loop in the shader)
+ *   refine.ts  — bisection (root refinement; runtime Loop, tolerance Break)
+ *   traverse.ts— binary-heap DFS over [l, u] (runtime Loop)
  *   finder.ts  — composed RootFinder: clip → DFS(isolate, refine) → onHit
  *   normal.ts  — gradient normal, oriented face-forward
  *   shade.ts   — lighting + premultiplied over-compositing + hit depth
@@ -15,7 +15,9 @@
  *
  * Invariants: degree N is a build-time JS constant — everything N-dependent is
  * unrolled in JS; no dynamic array indexing; control flow only inside a
- * caller's Fn body (see AGENTS.md).
+ * caller's Fn body (see AGENTS.md). The runtime loops are the DFS traversal
+ * and the bisection refinement; the bisection's maxIterations is a build-time
+ * number (structural) while its tolerance is a runtime uniform (value-level).
  */
 
 export { buildRootFinderTSL } from "./finder";

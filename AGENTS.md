@@ -27,18 +27,22 @@ uniform copies.
 
 Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
-- **Structural** (equation text or interpolation node type): recompute degree
-  `N`, nodes, matrix `B`, rebuild the node graph, swap the material.
-- **Value** (parameter slider, zoom, alpha, material): mutate a persistent
-  uniform only. No rebuild.
+- **Structural** (equation text, interpolation node type, or bisection
+  `maxIterations`): recompute degree `N`, nodes, matrix `B`, rebuild the node
+  graph, swap the material. `maxIterations` is structural because it is the
+  build-time bound of the bisection's runtime `Loop`.
+- **Value** (parameter slider, zoom, alpha, material, bisection `tolerance`):
+  mutate a persistent uniform only. No rebuild.
 
 ## Shader-construction invariants
 
 1. **Degree `N` is a build-time constant.** Everything that depends on `N`
-   (node sampling, `B`-matrix multiply, Bernstein sign count, bisection) is
-   **unrolled in JavaScript** into straight-line TSL. Only the DFS interval
-   search is a runtime `Loop` over TSL `Var`s. When editing the algorithm, keep
-   this split — do not introduce runtime loops bounded by `N`.
+   (node sampling, `B`-matrix multiply, Bernstein sign count) is
+   **unrolled in JavaScript** into straight-line TSL. There are exactly two
+   runtime `Loop`s over TSL `Var`s: the DFS interval search (traverse.ts) and
+   the bisection refinement (refine.ts — `Loop(maxIterations)` with an early
+   `Break()` when the bracket is tighter than `tolerance`). When editing the
+   algorithm, keep this split — do not introduce runtime loops bounded by `N`.
 2. **No dynamic array indexing in the shader.** Coefficients live in unrolled
    JS arrays of nodes, not GPU-indexed arrays. This is deliberate (portability
    across WGSL/GLSL). Do not "simplify" into indexed buffers.

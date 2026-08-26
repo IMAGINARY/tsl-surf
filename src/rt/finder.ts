@@ -18,6 +18,10 @@ export interface RootFinderConfig {
   B3: number[][];
   /** DFS step cap; defaults to min(degree * 8, 80). */
   maxSteps?: number;
+  /** Bisection early-stop tolerance (runtime float uniform, value-level). */
+  tolerance: TSLNode;
+  /** Bisection iteration cap (build-time JS number — structural). */
+  maxIterations: number;
 }
 
 /**
@@ -45,22 +49,22 @@ export interface RootFinder<V, S, B> {
  * The intersection finder, emitted as TSL nodes: unit-sphere clip (clip.ts) →
  * Bernstein sign-count isolation (isolate.ts) → bisection refinement
  * (refine.ts) → binary-heap DFS traversal (traverse.ts). Everything
- * degree-dependent is unrolled in JS (AGENTS.md invariant 1); only the DFS
- * interval search is a runtime Loop over TSL Vars. Control flow runs inside
- * the caller's Fn body (invariant 3): call `find` from within
+ * degree-dependent is unrolled in JS (AGENTS.md invariant 1); the runtime
+ * loops are the DFS interval search and the bisection refinement. Control flow
+ * runs inside the caller's Fn body (invariant 3): call `find` from within
  * Fn(() => { ... }) — fragment or compute context alike.
  */
 export function buildRootFinderTSL(
   cfg: RootFinderConfig,
 ): RootFinder<Vec3Node, TSLNode, Node<"bool">> {
-  const { degree: N, nodes: li, B, B3 } = cfg;
+  const { degree: N, nodes: li, B, B3, tolerance, maxIterations } = cfg;
   const maxSteps = cfg.maxSteps ?? Math.min(N * 8, 80);
 
   return {
     find(ray, F, opts, onHit) {
       const Fray = (t: TSLNode): TSLNode => F(ray(t));
       const nsign = makeSignCounter(Fray, N, li, B);
-      const bisectf = makeBisector(Fray);
+      const bisectf = makeBisector(Fray, tolerance, maxIterations);
       const { l, u, valid } = clipToUnitSphere(ray, B3);
 
       If(valid, () => {

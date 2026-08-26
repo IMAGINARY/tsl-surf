@@ -23,8 +23,8 @@ export const CASES = [
       {
         name: "translucent finds both roots, back-to-front",
         backToFront: true,
-        // far root z=+0.5 first; 11-step bisection ≈ 5e-4 resolution, f32
-        // on GPU adds noise well below 1e-3
+        // far root z=+0.5 first; bisection refines to 1e-5 tolerance (≤ 24
+        // iters), f32 on GPU adds noise well below 1e-3
         roots: [
           { t: 0.5, tol: 1e-3 },
           { t: -0.5, tol: 1e-3 },

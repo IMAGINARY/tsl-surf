@@ -33,6 +33,10 @@ export interface SurfaceConfig {
   B: number[][];
   /** Monomial coefficients of the quadratic clip through p(-2), p(0), p(2). */
   B3: number[][];
+  /** Bisection early-stop tolerance (runtime float uniform, value-level). */
+  tolerance: TSLNode;
+  /** Bisection iteration cap (build-time JS number — structural). */
+  maxIterations: number;
 }
 
 /**
@@ -48,13 +52,15 @@ export interface SurfaceConfig {
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   const { ast, gradAst, defs, params, zoom, material } = cfg;
-  const { degree: N, nodes: li, B, B3 } = cfg;
+  const { degree: N, nodes: li, B, B3, tolerance, maxIterations } = cfg;
 
   const finder = buildRootFinderTSL({
     degree: N,
     nodes: li,
     B,
     B3,
+    tolerance,
+    maxIterations,
   });
 
   // F(point) = fun(point / zoom); point is in box-local space.

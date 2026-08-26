@@ -36,10 +36,11 @@ export interface TraverseOpts {
 }
 
 /**
- * DFS over the clipped interval [l,u] using binary-heap interval indices —
- * the only runtime loop in the shader (AGENTS.md invariant 1: everything else
- * degree-dependent is unrolled in JS). `nsign` isolates, `bisect` refines;
- * `onHit` fires once per accepted root in traversal order.
+ * DFS over the clipped interval [l,u] using binary-heap interval indices — a
+ * runtime loop over TSL Vars (AGENTS.md invariant 1: everything
+ * degree-dependent is unrolled in JS; the other runtime loop is the bisection
+ * in refine.ts). `nsign` isolates, `bisect` refines; `onHit` fires once per
+ * accepted root in traversal order.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.

@@ -47,7 +47,17 @@ async function main() {
     const expr = prog.expr;
     const { nodes, B } = buildInterpolation("equidistant", c.degree);
     const B3 = quadraticClipMatrix();
-    const finder = buildRootFinderTSL({ degree: c.degree, nodes, B, B3 });
+    // Refinement knobs fixed at the app defaults: value-level tolerance
+    // uniform + structural iteration cap.
+    const tolerance = uniform(1e-5);
+    const finder = buildRootFinderTSL({
+      degree: c.degree,
+      nodes,
+      B,
+      B3,
+      tolerance,
+      maxIterations: 24,
+    });
 
     const out = new Float32Array(STRIDE);
     const outAttr = new StorageBufferAttribute(out, 1);
