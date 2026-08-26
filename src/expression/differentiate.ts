@@ -100,58 +100,75 @@ const FUNCDERIV: Record<FuncName, (g: GenNode) => GenNode> = {
 };
 
 /**
+ * How to differentiate a `ref`: given its name and the target variable,
+ * return the derivative expression to substitute for it. The default
+ * (`differentiate` with an `A.Resolve`) inlines the definition body and
+ * differentiates it recursively; `differentiateProgram` instead returns a
+ * memoized `ref` to a synthesized per-def derivative definition.
+ */
+type RefDifferentiator = (name: string, v: Var) => GenNode;
+
+/**
  * Symbolic partial derivative of the expression `node` with respect to spatial
  * variable `v`. Works on general (non-polynomial) expressions; the result is a
  * `GenNode` mirroring the analytic gradient used for the surface normal.
+ *
+ * `resolve` is an `A.Resolve` mapping a ref name to its definition body; the
+ * body is differentiated inline (recursively). For memoized per-def
+ * derivatives use `differentiateProgram`.
  */
 export function differentiate(
   node: GenNode,
   v: Var,
   resolve?: A.Resolve,
 ): GenNode {
+  // Default ref handling: inline the resolved body and differentiate it.
+  const diffRef: RefDifferentiator = (name, var_) => {
+    const body = resolve?.(name);
+    if (!body)
+      throw new Error(
+        `Unresolved sub-expression reference '${name}' during differentiation.`,
+      );
+    return differentiate(body, var_, resolve);
+  };
+  return differentiateWith(node, v, diffRef);
+}
+
+/** Worker: differentiate, with ref substitution governed by `diffRef`. */
+function differentiateWith(
+  node: GenNode,
+  v: Var,
+  diffRef: RefDifferentiator,
+): GenNode {
+  const rec = (n: GenNode): GenNode => differentiateWith(n, v, diffRef);
   switch (node.kind) {
     case "num":
     case "param":
       return A.num(0);
     case "var":
       return A.num(node.name === v ? 1 : 0);
-    case "ref": {
-      // Differentiating a ref needs its definition body; without a resolver a
-      // ref reaching here is an internal error. The body may contain refs to
-      // earlier defs, which this recursion resolves the same way.
-      const body = resolve?.(node.name);
-      if (!body)
-        throw new Error(
-          `Unresolved sub-expression reference '${node.name}' during differentiation.`,
-        );
-      return differentiate(body, v, resolve);
-    }
+    case "ref":
+      return diffRef(node.name, v);
     case "neg":
-      return sNeg(differentiate(node.arg, v, resolve));
+      return sNeg(rec(node.arg));
     case "add":
-      return sAdd(
-        differentiate(node.a, v, resolve),
-        differentiate(node.b, v, resolve),
-      );
+      return sAdd(rec(node.a), rec(node.b));
     case "sub":
-      return sSub(
-        differentiate(node.a, v, resolve),
-        differentiate(node.b, v, resolve),
-      );
+      return sSub(rec(node.a), rec(node.b));
     case "mul": {
       // (a*b)' = a'*b + a*b'
-      const da = differentiate(node.a, v, resolve);
-      const db = differentiate(node.b, v, resolve);
+      const da = rec(node.a);
+      const db = rec(node.b);
       return sAdd(sMul(da, node.b), sMul(node.a, db));
     }
     case "div": {
       // (a/b)' = (a'*b - a*b') / b^2
-      const da = differentiate(node.a, v, resolve);
-      const db = differentiate(node.b, v, resolve);
+      const da = rec(node.a);
+      const db = rec(node.b);
       return sDiv(sSub(sMul(da, node.b), sMul(node.a, db)), sPow(node.b, 2));
     }
     case "pow": {
-      const dbase = differentiate(node.base, v, resolve);
+      const dbase = rec(node.base);
       if (typeof node.exp === "number") {
         // (base^n)' = n * base^(n-1) * base'
         return sMul(
@@ -160,7 +177,7 @@ export function differentiate(
         );
       }
       // (b^e)' = b^e * (e'*log(b) + e*b'/b)   — general TSL pow, b > 0
-      const dexp = differentiate(node.exp, v, resolve);
+      const dexp = rec(node.exp);
       return sMul(
         sPowGen(node.base, node.exp),
         sAdd(
@@ -171,7 +188,7 @@ export function differentiate(
     }
     case "func": {
       // chain rule: f(g)' = f'(g) * g'
-      const darg = differentiate(node.arg, v, resolve);
+      const darg = rec(node.arg);
       return sMul(FUNCDERIV[node.name](node.arg), darg);
     }
   }
@@ -187,4 +204,76 @@ export function gradient(
     differentiate(node, "y", resolve),
     differentiate(node, "z", resolve),
   ];
+}
+
+/**
+ * Synthesized derivative-definition name for `name` differentiated by `v`.
+ * The `$` separator cannot appear in user identifiers (the tokenizer rejects
+ * it as `UnexpectedChar`), so these names never collide with user defs.
+ */
+const derivName = (name: string, v: Var): string => `${name}$d${v}`;
+
+/** A named sub-expression definition (`name = node`). */
+export interface Def {
+  name: string;
+  node: GenNode;
+}
+
+/**
+ * Differentiate a whole program (`defs` in source order, then `main`),
+ * memoizing each def's derivative per spatial variable. This is reverse-mode
+ * (backprop) applied statically to the def graph: each def's derivative is
+ * built exactly once per variable, and a `ref name` differentiates to
+ * `ref name$d{v}` — a memoized lookup, not an inlined body.
+ *
+ * Without this, differentiating `ref`s inline (the default `resolve` path)
+ * re-emits the derivative of each def body at every ref occurrence, which
+ * grows exponentially along def chains (`a=x+y; b=a*a; c=b*b; c`). Here the
+ * synthesized derivative defs become shared `.toVar()`s at TSL compile time,
+ * so the shader emits each def's derivative exactly once.
+ *
+ * Returns the gradient of `main` (whose refs resolve to the synthesized
+ * derivative defs) plus the synthesized derivative defs themselves, in
+ * source order interleaved so each follows the defs it references. Append
+ * `derivDefs` after the program's user defs when compiling.
+ */
+export function differentiateProgram(
+  defs: readonly Def[],
+  main: GenNode,
+): { grad: [GenNode, GenNode, GenNode]; derivDefs: Def[] } {
+  const derivDefs: Def[] = [];
+  const memo = new Map<string, GenNode>(); // `${name}$d${v}` -> its body
+
+  const isZero = (n: GenNode): boolean => n.kind === "num" && n.value === 0;
+
+  /** Derivative of `ref name` w.r.t. `v`: memoized, shared via a synthesized def. */
+  const diffRef: RefDifferentiator = (name, v) => {
+    const dn = derivName(name, v);
+    if (!memo.has(dn)) {
+      const def = defs.find((d) => d.name === name);
+      if (!def)
+        throw new Error(
+          `Unresolved sub-expression reference '${name}' during differentiation.`,
+        );
+      const body = differentiateWith(def.node, v, diffRef);
+      memo.set(dn, body);
+      // Only non-constant derivatives become synthesized defs (shared vars at
+      // compile time). A constant derivative is the literal 0 and must NOT
+      // become a `ref`: a constant def body reaches compileToTSL's ref case
+      // (which reads ctx.defs) because asConst/asPoly preserve refs, and no
+      // defs entry exists for it during evalF. Returning `num(0)` sidesteps
+      // that and lets the simplifiers fold the zero away.
+      if (!isZero(body)) derivDefs.push({ name: dn, node: body });
+    }
+    const body = memo.get(dn)!;
+    return isZero(body) ? body : A.ref(dn);
+  };
+
+  const grad: [GenNode, GenNode, GenNode] = [
+    differentiateWith(main, "x", diffRef),
+    differentiateWith(main, "y", diffRef),
+    differentiateWith(main, "z", diffRef),
+  ];
+  // derivDefs were pushed in dependency order (each after the defs it refs).
+  return { grad, derivDefs };
 }

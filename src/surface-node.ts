@@ -18,7 +18,9 @@ import {
 export interface SurfaceConfig {
   ast: GenNode;
   gradAst: [GenNode, GenNode, GenNode];
-  /** Sub-expression definitions in source order (bodies may ref earlier defs). */
+  /** Sub-expression definitions in source order (bodies may ref earlier defs).
+   *  May include synthesized `name$d{v}` derivative defs (appended after the
+   *  user defs) that `gradAst`'s refs resolve to — see differentiateProgram. */
   defs: readonly DefinitionTSL[];
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;

@@ -15,7 +15,11 @@ import {
   isConstantInSpace,
 } from "../src/expression/ast.ts";
 import { totalDegree, polyDegree } from "../src/expression/degree.ts";
-import { gradient, differentiate } from "../src/expression/differentiate.ts";
+import {
+  gradient,
+  differentiate,
+  differentiateProgram,
+} from "../src/expression/differentiate.ts";
 import {
   buildInterpolation,
   quadraticClipMatrix,
@@ -929,6 +933,118 @@ check(
     unresolvedThrew = true;
   }
   check("ref diff: unresolved ref throws", unresolvedThrew);
+}
+
+// --- memoized program differentiation (reverse-mode over the def graph) ---
+{
+  const progEnv = (src) => {
+    const p = parseProgram(src);
+    const defs = Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node]));
+    const resolve = (name) => defs[name];
+    return { p, defs, resolve };
+  };
+  const fdDef = (node, env, v, defs) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...env, [v]: env[v] + h }, defs) -
+        evalAst(node, { ...env, [v]: env[v] - h }, defs)) /
+      (2 * h)
+    );
+  };
+  // full eval env: user defs + synthesized derivative defs (name -> body)
+  const fullDefs = (p, derivDefs) => ({
+    ...Object.fromEntries(p.defs.map((d) => [d.name, d.expr.node])),
+    ...Object.fromEntries(derivDefs.map((d) => [d.name, d.node])),
+  });
+
+  // a) gradient is correct (finite differences), refs resolve to deriv defs
+  const cases = [
+    ["p=x^2+y^2; p+z^2-1", { x: 0.3, y: -0.7, z: 0.5 }],
+    ["k=2; x^k*y + z", { x: 0.5, y: 0.7, z: -0.1 }],
+    ["r=x*y; s=r*z; s+x", { x: 0.4, y: 0.5, z: 0.6 }],
+    ["a=x+y; b=a*a; c=b*b; c", { x: 0.4, y: 0.3, z: 0.0 }],
+    ["g=sin(x); g*y + z", { x: 0.6, y: 0.8, z: -0.2 }],
+  ];
+  for (const [src, env] of cases) {
+    const { p } = progEnv(src);
+    const userDefs = p.defs.map((d) => ({ name: d.name, node: d.expr.node }));
+    const { grad, derivDefs } = differentiateProgram(userDefs, p.expr.node);
+    const all = fullDefs(p, derivDefs);
+    for (const [i, v] of ["x", "y", "z"].entries()) {
+      check(
+        `dprog ${src}: d${v}`,
+        approx(
+          evalAst(grad[i], env, all),
+          fdDef(p.expr.node, env, v, all),
+          1e-4,
+        ),
+      );
+    }
+  }
+
+  // b) memoization: def-chain derivative count grows linearly, not 2^depth.
+  //    a=x+y; b=a*a; c=b*b; ... (k defs) → ≤ 3k deriv defs (z-derivatives are
+  //    constant 0 here, so exactly 2k materialize). The naive inline path
+  //    re-emits each def's derivative per ref occurrence → 2^(k-1) copies.
+  const treeSize = (node) => {
+    let n = 1;
+    for (const key of ["arg", "a", "b", "base"])
+      if (node[key]) n += treeSize(node[key]);
+    if (node.exp && typeof node.exp !== "number") n += treeSize(node.exp);
+    return n;
+  };
+  let prevInline = null;
+  for (const k of [2, 3, 4, 5]) {
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h"].slice(0, k);
+    const src =
+      names
+        .map((n, i) =>
+          i === 0 ? `${n}=x+y` : `${n}=${names[i - 1]}*${names[i - 1]}`,
+        )
+        .join("; ") + `; ${names[k - 1]}`;
+    const { p, resolve } = progEnv(src);
+    const userDefs = p.defs.map((d) => ({ name: d.name, node: d.expr.node }));
+    const { grad, derivDefs } = differentiateProgram(userDefs, p.expr.node);
+    // linear: exactly 2k here (z-derivatives are constant 0 and dropped), ≤ 3k
+    check(
+      `dprog chain k=${k}: ≤ ${3 * k} deriv defs (linear)`,
+      derivDefs.length <= 3 * k && derivDefs.length === 2 * k,
+    );
+    // memoized dx stays tiny (a chain of shared refs), inline dx ≥ doubles
+    const inlineSize = treeSize(gradient(p.expr.node, resolve)[0]);
+    if (prevInline !== null)
+      check(
+        `dprog chain k=${k}: inline dx grows ≥2× (exponential)`,
+        inlineSize >= 2 * prevInline,
+      );
+    prevInline = inlineSize;
+    check(
+      `dprog chain k=${k}: memoized dx tree stays small`,
+      treeSize(grad[0]) <= 8,
+    );
+    // and the memoized gradient is still correct at depth (finite differences)
+    const all = fullDefs(p, derivDefs);
+    const env = { x: 0.2, y: 0.1, z: 0 };
+    check(
+      `dprog chain k=${k}: dx correct`,
+      approx(
+        evalAst(grad[0], env, all),
+        fdDef(p.expr.node, env, "x", all),
+        1e-4,
+      ),
+    );
+  }
+
+  // c) synthesized names use the $ separator and cannot collide with user defs
+  {
+    let dollarRejected = false;
+    try {
+      parseProgram("a$dx = x; a$dx");
+    } catch (e) {
+      dollarRejected = e instanceof TokenizeError;
+    }
+    check("dprog: $ rejected in user identifiers", dollarRejected);
+  }
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);

@@ -9,7 +9,7 @@ import { lightDirUniforms } from "./rt/lights";
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
-import { gradient } from "./expression/differentiate";
+import { differentiateProgram } from "./expression/differentiate";
 import {
   buildInterpolation,
   quadraticClipMatrix,
@@ -132,13 +132,21 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    const gradAst = gradient(ast, resolve);
+    // Differentiate the whole program, memoizing each def's derivative per
+    // variable into synthesized `name$d{v}` defs (reverse-mode applied
+    // statically). Append them after the user defs so the shader emits each
+    // def's derivative once as a shared var instead of inlining per ref.
+    const userDefs = prog.defs.map((d) => ({
+      name: d.name,
+      node: d.expr.node,
+    }));
+    const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
     const interp = buildInterpolation(nodeType, N);
 
     const surf = buildSurfaceColorNode({
       ast,
       gradAst,
-      defs: prog.defs.map((d) => ({ name: d.name, node: d.expr.node })),
+      defs: [...userDefs, ...derivDefs],
       params: paramNodes,
       zoom: zoomU,
       material,

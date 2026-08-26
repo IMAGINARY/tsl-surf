@@ -110,6 +110,20 @@ mains, ctx)` (`compile-tsl.ts`) compiles each def body once per invocation
   a def body into a use site** (chains like `a=x+y; b=a*a; c=b*b` would explode
   exponentially). Precondition: `compileProgram` must run inside an active
   `Fn` body (invariant 3); `evalF`/`evalGrad` already do.
+- **Differentiation is memoized over the def graph** (`differentiateProgram` in
+  `differentiate.ts`) — reverse-mode AD applied statically. Each def's
+  derivative is built once per spatial variable and shared via a synthesized
+  def named `name$d{v}` (`a$dx` for `∂a/∂x`); a `ref a` differentiates to
+  `ref a$dx`, a lookup, not an inlined body. `main.ts` appends these
+  `derivDefs` after the user defs, so `compileProgram` emits each as one shared
+  `.toVar()` and the shader is linear in def count, not exponential. The `$`
+  separator can never collide with a user identifier — the tokenizer rejects
+  `$` as `UnexpectedChar`. A constant derivative (e.g. `∂/∂x` of a var-free
+  def) is the literal `0`, **not** a `ref`: constant def bodies reach
+  `compileToTSL`'s ref case (asConst/asPoly preserve refs) with no defs entry
+  during `evalF`, so materializing a ref there would throw. The public
+  `gradient(node, resolve)` keeps the old inline behaviour for tests; the
+  renderer uses `differentiateProgram`.
 - Constness/polynomial narrowing happens at parse time via `A.asConst` /
   `A.asPoly`, not by a post-pass. `pow` keeps a non-negative **integer literal**
   fast path (`exp: number`, repeated multiplication — robust for negative
