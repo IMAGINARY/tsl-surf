@@ -188,6 +188,18 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 ## Gotchas
 
+- **Rendering is on-demand.** `renderer.render()` only runs when the
+  `needsRender` dirty flag is set (`requestRender()` in `src/main.ts`); the
+  animation loop stays installed solely so `controls.update()` runs every tick
+  — TrackballControls damping advances only inside `update()`, so removing the
+  loop would freeze the camera mid-glide. Idle ticks cost a few vector ops and
+  zero GPU. **Every new site that mutates visible state (uniforms, scene
+  visibility, camera, gizmo) must call `requestRender()` or the canvas goes
+  stale.** `stats.begin()/end()` bracket only real renders, so the FPS meter
+  reads ~0 at idle. The `always-render` checkbox in the UI bypasses the flag
+  for benchmarking (sustained frame-rate measurement). The gizmo hover
+  highlight dispatches no event, so a `pointermove` listener requests renders
+  while manipulate-lights mode is on.
 - Types come from `@types/three` (devDependency, pinned `~0.185.x` to match
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not

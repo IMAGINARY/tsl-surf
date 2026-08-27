@@ -46,6 +46,9 @@ const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
 const fpsInput = document.getElementById("show-fps") as HTMLInputElement;
+const alwaysRenderInput = document.getElementById(
+  "always-render",
+) as HTMLInputElement;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
 );
@@ -88,7 +91,18 @@ let currentMaterial: MeshBasicNodeMaterial | null = null;
 const panel = new ParameterPanel(paramsEl, (name, value) => {
   const u = paramUniforms.get(name);
   if (u) u.value = value;
+  requestRender();
 });
+
+// --- on-demand rendering ---
+// The animation loop stays installed (TrackballControls damping needs a
+// per-frame `controls.update()`), but `renderer.render()` only runs when the
+// dirty flag is set. `requestRender()` is a function declaration so every
+// invalidation site can call it regardless of definition order.
+let needsRender = true; // first loop frame renders
+function requestRender(): void {
+  needsRender = true;
+}
 
 function showError(err: unknown): void {
   if (!err) {
@@ -184,6 +198,7 @@ function rebuild(): void {
     if (currentMaterial) currentMaterial.dispose();
     currentMaterial = mat;
     showError(null);
+    requestRender();
   } catch (e) {
     showError(e);
     degreeEl.textContent = "";
@@ -229,10 +244,20 @@ function syncLightFromMarker(marker: Mesh): void {
 tcontrols.addEventListener("objectChange", () => {
   const obj = tcontrols.object;
   if (obj) syncLightFromMarker(obj as Mesh);
+  requestRender();
 });
 tcontrols.addEventListener("dragging-changed", (e) => {
   // never let the gizmo and the trackball fight over the same drag
   controls.enabled = !e.value && !manipulateInput.checked;
+  requestRender();
+});
+
+// The gizmo highlights the hovered handle (and its markers may sit under the
+// cursor) without dispatching any event — visible today only because we used
+// to render every frame. Only relevant in manipulate mode; the flag coalesces
+// the stream of pointermove events into a single render per frame.
+screen.renderer.domElement.addEventListener("pointermove", () => {
+  if (manipulateInput.checked) requestRender();
 });
 
 // Click-to-select: in manipulate mode, pick a visible marker to attach the
@@ -253,6 +278,7 @@ screen.renderer.domElement.addEventListener("pointerdown", (e) => {
   );
   if (hits.length > 0) tcontrols.attach(hits[0].object);
   else tcontrols.detach();
+  requestRender(); // gizmo appeared/disappeared
 });
 
 function applyManipulateMode(): void {
@@ -265,6 +291,7 @@ function applyManipulateMode(): void {
     controls.enabled = true;
     lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
   }
+  requestRender(); // markers/gizmo visibility changed
 }
 manipulateInput.addEventListener("change", applyManipulateMode);
 
@@ -320,46 +347,57 @@ maxIterInput.addEventListener("input", () => {
 zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
   zoomVal.textContent = zoomU.value.toFixed(2);
+  requestRender();
 });
 // Value-level: tolerance is a float uniform (slider stores the base-10
 // exponent). No rebuild.
 toleranceInput.addEventListener("input", () => {
   toleranceU.value = Math.pow(10, Number(toleranceInput.value));
   toleranceVal.textContent = toleranceU.value.toExponential(1);
+  requestRender();
 });
 alphaInput.addEventListener("input", () => {
   material.setAlpha(Number(alphaInput.value));
   alphaVal.textContent = Number(alphaInput.value).toFixed(2);
+  requestRender();
 });
-colorInput.addEventListener("input", () =>
-  material.setBaseColor(colorInput.value),
-);
+colorInput.addEventListener("input", () => {
+  material.setBaseColor(colorInput.value);
+  requestRender();
+});
 metalInput.addEventListener("input", () => {
   material.setMetalness(Number(metalInput.value));
   metalVal.textContent = Number(metalInput.value).toFixed(2);
+  requestRender();
 });
 roughInput.addEventListener("input", () => {
   material.setRoughness(Number(roughInput.value));
   roughVal.textContent = Number(roughInput.value).toFixed(2);
+  requestRender();
 });
-twoSidedInput.addEventListener("change", () =>
-  material.setTwoSided(twoSidedInput.checked),
-);
-proxyInput.addEventListener("change", () =>
-  screen.setProxyVisible(proxyInput.checked),
-);
-clipInput.addEventListener("change", () =>
-  screen.setClipVisible(clipInput.checked),
-);
+twoSidedInput.addEventListener("change", () => {
+  material.setTwoSided(twoSidedInput.checked);
+  requestRender();
+});
+proxyInput.addEventListener("change", () => {
+  screen.setProxyVisible(proxyInput.checked);
+  requestRender();
+});
+clipInput.addEventListener("change", () => {
+  screen.setClipVisible(clipInput.checked);
+  requestRender();
+});
 lightInputs.forEach((input, i) =>
-  input.addEventListener("change", () =>
-    screen.setLightVisible(i, input.checked),
-  ),
+  input.addEventListener("change", () => {
+    screen.setLightVisible(i, input.checked);
+    requestRender();
+  }),
 );
 
 window.addEventListener("resize", () => {
   screen.resize();
   controls.handleResize();
+  requestRender();
 });
 
 // --- init ---
@@ -395,11 +433,24 @@ try {
   console.error(e);
 }
 
-let frameCount = 0;
+// Camera moved (pointer drag or a damping step — `change` fires from inside
+// `controls.update()` exactly when the camera transform changed).
+controls.addEventListener("change", requestRender);
+
+// The animation loop stays installed so `controls.update()` runs every tick
+// (TrackballControls has no damping without it — the easing state only
+// advances inside update()). The expensive part, `renderer.render()`, is
+// gated on the dirty flag: idle ticks are a few vector ops and zero GPU work.
+// stats.begin()/end() bracket only real renders, so the FPS meter honestly
+// drops toward 0 at idle.
+// The always-render checkbox bypasses the flag for benchmarking: every tick
+// renders, and the FPS meter reads the true sustained frame rate.
 screen.renderer.setAnimationLoop(() => {
-  stats.begin();
   controls.update();
+  if (!(needsRender || alwaysRenderInput.checked)) return;
+  needsRender = false;
+  stats.begin();
   screen.renderer.render(screen.scene, screen.camera);
   stats.end();
-  if (++frameCount === 3) document.documentElement.dataset.status = "rendered";
+  document.documentElement.dataset.status = "rendered";
 });
