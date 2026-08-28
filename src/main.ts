@@ -1,6 +1,6 @@
 import { uniform, float } from "three/tsl";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { MeshBasicNodeMaterial } from "three/webgpu";
+import { MeshBasicNodeMaterial, BackSide } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
@@ -190,6 +190,9 @@ function rebuild(): void {
     // write hit depth (surface-node assigns the built-in depth output) so
     // wireframe overlays and future scene objects occlude correctly
     mat.depthWrite = true;
+    // Render the back side to avoid clipping parts of the surface geometry
+    // when the box intersects with the camera's near plane.
+    mat.side = BackSide;
 
     screen.setMaterial(mat);
     if (currentMaterial) currentMaterial.dispose();
