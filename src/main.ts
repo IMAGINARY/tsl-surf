@@ -45,10 +45,7 @@ const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
-const fpsInput = document.getElementById("show-fps") as HTMLInputElement;
-const alwaysRenderInput = document.getElementById(
-  "always-render",
-) as HTMLInputElement;
+const benchmarkInput = document.getElementById("benchmark") as HTMLInputElement;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
 );
@@ -214,15 +211,15 @@ controls.target.set(0, 0, 0);
 
 // FPS meter: stats.js (mrdoob, the de-facto standard with three.js).
 // FPS panel only, positioned top-right (see index.html) to clear #panel.
-// Toggled via the show-fps checkbox.
+// Shown only while benchmarking (the benchmark checkbox below).
 const stats = new Stats();
 stats.showPanel(0);
 document.body.appendChild(stats.dom);
-function applyFpsVisibility(): void {
-  stats.dom.style.display = fpsInput.checked ? "" : "none";
+function applyBenchmarkMode(): void {
+  stats.dom.style.display = benchmarkInput.checked ? "" : "none";
 }
-fpsInput.addEventListener("change", applyFpsVisibility);
-applyFpsVisibility();
+benchmarkInput.addEventListener("change", applyBenchmarkMode);
+applyBenchmarkMode();
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
@@ -443,11 +440,11 @@ controls.addEventListener("change", requestRender);
 // gated on the dirty flag: idle ticks are a few vector ops and zero GPU work.
 // stats.begin()/end() bracket only real renders, so the FPS meter honestly
 // drops toward 0 at idle.
-// The always-render checkbox bypasses the flag for benchmarking: every tick
-// renders, and the FPS meter reads the true sustained frame rate.
+// The benchmark checkbox bypasses the flag: every tick renders, and the FPS
+// meter reads the true sustained frame rate.
 screen.renderer.setAnimationLoop(() => {
   controls.update();
-  if (!(needsRender || alwaysRenderInput.checked)) return;
+  if (!(needsRender || benchmarkInput.checked)) return;
   needsRender = false;
   stats.begin();
   screen.renderer.render(screen.scene, screen.camera);
