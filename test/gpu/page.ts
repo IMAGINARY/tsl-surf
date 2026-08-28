@@ -66,6 +66,11 @@ async function main() {
     const origin = vec3(...(c.origin as [number, number, number]));
     const dir = vec3(...(c.dir as [number, number, number]));
     const backToFront = uniform(0);
+    // bounds as uniforms so one compute node serves all variants; the absent
+    // side uses the neutral element for the clamp (−1e30 for max, +1e30 for
+    // min), which the sphere clip always dominates — equivalent to omission.
+    const boundL = uniform(-1e30);
+    const boundU = uniform(1e30);
 
     // ray(t) = origin + t * dir; evalF has no zoom/params (test rays are
     // pre-scaled, expressions parameter-free)
@@ -89,7 +94,10 @@ async function main() {
       finder.find(
         ray,
         evalF,
-        { backToFront: backToFront.greaterThan(0.5) },
+        {
+          backToFront: backToFront.greaterThan(0.5),
+          bounds: { l: boundL, u: boundU },
+        },
         (t, p) => {
           If(count.lessThan(MAX_ROOTS), () => {
             const slot = base.add(count.mul(4).add(1).toUint());
@@ -108,6 +116,8 @@ async function main() {
     for (const v of c.variants) {
       out.fill(0);
       backToFront.value = v.backToFront ? 1 : 0;
+      boundL.value = v.bounds?.l ?? -1e30;
+      boundU.value = v.bounds?.u ?? 1e30;
       await renderer.computeAsync(computeNode);
       const buf = await renderer.getArrayBufferAsync(outAttr);
       const f32 = new Float32Array(buf);
@@ -116,7 +126,9 @@ async function main() {
       for (let i = 0; i < count; i++) {
         roots.push([...f32.slice(1 + i * 4, 1 + i * 4 + 4)]);
       }
-      results[c.name][v.backToFront ? "btf" : "ftb"] = { count, roots };
+      // key includes bounds so variants differing only in bounds don't collide
+      const key = `${v.backToFront ? "btf" : "ftb"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
+      results[c.name][key] = { count, roots };
     }
   }
 

@@ -10,7 +10,8 @@ export const STRIDE = 1 + MAX_ROOTS * 4;
  * Each case: expression source, approximation degree, affine ray
  * ray(t) = origin + t * dir, and per-variant expectations. `backToFront`
  * true = translucent traversal (all roots, far first); false = opaque
- * (first root only).
+ * (first root only). A variant may add `bounds: { l?, u? }` to clamp the
+ * search interval on top of the sphere clip (absent side = clip value).
  */
 export const CASES = [
   {
@@ -33,6 +34,20 @@ export const CASES = [
       {
         name: "opaque stops at the front root",
         backToFront: false,
+        roots: [{ t: -0.5, tol: 1e-3 }],
+      },
+      {
+        name: "l=0 bound drops the negative-t root",
+        backToFront: true,
+        bounds: { l: 0 },
+        // ray at origin along +z: sphere clip gives t∈[-1,1], roots ±0.5;
+        // clamping l to 0 removes the t=-0.5 root
+        roots: [{ t: 0.5, tol: 1e-3 }],
+      },
+      {
+        name: "u=0 bound drops the positive-t root",
+        backToFront: true,
+        bounds: { u: 0 },
         roots: [{ t: -0.5, tol: 1e-3 }],
       },
     ],

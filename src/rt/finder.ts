@@ -30,8 +30,12 @@ export interface RootFinderConfig {
  */
 export interface RootFinder<V, S, B> {
   /**
-   * Search F(ray(·)) on the sphere-clipped interval. F receives points in ray
-   * space (the caller applies its own zoom/parameter binding). `backToFront`
+   * Search F(ray(·)) on the sphere-clipped interval, additionally clamped to
+   * `opts.bounds` when given: effective interval is
+   * `[max(clipL, bounds.l), min(clipU, bounds.u)]`. Omitting a side leaves the
+   * sphere clip in charge (so an unbounded upper end is simply `u` absent —
+   * no infinity literal enters the shader). F receives points in ray space
+   * (the caller applies its own zoom/parameter binding). `backToFront`
    * selects translucent (all roots) vs opaque (first root) traversal; it is
    * typically a runtime bool node derived from the alpha uniform.
    * `onHit` fires once per accepted root, in traversal order, with the
@@ -40,7 +44,7 @@ export interface RootFinder<V, S, B> {
   find(
     ray: RayFn,
     F: (point: V) => S,
-    opts: { backToFront: B },
+    opts: { backToFront: B; bounds?: { l?: S; u?: S } },
     onHit: (t: S, point: V) => void,
   ): void;
 }
@@ -66,11 +70,15 @@ export function buildRootFinderTSL(
       const nsign = makeSignCounter(Fray, N, li, B);
       const bisectf = makeBisector(Fray, tolerance, maxIterations);
       const { l, u, valid } = clipToUnitSphere(ray, B3);
+      // clamp the sphere interval to the caller's bounds (absent side = clip
+      // value, so an omitted bound never widens the search)
+      const lEff = opts.bounds?.l ? l.max(opts.bounds.l) : l;
+      const uEff = opts.bounds?.u ? u.min(opts.bounds.u) : u;
 
       If(valid, () => {
         traverseIntervals(
-          l,
-          u,
+          lEff,
+          uEff,
           nsign,
           bisectf,
           { backToFront: opts.backToFront, maxSteps },

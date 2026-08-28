@@ -1,4 +1,4 @@
-import { Fn, vec3, vec4, depth } from "three/tsl";
+import { Fn, vec3, vec4, depth, float } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import {
@@ -93,9 +93,16 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
 
     const hit = makeHitShader(material, viewDir, localToWorldDir, evalGrad);
 
-    finder.find(ray, evalF, { backToFront: findAllRoots }, (_t, point) => {
-      hit.onHit(point);
-    });
+    // ray originates at the camera: skip the t<0 half of the sphere interval
+    // (behind the eye). No upper bound — the sphere clip's u already caps t.
+    finder.find(
+      ray,
+      evalF,
+      { backToFront: findAllRoots, bounds: { l: float(0.0) } },
+      (_t, point) => {
+        hit.onHit(point);
+      },
+    );
 
     // overwrites the default positionView-based depth (setupDepth runs before
     // the color node, so this later assignment wins); toStack required: bare
