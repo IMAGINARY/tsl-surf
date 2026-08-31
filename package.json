@@ -2,6 +2,7 @@
   "name": "tsl-surfer",
   "version": "0.1.0",
   "description": "Ray-traced implicit algebraic surface renderer using Three.js TSL",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite --no-open",

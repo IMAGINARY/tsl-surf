@@ -103,3 +103,9 @@ symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
 `rt/` (ray, clip, isolate, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `surface-node.ts` (the
 ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+
+© 2026 IMAGINARY gGmbH.
