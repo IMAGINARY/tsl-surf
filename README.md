@@ -104,6 +104,10 @@ symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
 ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.
 
+## Credits
+
+Developed by [Christian Stussak](http://github.com/porst17) for IMAGINARY gGmbH.
+
 ## License
 
 Licensed under the [MIT License](LICENSE).
