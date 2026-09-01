@@ -5,7 +5,6 @@ import { TrackballControls } from "three/examples/jsm/controls/TrackballControls
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
 import { Raycaster, Vector2, type Mesh } from "three";
-import { lightDirUniforms } from "./rt/lights";
 
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -45,6 +44,9 @@ const roughInput = document.getElementById("roughness") as HTMLInputElement;
 const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
+const referenceInput = document.getElementById(
+  "show-reference",
+) as HTMLInputElement;
 const benchmarkInput = document.getElementById("benchmark") as HTMLInputElement;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
@@ -175,6 +177,8 @@ function rebuild(): void {
       params: paramNodes,
       zoom: zoomU,
       material,
+      sceneLights: screen.lights,
+      ambient: screen.ambient,
       degree: interp.degree,
       nodes: interp.nodes,
       B: interp.B,
@@ -186,6 +190,12 @@ function rebuild(): void {
     const mat = new MeshBasicNodeMaterial();
     mat.colorNode = surf.rgb;
     mat.opacityNode = surf.a;
+    // Lighting is fully evaluated inside colorNode (buildLightsNode). Disable
+    // the material-level lighting pass: MeshBasicNodeMaterial defaults
+    // lights=true, which builds the scene lights node a second time and
+    // re-adds the ambient irradiance into the shared lighting globals —
+    // the indirect diffuse term would be counted twice.
+    mat.lights = false;
     mat.transparent = true;
     // write hit depth (surface-node assigns the built-in depth output) so
     // wireframe overlays and future scene objects occlude correctly
@@ -208,7 +218,13 @@ function rebuild(): void {
 // --- bootstrap ---
 const placeholder = new MeshBasicNodeMaterial();
 placeholder.colorNode = float(0);
-const screen = await createScreenRenderer(view, placeholder);
+const screen = await createScreenRenderer(view, placeholder, material);
+// Side-by-side comparison layout: with the reference sphere on (at x=+1.4),
+// shift the proxy box left so both are fully visible. Box-local space is
+// unaffected (the surface lives in the box's local frame).
+function applyCompareLayout(): void {
+  screen.mesh.position.set(referenceInput.checked ? -1.4 : 0, 0, 0);
+}
 const controls = new TrackballControls(screen.camera, view);
 controls.target.set(0, 0, 0);
 
@@ -227,8 +243,9 @@ applyBenchmarkMode();
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
 // spheres in renderer.ts). Rotate+translate both allowed; only the marker's
-// normalized position matters — it IS the world-space light direction,
-// written live into lightDirUniforms (value-level change, no rebuild).
+// normalized position matters — it IS the world-space light direction. The
+// marker shares its position with the matching DirectionalLight, so moving it
+// updates the real rig (value-level change, no rebuild).
 const tcontrols = new TransformControls(
   screen.camera,
   screen.renderer.domElement,
@@ -239,7 +256,9 @@ tcontrols.detach();
 
 function syncLightFromMarker(marker: Mesh): void {
   const i = marker.userData.lightIndex as number;
-  lightDirUniforms[i].value.copy(marker.position).normalize();
+  // DirectionalLight shines from light.position toward target (the origin);
+  // the normalized position IS the light direction.
+  screen.lights[i].position.copy(marker.position);
 }
 tcontrols.addEventListener("objectChange", () => {
   const obj = tcontrols.object;
@@ -387,6 +406,11 @@ clipInput.addEventListener("change", () => {
   screen.setClipVisible(clipInput.checked);
   requestRender();
 });
+referenceInput.addEventListener("change", () => {
+  screen.setReferenceVisible(referenceInput.checked);
+  applyCompareLayout();
+  requestRender();
+});
 lightInputs.forEach((input, i) =>
   input.addEventListener("change", () => {
     screen.setLightVisible(i, input.checked);
@@ -403,6 +427,8 @@ window.addEventListener("resize", () => {
 // --- init ---
 screen.setProxyVisible(proxyInput.checked);
 screen.setClipVisible(clipInput.checked);
+screen.setReferenceVisible(referenceInput.checked);
+applyCompareLayout();
 lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
 applyManipulateMode();
 material.setBaseColor(colorInput.value);
