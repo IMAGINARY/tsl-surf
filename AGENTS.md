@@ -63,25 +63,41 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    cancels under normalization. `evalGrad` samples the derivative AST at
    `point/zoom` without rescaling. Fine; do not "fix" it.
 
-## Lighting: why we reuse functions, not the pipeline
+## Lighting: stock pipeline, driven per-hit via overrideNodes
 
-We call Three's low-level BSDF nodes (`BRDF_Lambert`, `F_Schlick`, `D_GGX`,
-`V_GGX_SmithCorrelated`) directly in `src/rt/brdf.ts`, feeding our own
-normal, ray-based view direction and light list. We do **not** use the stock
-lights/`LightingModel` pipeline, because `positionView` is baked as a
-vertex-stage varying (`three/src/nodes/accessors/Position.js`) and cannot carry a
-per-fragment ray-traced hit point. `material.normalNode` _does_ flow into
-`normalView`, but point/spot attenuation and specular view direction would be
-wrong. Keep lighting in our own loop.
+Lighting uses Three's **stock** pipeline: `lightingContext(lights(sceneLights),
+new PhysicalLightingModel())` in `src/rt/lights.ts` (`buildLightsNode`),
+evaluated per-hit in `src/rt/shade.ts` (`onHit`). The stock model runs in
+**view space** and normally reads per-vertex globals (`normalView`,
+`positionViewDirection`) plus the material property nodes
+(`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
+pipeline bakes and a ray-traced hit cannot use. We inject the per-hit values
+with `overrideNodes`, mapping each global to a mutable per-hit var that
+`onHit` assigns before reading `shade`. `PhysicalLightingModel` is constructed
+with all optional features off (no clearcoat/sheen/…), so `direct()` reads
+only the overridden globals; ambient comes from the scene `AmbientLight` via
+the indirect term.
 
-Lights are **world-space directionals**. Directions live in persistent
-`lightDirUniforms` (`src/rt/lights.ts`) — mutating them is value-level,
-no rebuild. The proxy spheres in `renderer.ts` (`screen.lightMarkers`) are
-scene-parented; a marker's normalized position **is** the light direction. A
-`TransformControls` gizmo in `main.ts` attaches to a clicked marker when the
-"manipulate lights" toggle is on and writes `marker.position.normalized()`
-into the uniform on `objectChange`. The gizmo must never fight
-`TrackballControls`: `dragging-changed` and the toggle manage
+**The override keys must be the SAME node instances the model reads.**
+`overrideNodes` matches by node identity (`Node.getShared` →
+`builder.context.overrideNodes.get(this)`). Importing a property node from its
+source module (`three/src/nodes/core/PropertyNode.js`) yields a _different_
+instance than the one bundled into `three/webgpu`'s `PhysicalLightingModel`
+(vite pre-bundle chunk split), so the override silently misses and the global
+stays a zero-initialized WGSL var → black surface. Import them from the `TSL`
+namespace on `three/webgpu` (the canonical instance, absent from
+`@types/three` → `as` cast). `normalView`/`positionViewDirection` are safe to
+import from `three/tsl` because app and model share that entry's chunk.
+
+Lights are **real `DirectionalLight`s** owned by `renderer.ts`
+(`screen.lights`), one per `DEFAULT_LIGHTS` entry; direction = `position →
+origin` (target). An `AmbientLight` provides the fill. Positions/colors are
+read live by the shader, so mutating them is value-level (no rebuild). The
+proxy spheres in `renderer.ts` (`screen.lightMarkers`) share each light's
+position and double as gizmo handles: the `TransformControls` in `main.ts`
+attaches to a clicked marker when "manipulate lights" is on and writes
+`marker.position` into `light.position` on `objectChange`. The gizmo must
+never fight `TrackballControls`: `dragging-changed` and the toggle manage
 `controls.enabled`.
 
 ## Expression language invariants
@@ -209,9 +225,11 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
   re-exported from `three/tsl`). Known upstream gaps, worked around with
-  documented casts in `src/rt/brdf.ts`: the BSDF helpers (`F_Schlick`,
-  `D_GGX`, `V_GGX_SmithCorrelated`, `BRDF_Lambert`) return `OperatorNode`,
-  which lacks method chaining — cast to `Node<"float">`. Also avoid
+  documented casts in `src/rt/lights.ts`: the material property nodes
+  (`diffuseContribution`, `specularColorBlended`) are absent from
+  `@types/three`'s `three/webgpu` `TSL` namespace typing — destructured via an
+  `as unknown as { … }` cast (see the Lighting section for _why_ the `TSL`
+  namespace and not the source module). Also avoid
   `vec3(colorNode)` (no overload for `Node<"color">`); use the `.rgb` swizzle.
   If `@types/three` changes, re-run `npm run typecheck` — these casts may
   become unnecessary or new gaps may appear.
