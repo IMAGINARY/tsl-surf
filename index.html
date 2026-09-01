@@ -390,29 +390,7 @@
             material</label
           >
         </div>
-        <div class="row">
-          <label
-            ><input id="show-proxy" type="checkbox" /> show proxy
-            geometry</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="show-clip" type="checkbox" /> show clip geometry</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="show-reference" type="checkbox" /> show reference sphere
-            (mesh)</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
-            render every frame)</label
-          >
-        </div>
+        <!-- View and misc controls moved to Misc section -->
       </details>
 
       <details>
@@ -470,6 +448,33 @@
         Non-polynomial expression: approximated by a degree-N interpolant along
         each ray. Raise the approximation degree if roots are missed.
       </div>
+
+      <details>
+        <summary>Misc</summary>
+        <div class="row">
+          <label
+            ><input id="show-proxy" type="checkbox" /> show proxy
+            geometry</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="show-clip" type="checkbox" /> show clip geometry</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="show-reference" type="checkbox" /> show reference sphere
+            (mesh)</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
+            render every frame)</label
+          >
+        </div>
+      </details>
       <div class="hint">
         Drag to rotate. Variables x, y, z; any other letter is a live parameter
         with its own slider.
