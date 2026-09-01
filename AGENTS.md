@@ -52,9 +52,13 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    the finder's `find` and the rt/ factory pieces). Never call them at module
    top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
-   premultiplied (`onHit` in `src/rt/shade.ts`). The final node converts to straight alpha
-   (`rgb / max(a, ε)`) because the material uses normal transparent blending.
-   Preserve this at the boundary.
+   premultiplied and **front-to-back** (`onHit` in `src/rt/shade.ts`): each hit
+   contributes `α·(1−A_acc)` against the accumulated alpha _before_ the hit's
+   own update. `onHit` returns the traversal stop flag — true once `A_acc ≥
+1−ε` (saturated), so opaque materials end the search at the first root
+   and translucent ones early-out mid-DFS. The final node converts to straight
+   alpha (`rgb / max(a, ε_float)`) because the material uses normal transparent
+   blending. Preserve this at the boundary.
 5. **Normal ignores the `1/zoom` chain-rule factor** — it is a uniform scale that
    cancels under normalization. `evalGrad` samples the derivative AST at
    `point/zoom` without rescaling. Fine; do not "fix" it.
@@ -230,7 +234,9 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   box-local ray (`rt/ray.ts`), and the hit shader (`rt/shade.ts` —
   premultiplied compositing, normals and view direction mapped to world space
   via `modelWorldMatrix.toMat3()`); it calls the finder via
-  `finder.find(ray, evalF, {backToFront}, onHit)`.
+  `finder.find(ray, evalF, {bounds}, onHit)` — traversal is front-to-back and
+  `onHit`'s returned stop flag (`hit.onHit`, true once opacity saturates)
+  ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

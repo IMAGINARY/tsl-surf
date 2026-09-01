@@ -8,10 +8,11 @@ export const STRIDE = 1 + MAX_ROOTS * 4;
 
 /**
  * Each case: expression source, approximation degree, affine ray
- * ray(t) = origin + t * dir, and per-variant expectations. `backToFront`
- * true = translucent traversal (all roots, far first); false = opaque
- * (first root only). A variant may add `bounds: { l?, u? }` to clamp the
- * search interval on top of the sphere clip (absent side = clip value).
+ * ray(t) = origin + t * dir, and per-variant expectations. Traversal is
+ * always front-to-back (near root first). `firstOnly` true = stop after the
+ * first accepted root (opaque-surface behaviour); false = visit all roots.
+ * A variant may add `bounds: { l?, u? }` to clamp the search interval on top
+ * of the sphere clip (absent side = clip value).
  */
 export const CASES = [
   {
@@ -22,23 +23,23 @@ export const CASES = [
     dir: [0, 0, 1],
     variants: [
       {
-        name: "translucent finds both roots, back-to-front",
-        backToFront: true,
-        // far root z=+0.5 first; bisection refines to 1e-5 tolerance (≤ 24
+        name: "finds both roots, front-to-back",
+        firstOnly: false,
+        // near root z=-0.5 first; bisection refines to 1e-5 tolerance (≤ 24
         // iters), f32 on GPU adds noise well below 1e-3
         roots: [
-          { t: 0.5, tol: 1e-3 },
           { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
         ],
       },
       {
-        name: "opaque stops at the front root",
-        backToFront: false,
+        name: "firstOnly stops at the front root",
+        firstOnly: true,
         roots: [{ t: -0.5, tol: 1e-3 }],
       },
       {
         name: "l=0 bound drops the negative-t root",
-        backToFront: true,
+        firstOnly: false,
         bounds: { l: 0 },
         // ray at origin along +z: sphere clip gives t∈[-1,1], roots ±0.5;
         // clamping l to 0 removes the t=-0.5 root
@@ -46,7 +47,7 @@ export const CASES = [
       },
       {
         name: "u=0 bound drops the positive-t root",
-        backToFront: true,
+        firstOnly: false,
         bounds: { u: 0 },
         roots: [{ t: -0.5, tol: 1e-3 }],
       },
@@ -61,12 +62,12 @@ export const CASES = [
     variants: [
       {
         name: "degree-8 interpolant finds both roots on [-1,1]",
-        backToFront: true,
+        firstOnly: false,
         // sin(3t)=0.5 at t = asin(0.5)/3 and t = (π-asin(0.5))/3;
-        // back-to-front: larger t first
+        // front-to-back: smaller t first
         roots: [
-          { t: (Math.PI - Math.asin(0.5)) / 3, tol: 1e-3 },
           { t: Math.asin(0.5) / 3, tol: 1e-3 },
+          { t: (Math.PI - Math.asin(0.5)) / 3, tol: 1e-3 },
         ],
       },
     ],
@@ -79,16 +80,16 @@ export const CASES = [
     dir: [0, 0, 1],
     variants: [
       {
-        name: "translucent finds both roots through def",
-        backToFront: true,
+        name: "finds both roots through def",
+        firstOnly: false,
         roots: [
-          { t: 0.5, tol: 1e-3 },
           { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
         ],
       },
       {
-        name: "opaque stops at front root through def",
-        backToFront: false,
+        name: "firstOnly stops at front root through def",
+        firstOnly: true,
         roots: [{ t: -0.5, tol: 1e-3 }],
       },
     ],
@@ -101,12 +102,12 @@ export const CASES = [
     dir: [0, 0, 1],
     variants: [
       {
-        name: "translucent finds both roots through spatial def",
-        backToFront: true,
+        name: "finds both roots through spatial def",
+        firstOnly: false,
         // p=0.01 on the ray, p^2=1e-4, so z^2 = 0.2501-1e-4 = 0.25
         roots: [
-          { t: 0.5, tol: 1e-3 },
           { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
         ],
       },
     ],
@@ -120,11 +121,11 @@ export const CASES = [
     variants: [
       {
         name: "finds roots of sin(kx)=0.5 via def",
-        backToFront: true,
+        firstOnly: false,
         // same roots as "sin sheet": t = asin(0.5)/3 and (π-asin(0.5))/3
         roots: [
-          { t: (Math.PI - Math.asin(0.5)) / 3, tol: 1e-3 },
           { t: Math.asin(0.5) / 3, tol: 1e-3 },
+          { t: (Math.PI - Math.asin(0.5)) / 3, tol: 1e-3 },
         ],
       },
     ],

@@ -35,17 +35,17 @@ export interface RootFinder<V, S, B> {
    * `[max(clipL, bounds.l), min(clipU, bounds.u)]`. Omitting a side leaves the
    * sphere clip in charge (so an unbounded upper end is simply `u` absent —
    * no infinity literal enters the shader). F receives points in ray space
-   * (the caller applies its own zoom/parameter binding). `backToFront`
-   * selects translucent (all roots) vs opaque (first root) traversal; it is
-   * typically a runtime bool node derived from the alpha uniform.
-   * `onHit` fires once per accepted root, in traversal order, with the
-   * bisected t and the hit point ray(t).
+   * (the caller applies its own zoom/parameter binding). Traversal is
+   * front-to-back (nearest root first). `onHit` fires once per accepted root
+   * with the bisected t and the hit point ray(t), and returns a stop flag —
+   * true ends the traversal (e.g. accumulated opacity saturated), false
+   * continues with the next root.
    */
   find(
     ray: RayFn,
     F: (point: V) => S,
-    opts: { backToFront: B; bounds?: { l?: S; u?: S } },
-    onHit: (t: S, point: V) => void,
+    opts: { bounds?: { l?: S; u?: S } },
+    onHit: (t: S, point: V) => B,
   ): void;
 }
 
@@ -76,13 +76,8 @@ export function buildRootFinderTSL(
       const uEff = opts.bounds?.u ? u.min(opts.bounds.u) : u;
 
       If(valid, () => {
-        traverseIntervals(
-          lEff,
-          uEff,
-          nsign,
-          bisectf,
-          { backToFront: opts.backToFront, maxSteps },
-          (t) => onHit(t, ray(t)),
+        traverseIntervals(lEff, uEff, nsign, bisectf, { maxSteps }, (t) =>
+          onHit(t, ray(t)),
         );
       });
     },

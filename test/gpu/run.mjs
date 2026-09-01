@@ -64,7 +64,7 @@ try {
     for (const c of CASES) {
       for (const v of c.variants) {
         const key = `${c.name}: ${v.name}`;
-        const rkey = `${v.backToFront ? "btf" : "ftb"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
+        const rkey = `${v.firstOnly ? "first" : "all"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
         const got = results?.[c.name]?.[rkey];
         check(`${key} (ran)`, got !== undefined);
         if (!got) continue;

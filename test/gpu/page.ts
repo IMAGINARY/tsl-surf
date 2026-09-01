@@ -65,7 +65,7 @@ async function main() {
 
     const origin = vec3(...(c.origin as [number, number, number]));
     const dir = vec3(...(c.dir as [number, number, number]));
-    const backToFront = uniform(0);
+    const firstOnly = uniform(0);
     // bounds as uniforms so one compute node serves all variants; the absent
     // side uses the neutral element for the clamp (−1e30 for max, +1e30 for
     // min), which the sphere clip always dominates — equivalent to omission.
@@ -91,31 +91,25 @@ async function main() {
       const base = instanceIndex.mul(STRIDE);
       const count = float(0).toVar();
       outBuf.element(base).assign(0);
-      finder.find(
-        ray,
-        evalF,
-        {
-          backToFront: backToFront.greaterThan(0.5),
-          bounds: { l: boundL, u: boundU },
-        },
-        (t, p) => {
-          If(count.lessThan(MAX_ROOTS), () => {
-            const slot = base.add(count.mul(4).add(1).toUint());
-            outBuf.element(slot).assign(t);
-            outBuf.element(slot.add(1)).assign(p.x);
-            outBuf.element(slot.add(2)).assign(p.y);
-            outBuf.element(slot.add(3)).assign(p.z);
-            count.assign(count.add(1));
-            outBuf.element(base).assign(count);
-          });
-        },
-      );
+      finder.find(ray, evalF, { bounds: { l: boundL, u: boundU } }, (t, p) => {
+        If(count.lessThan(MAX_ROOTS), () => {
+          const slot = base.add(count.mul(4).add(1).toUint());
+          outBuf.element(slot).assign(t);
+          outBuf.element(slot.add(1)).assign(p.x);
+          outBuf.element(slot.add(2)).assign(p.y);
+          outBuf.element(slot.add(3)).assign(p.z);
+          count.assign(count.add(1));
+          outBuf.element(base).assign(count);
+        });
+        // stop flag: firstOnly ends the traversal after the first root
+        return firstOnly.greaterThan(0.5);
+      });
     })().compute(1);
 
     results[c.name] = {};
     for (const v of c.variants) {
       out.fill(0);
-      backToFront.value = v.backToFront ? 1 : 0;
+      firstOnly.value = v.firstOnly ? 1 : 0;
       boundL.value = v.bounds?.l ?? -1e30;
       boundU.value = v.bounds?.u ?? 1e30;
       await renderer.computeAsync(computeNode);
@@ -127,7 +121,7 @@ async function main() {
         roots.push([...f32.slice(1 + i * 4, 1 + i * 4 + 4)]);
       }
       // key includes bounds so variants differing only in bounds don't collide
-      const key = `${v.backToFront ? "btf" : "ftb"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
+      const key = `${v.firstOnly ? "first" : "all"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
       results[c.name][key] = { count, roots };
     }
   }

@@ -88,20 +88,14 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   const surfaceColor = Fn(() => {
     const { ray, viewDir, localToWorldDir } = boxLocalRay();
 
-    const alpha = material.alpha;
-    const findAllRoots = alpha.lessThan(0.99);
-
     const hit = makeHitShader(material, viewDir, localToWorldDir, evalGrad);
 
     // ray originates at the camera: skip the t<0 half of the sphere interval
     // (behind the eye). No upper bound — the sphere clip's u already caps t.
-    finder.find(
-      ray,
-      evalF,
-      { backToFront: findAllRoots, bounds: { l: float(0.0) } },
-      (_t, point) => {
-        hit.onHit(point);
-      },
+    // Front-to-back traversal; hit.onHit's return stops the search once the
+    // accumulated opacity has saturated.
+    finder.find(ray, evalF, { bounds: { l: float(0.0) } }, (_t, point) =>
+      hit.onHit(point),
     );
 
     // overwrites the default positionView-based depth (setupDepth runs before

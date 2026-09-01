@@ -28,9 +28,6 @@ export function next(id: TSLNode): TSLNode {
 }
 
 export interface TraverseOpts {
-  /** Runtime traversal order: back-to-front (translucent, all roots) vs
-   * front-to-back (opaque, first root). */
-  backToFront: Node<"bool">;
   /** DFS step cap. */
   maxSteps: number;
 }
@@ -39,8 +36,10 @@ export interface TraverseOpts {
  * DFS over the clipped interval [l,u] using binary-heap interval indices — a
  * runtime loop over TSL Vars (AGENTS.md invariant 1: everything
  * degree-dependent is unrolled in JS; the other runtime loop is the bisection
- * in refine.ts). `nsign` isolates, `bisect` refines; `onHit` fires once per
- * accepted root in traversal order.
+ * in refine.ts). Traversal is always front-to-back (near to far). `nsign`
+ * isolates, `bisect` refines; `onHit` fires once per accepted root and
+ * returns a stop flag — true ends the traversal (e.g. accumulated opacity
+ * saturated), false continues the DFS.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.
@@ -51,27 +50,23 @@ export function traverseIntervals(
   nsign: (a: TSLNode, b: TSLNode) => TSLNode,
   bisect: (a: TSLNode, b: TSLNode) => TSLNode,
   opts: TraverseOpts,
-  onHit: (t: TSLNode) => void,
+  onHit: (t: TSLNode) => Node<"bool">,
 ): void {
-  const { backToFront: findAllRoots, maxSteps } = opts;
+  const { maxSteps } = opts;
   const id = float(1.0).toVar();
   Loop(maxSteps, () => {
     If(id.greaterThan(0.0), () => {
       const s = gets(id);
       const rangeLU = u.sub(l);
-      // back-to-front (translucent) vs front-to-back (opaque) traversal
-      const aBack = u.sub(rangeLU.mul(id.add(1.0).div(s).sub(1.0)));
-      const bBack = u.sub(rangeLU.mul(id.add(0.0).div(s).sub(1.0)));
-      const aFront = l.add(rangeLU.mul(id.add(0.0).div(s).sub(1.0)));
-      const bFront = l.add(rangeLU.mul(id.add(1.0).div(s).sub(1.0)));
-      const a = select(findAllRoots, aBack, aFront).toVar();
-      const b = select(findAllRoots, bBack, bFront).toVar();
+      // front-to-back: heap child k of level s covers [l + (k/s - 1)·(u-l), …]
+      const a = l.add(rangeLU.mul(id.add(0.0).div(s).sub(1.0))).toVar();
+      const b = l.add(rangeLU.mul(id.add(1.0).div(s).sub(1.0))).toVar();
 
       const cnt = nsign(a, b);
       If(cnt.greaterThan(0.5).and(cnt.lessThan(1.5)), () => {
-        onHit(bisect(a, b));
-        // translucent: continue DFS; opaque: stop
-        id.assign(select(findAllRoots, next(id), float(0.0)));
+        const stop = onHit(bisect(a, b));
+        // stop flag set: end traversal; else continue DFS
+        id.assign(select(stop, float(0.0), next(id)));
       })
         .ElseIf(cnt.lessThan(0.5), () => {
           id.assign(next(id));
