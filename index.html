@@ -315,48 +315,25 @@
           value="0.5"
         />
       </div>
-      <div class="row">
-        <label for="alpha"
-          >alpha (opacity) <span class="val" id="alpha-val"></span
-        ></label>
-        <input
-          id="alpha"
-          type="range"
-          min="0.05"
-          max="1"
-          step="0.01"
-          value="1"
-        />
-      </div>
-      <details>
-        <summary>Lights</summary>
-        <div class="row">
-          <label
-            ><input id="manipulate" type="checkbox" /> manipulate lights (click
-            marker, drag gizmo)</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="show-light-0" type="checkbox" /> show key light</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="show-light-1" type="checkbox" /> show fill light</label
-          >
-        </div>
-        <div class="row">
-          <label
-            ><input id="show-light-2" type="checkbox" /> show rim light</label
-          >
-        </div>
-      </details>
-      <details>
-        <summary>Material &amp; algorithm</summary>
+
+      <details open>
+        <summary>Material</summary>
         <div class="row">
           <label for="color">base color</label>
           <input id="color" type="color" value="#3b82f6" />
+        </div>
+        <div class="row">
+          <label for="alpha"
+            >alpha (opacity) <span class="val" id="alpha-val"></span
+          ></label>
+          <input
+            id="alpha"
+            type="range"
+            min="0.05"
+            max="1"
+            step="0.01"
+            value="1"
+          />
         </div>
         <div class="row">
           <label for="metalness"
@@ -390,29 +367,36 @@
             material</label
           >
         </div>
+        <!-- View and misc controls moved to Misc section -->
+      </details>
+
+      <details>
+        <summary>Lights</summary>
         <div class="row">
           <label
-            ><input id="show-proxy" type="checkbox" /> show proxy
-            geometry</label
+            ><input id="manipulate" type="checkbox" /> manipulate lights (click
+            marker, drag gizmo)</label
           >
         </div>
         <div class="row">
           <label
-            ><input id="show-clip" type="checkbox" /> show clip geometry</label
+            ><input id="show-light-0" type="checkbox" /> show key light</label
           >
         </div>
         <div class="row">
           <label
-            ><input id="show-reference" type="checkbox" /> show reference sphere
-            (mesh)</label
+            ><input id="show-light-1" type="checkbox" /> show fill light</label
           >
         </div>
         <div class="row">
           <label
-            ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
-            render every frame)</label
+            ><input id="show-light-2" type="checkbox" /> show rim light</label
           >
         </div>
+      </details>
+
+      <details>
+        <summary>Algorithm</summary>
         <div class="row">
           <label for="nodes">interpolation nodes</label>
           <select id="nodes">
@@ -461,10 +445,38 @@
           />
         </div>
       </details>
+
       <div class="hint" id="approx-note" style="display: none">
         Non-polynomial expression: approximated by a degree-N interpolant along
         each ray. Raise the approximation degree if roots are missed.
       </div>
+
+      <details>
+        <summary>Misc</summary>
+        <div class="row">
+          <label
+            ><input id="show-proxy" type="checkbox" /> show proxy
+            geometry</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="show-clip" type="checkbox" /> show clip geometry</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="show-reference" type="checkbox" /> show reference sphere
+            (mesh)</label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
+            render every frame)</label
+          >
+        </div>
+      </details>
       <div class="hint">
         Drag to rotate. Variables x, y, z; any other letter is a live parameter
         with its own slider.
