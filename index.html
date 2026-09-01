@@ -353,7 +353,7 @@
         </div>
       </details>
       <details>
-        <summary>Material &amp; algorithm</summary>
+        <summary>Material</summary>
         <div class="row">
           <label for="color">base color</label>
           <input id="color" type="color" value="#3b82f6" />
@@ -413,6 +413,10 @@
             render every frame)</label
           >
         </div>
+      </details>
+
+      <details>
+        <summary>Algorithm</summary>
         <div class="row">
           <label for="nodes">interpolation nodes</label>
           <select id="nodes">
@@ -461,6 +465,7 @@
           />
         </div>
       </details>
+
       <div class="hint" id="approx-note" style="display: none">
         Non-polynomial expression: approximated by a degree-N interpolant along
         each ray. Raise the approximation degree if roots are missed.
