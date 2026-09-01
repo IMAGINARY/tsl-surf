@@ -15,8 +15,9 @@ import {
   AmbientLight,
 } from "three";
 import type { Material } from "three";
-import { WebGPURenderer } from "three/webgpu";
+import { MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/lights";
+import type { MaterialParams } from "./rt/material";
 
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
@@ -26,12 +27,16 @@ export interface ScreenRenderer {
   setMaterial(material: Material): void;
   setProxyVisible(visible: boolean): void;
   setClipVisible(visible: boolean): void;
+  /** Show/hide the reference mesh sphere (side-by-side comparison). */
+  setReferenceVisible(visible: boolean): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres of the default light rig (gizmo handles). */
   readonly lightMarkers: Mesh[];
   /** The real directional rig feeding the stock lighting pipeline. */
   readonly lights: DirectionalLight[];
+  /** Scene ambient fill (part of the stock lighting rig). */
+  readonly ambient: AmbientLight;
   resize(): void;
 }
 
@@ -48,6 +53,7 @@ const FOV = 90;
 export async function createScreenRenderer(
   container: HTMLElement,
   initialMaterial: Material,
+  materialParams: MaterialParams,
 ): Promise<ScreenRenderer> {
   const renderer = new WebGPURenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -131,7 +137,8 @@ export async function createScreenRenderer(
 
   // Ambient/hemispheric fill so unlit sides are not pure black. A real light
   // so the stock lighting model picks it up (value-level like the rest).
-  scene.add(new AmbientLight(new Color(...AMBIENT)));
+  const ambient = new AmbientLight(new Color(...AMBIENT));
+  scene.add(ambient);
 
   const markerGeo = new SphereGeometry(0.07, 16, 12);
   const lightMarkers = DEFAULT_LIGHTS.map((light, index) => {
@@ -150,6 +157,21 @@ export async function createScreenRenderer(
     return marker;
   });
 
+  // Reference mesh sphere for shading comparison: radius 1 = the unit-sphere
+  // clip, so the ray-traced Ball preset (x^2+y^2+z^2-1 at matching zoom)
+  // coincides with it. Lit by the SAME scene rig through the stock pipeline;
+  // its color/metalness/roughness nodes are the raytracer's MaterialParams
+  // uniforms, so material edits drive both in lockstep. Placed beside the
+  // proxy box (main.ts shifts the box left) for side-by-side comparison.
+  const refMaterial = new MeshStandardNodeMaterial();
+  refMaterial.colorNode = materialParams.baseColor.rgb;
+  refMaterial.metalnessNode = materialParams.metalness;
+  refMaterial.roughnessNode = materialParams.roughness;
+  const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
+  reference.position.set(1.4, 0, 0);
+  reference.visible = false;
+  scene.add(reference);
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -166,6 +188,7 @@ export async function createScreenRenderer(
     mesh,
     lightMarkers,
     lights,
+    ambient,
     setMaterial(material: Material) {
       mesh.material = material;
     },
@@ -174,6 +197,9 @@ export async function createScreenRenderer(
     },
     setClipVisible(visible: boolean) {
       clipEdges.visible = visible;
+    },
+    setReferenceVisible(visible: boolean) {
+      reference.visible = visible;
     },
     setLightVisible(index: number, visible: boolean) {
       const marker = lightMarkers[index];

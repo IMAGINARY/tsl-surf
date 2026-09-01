@@ -78,6 +78,21 @@ with all optional features off (no clearcoat/sheen/…), so `direct()` reads
 only the overridden globals; ambient comes from the scene `AmbientLight` via
 the indirect term.
 
+Two shading-contract invariants (verified pixel-for-pixel against a
+`MeshStandardNodeMaterial` reference sphere):
+
+- **`lights()` rig must include the scene `AmbientLight`** (`cfg.ambient` via
+  `screen.ambient`); else the indirect diffuse term is zero and the surface
+  renders darker than a mesh under the same scene.
+- **The surface material must set `mat.lights = false`.** The default `true`
+  runs a second material-level lighting pass whose AmbientLightNode re-adds
+  irradiance into the shared WGSL global — ambient counted twice.
+
+The reference sphere lives behind the "show reference sphere" checkbox (same
+`MaterialParams` uniforms, same rig; box shifts to x=−1.4 while shown). At
+`zoom = 1` the ray-traced sphere coincides with it (scale 0.97 to avoid
+z-fighting with the identical clip sphere) for overlay diffs.
+
 **The override keys must be the SAME node instances the model reads.**
 `overrideNodes` matches by node identity (`Node.getShared` →
 `builder.context.overrideNodes.get(this)`). Importing a property node from its

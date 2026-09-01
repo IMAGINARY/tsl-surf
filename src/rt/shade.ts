@@ -6,7 +6,7 @@ import {
   vec4,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import type { DirectionalLight } from "three";
+import type { AmbientLight, DirectionalLight } from "three";
 import { buildLightsNode } from "./lights";
 import type { MaterialParams } from "./material";
 import { faceForwardNormal } from "./normal";
@@ -43,13 +43,14 @@ export function makeHitShader(
   localToWorldDir: Node<"mat3">,
   evalGrad: (point: Vec3Node) => Vec3Node,
   sceneLights: DirectionalLight[],
+  ambient?: AmbientLight,
 ): HitShader {
   const alpha = material.alpha;
 
   // Build the stock lighting once (its internal accumulators are single-
   // declaration .toVar()s). Per-hit geometry flows in through the mutable
   // normalView/viewDirView override vars, assigned below before each read.
-  const lighting = buildLightsNode(sceneLights, material);
+  const lighting = buildLightsNode(sceneLights, material, ambient);
 
   // over-composite one shaded intersection into the premultiplied color var
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();

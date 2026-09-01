@@ -16,7 +16,7 @@ import {
 // three/webgpu, missing from @types/three) carries the canonical instances
 // shared with the lighting model.
 import { TSL, PhysicalLightingModel } from "three/webgpu";
-import type { DirectionalLight } from "three";
+import type { AmbientLight, DirectionalLight } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import type { MaterialParams } from "./material";
 
@@ -100,13 +100,19 @@ export interface HitLighting {
 export function buildLightsNode(
   sceneLights: DirectionalLight[],
   material: MaterialParams,
+  ambient?: AmbientLight,
 ): HitLighting {
   // Mutable per-hit inputs, assigned before each `shade` read.
   const normalViewVar = vec3(0, 0, 1).toVar();
   const viewDirVar = vec3(0, 0, 1).toVar();
 
   const model = new PhysicalLightingModel();
-  const lighting = lightingContext(lights(sceneLights), model);
+  // Include the ambient light: its AmbientLightNode adds the fill irradiance
+  // (`context.irradiance`) that feeds the model's indirect diffuse term.
+  // Omitting it leaves the ray-traced surface darker than a mesh lit by the
+  // same rig (the mesh's material picks the ambient up from the scene).
+  const rig = ambient ? [...sceneLights, ambient] : sceneLights;
+  const lighting = lightingContext(lights(rig), model);
   // overrideNodes(overrides, flowNode) wraps the lights flow node, mapping each
   // per-vertex global to our mutable per-hit var. The overrides apply while
   // the wrapped node compiles, so each `shade` evaluation reads the current
