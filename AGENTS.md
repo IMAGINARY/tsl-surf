@@ -282,6 +282,12 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 Issues live as markdown files under `.scratch/<feature>/` in this repo. See `docs/agents/issue-tracker.md`.
 
+### Temporary files
+
+- Agents must put all temporary files in a project-local `.tmp/` folder.
+- Create a new subfolder under `.tmp/` for each macro-task (use a short descriptive name or timestamp).
+- When a task completes, ask the user whether the task's subfolder should be deleted.
+
 ### Triage labels
 
 Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as `Status:` lines in issue files. See `docs/agents/triage-labels.md`.
