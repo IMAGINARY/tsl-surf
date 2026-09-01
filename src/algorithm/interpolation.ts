@@ -1,6 +1,6 @@
 import { bernsteinBasisEval } from "./casteljau";
 
-export type NodeType = "equidistant" | "chebyshev";
+export type NodeType = "equidistant" | "chebyshev" | "chebyshev-lobatto";
 
 /** Equidistant interpolation nodes on [0, 1] (reference default). */
 export function equidistantNodes(degree: number): number[] {
@@ -18,8 +18,24 @@ export function chebyshevNodes(degree: number): number[] {
   });
 }
 
+/**
+ * Chebyshev--Lobatto nodes mapped to [0, 1]. Include endpoints.
+ * Uses k = 0..N: x_k = cos(pi * k / N) mapped from [-1,1] -> [0,1].
+ */
+export function chebyshevLobattoNodes(degree: number): number[] {
+  if (degree === 0) return [0.5];
+  const N = degree;
+  return Array.from({ length: N + 1 }, (_, k) => {
+    const c = Math.cos((Math.PI * k) / N); // in [-1, 1]
+    return (c + 1) / 2;
+  });
+}
+
 export function generateNodes(type: NodeType, degree: number): number[] {
-  const gen = type === "chebyshev" ? chebyshevNodes : equidistantNodes;
+  let gen: (d: number) => number[];
+  if (type === "chebyshev") gen = chebyshevNodes;
+  else if (type === "chebyshev-lobatto") gen = chebyshevLobattoNodes;
+  else gen = equidistantNodes;
   return gen(degree).map((v) => Math.min(1, Math.max(0, v)));
 }
 

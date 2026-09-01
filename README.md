@@ -61,7 +61,11 @@ Controls: **drag** to orbit (trackball), scroll to dolly, right-drag to pan;
 grows by `zoom`); `alpha` below ~0.99 turns
 the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
-approximation degree used for non-polynomial expressions.
+approximation degree used for non-polynomial expressions. Available
+interpolation node types: `equidistant`, `chebyshev` (Gauss-Chebyshev
+interior nodes), and `chebyshev-lobatto` (Chebyshev--Lobatto nodes including
+interval endpoints). Use `chebyshev-lobatto` when endpoint sampling is
+desirable (spectral collocation, endpoint constraints).
 
 Examples to try: `n=6; x^n+y^n+z^n-1` (superellipsoid), `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
 negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
