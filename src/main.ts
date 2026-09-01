@@ -5,7 +5,6 @@ import { TrackballControls } from "three/examples/jsm/controls/TrackballControls
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
 import { Raycaster, Vector2, type Mesh } from "three";
-import { lightDirUniforms } from "./rt/lights";
 
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -244,8 +243,6 @@ function syncLightFromMarker(marker: Mesh): void {
   // DirectionalLight shines from light.position toward target (the origin);
   // the normalized position IS the light direction.
   screen.lights[i].position.copy(marker.position);
-  // keep the legacy uniform path consistent until the shader switches over
-  lightDirUniforms[i].value.copy(marker.position).normalize();
 }
 tcontrols.addEventListener("objectChange", () => {
   const obj = tcontrols.object;
