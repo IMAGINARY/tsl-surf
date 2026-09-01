@@ -7,6 +7,7 @@ import {
   type TSLNode,
 } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
+import type { DirectionalLight } from "three";
 import {
   buildRootFinderTSL,
   boxLocalRay,
@@ -25,6 +26,9 @@ export interface SurfaceConfig {
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
   material: MaterialParams;
+  /** The scene's directional rig, evaluated per-hit by the stock lighting
+   *  model (positions/colors are value-level, read live). */
+  sceneLights: DirectionalLight[];
   /** Interpolation degree N (exact for polynomials, fallback otherwise). */
   degree: number;
   /** Interpolation nodes li on [0,1], length degree + 1. */
@@ -88,7 +92,13 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   const surfaceColor = Fn(() => {
     const { ray, viewDir, localToWorldDir } = boxLocalRay();
 
-    const hit = makeHitShader(material, viewDir, localToWorldDir, evalGrad);
+    const hit = makeHitShader(
+      material,
+      viewDir,
+      localToWorldDir,
+      evalGrad,
+      cfg.sceneLights,
+    );
 
     // ray originates at the camera: skip the t<0 half of the sphere interval
     // (behind the eye). No upper bound — the sphere clip's u already caps t.

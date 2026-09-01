@@ -175,6 +175,7 @@ function rebuild(): void {
       params: paramNodes,
       zoom: zoomU,
       material,
+      sceneLights: screen.lights,
       degree: interp.degree,
       nodes: interp.nodes,
       B: interp.B,
