@@ -22,7 +22,10 @@ function check(name, cond) {
 
 const server = await createServer({
   logLevel: "silent",
-  server: { port: 0 },
+  server: {
+    port: 0,
+    open: false,
+  },
 });
 await server.listen();
 const { port } = server.httpServer.address();
