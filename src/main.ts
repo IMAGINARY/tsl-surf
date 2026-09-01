@@ -227,8 +227,9 @@ applyBenchmarkMode();
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
 // spheres in renderer.ts). Rotate+translate both allowed; only the marker's
-// normalized position matters — it IS the world-space light direction,
-// written live into lightDirUniforms (value-level change, no rebuild).
+// normalized position matters — it IS the world-space light direction. The
+// marker shares its position with the matching DirectionalLight, so moving it
+// updates the real rig (value-level change, no rebuild).
 const tcontrols = new TransformControls(
   screen.camera,
   screen.renderer.domElement,
@@ -239,6 +240,10 @@ tcontrols.detach();
 
 function syncLightFromMarker(marker: Mesh): void {
   const i = marker.userData.lightIndex as number;
+  // DirectionalLight shines from light.position toward target (the origin);
+  // the normalized position IS the light direction.
+  screen.lights[i].position.copy(marker.position);
+  // keep the legacy uniform path consistent until the shader switches over
   lightDirUniforms[i].value.copy(marker.position).normalize();
 }
 tcontrols.addEventListener("objectChange", () => {

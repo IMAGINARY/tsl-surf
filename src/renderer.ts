@@ -11,10 +11,12 @@ import {
   LineBasicMaterial,
   Color,
   Matrix4,
+  DirectionalLight,
+  AmbientLight,
 } from "three";
 import type { Material } from "three";
 import { WebGPURenderer } from "three/webgpu";
-import { DEFAULT_LIGHTS } from "./rt/lights";
+import { DEFAULT_LIGHTS, AMBIENT } from "./rt/lights";
 
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
@@ -28,6 +30,8 @@ export interface ScreenRenderer {
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres of the default light rig (gizmo handles). */
   readonly lightMarkers: Mesh[];
+  /** The real directional rig feeding the stock lighting pipeline. */
+  readonly lights: DirectionalLight[];
   resize(): void;
 }
 
@@ -105,6 +109,30 @@ export async function createScreenRenderer(
   // so they double as handles for the TransformControls gizmo in main.ts.
   // Unlit basic material: these are indicators/handles, not lit geometry.
   scene.add(camera);
+
+  // The real directional rig that feeds the stock lighting pipeline
+  // (lights() + PhysicalLightingModel). One DirectionalLight per default-rig
+  // entry; direction = from light.position toward the origin (target). The
+  // marker at index i sits at the same point as lights[i].position, so the
+  // gizmo moves the marker and the light together. Position/color are
+  // value-level — mutating them never rebuilds the shader.
+  const lights = DEFAULT_LIGHTS.map((light) => {
+    const dl = new DirectionalLight(new Color(...light.color));
+    const l = Math.hypot(...light.dir) || 1;
+    dl.position.set(
+      (light.dir[0] / l) * 1.6,
+      (light.dir[1] / l) * 1.6,
+      (light.dir[2] / l) * 1.6,
+    );
+    scene.add(dl);
+    scene.add(dl.target);
+    return dl;
+  });
+
+  // Ambient/hemispheric fill so unlit sides are not pure black. A real light
+  // so the stock lighting model picks it up (value-level like the rest).
+  scene.add(new AmbientLight(new Color(...AMBIENT)));
+
   const markerGeo = new SphereGeometry(0.07, 16, 12);
   const lightMarkers = DEFAULT_LIGHTS.map((light, index) => {
     const [r, g, b] = light.color;
@@ -114,12 +142,8 @@ export async function createScreenRenderer(
         color: new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1)),
       }),
     );
-    const l = Math.hypot(...light.dir) || 1;
-    marker.position.set(
-      (light.dir[0] / l) * 1.6,
-      (light.dir[1] / l) * 1.6,
-      (light.dir[2] / l) * 1.6,
-    );
+    // share the light's position so the gizmo drives both
+    marker.position.copy(lights[index].position);
     marker.visible = false;
     marker.userData.lightIndex = index;
     scene.add(marker);
@@ -141,6 +165,7 @@ export async function createScreenRenderer(
     camera,
     mesh,
     lightMarkers,
+    lights,
     setMaterial(material: Material) {
       mesh.material = material;
     },
