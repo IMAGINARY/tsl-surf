@@ -16,15 +16,86 @@ import {
   AmbientLight,
 } from "three";
 import type { Material } from "three";
-import { MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
+import {
+  MeshStandardNodeMaterial,
+  WebGPURenderer,
+  RenderPipeline,
+  type Node,
+} from "three/webgpu";
+import { pass, renderOutput } from "three/tsl";
+import { fxaa } from "three/addons/tsl/display/FXAANode.js";
+import SSAAPassNode from "three/addons/tsl/display/SSAAPassNode.js";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/lights";
 import type { MaterialParams } from "./rt/material";
 
+/**
+ * SSAAPassNode that renders its samples at device resolution.
+ *
+ * Stock `SSAAPassNode.updateBefore` (Three.js r185) sizes its render targets
+ * from `renderer.getSize()` (logical px), while the sibling `PassNode` uses
+ * `getDrawingBufferSize()` (device px). At DPR 2 the stock pass silently
+ * accumulates at quarter resolution and the pipeline's final quad upsamples
+ * 2× with LinearFilter — the visible "low-res" blur. This subclass renders
+ * the jittered samples into device-sized targets. The jitter is unaffected:
+ * stock code reads `renderTarget.width` as the `setViewOffset` basis and adds
+ * absolute pixel offsets (`jitter * 1/16` px), so with a device-sized target
+ * the offsets stay true sub-pixel at any DPR.
+ */
+class DeviceResSSAAPassNode extends SSAAPassNode {
+  override updateBefore(frame: unknown): boolean | undefined {
+    const { renderer } = frame as { renderer: WebGPURenderer };
+    const dpr = renderer.getPixelRatio();
+    // PassNode.setSize multiplies by _resolutionScale, so the stock pass's
+    // setSize(logical w, h) allocates device-sized targets. The stock jitter
+    // then reads renderTarget.width (= device w) as the setViewOffset basis.
+    // setViewOffset maps [0, fullWidth] to NDC, and the jitter offsets are
+    // absolute pixels (jitter * 1/16), so device-px fullWidth with
+    // device-sized targets is exactly right — no camera wrapper needed.
+    this.setResolutionScale(dpr);
+    try {
+      return super.updateBefore(frame as never);
+    } finally {
+      this.setResolutionScale(1);
+    }
+  }
+}
+
+/**
+ * AA modes for the screen pipeline chains (`aaChains` below): `off` = raw
+ * pass-through. One chain per mode; `setAA` hot-swaps the pipeline's
+ * outputNode.
+ */
+export enum AAMode {
+  off = "off",
+  fxaa = "fxaa",
+  ssaa = "ssaa",
+}
+/** Initial interactive SSAA sample level; 2^level samples per frame. */
+const SSAA_SAMPLE_LEVEL_DEFAULT = 2;
+/** SSAA sample level for PNG capture (2^4 = 16 samples). */
+const SSAA_SAMPLE_LEVEL_CAPTURE = 4;
+/**
+ * three's SSAAPassNode has no 64-offset jitter table — sampleLevel clamps
+ * to 5 (32 samples, see its `_JitterVectors[min(sampleLevel, 5)]`). The UI
+ * slider range must respect this.
+ */
+export const SSAA_SAMPLE_LEVEL_MAX = 5;
+
 export interface ScreenRenderer {
   renderer: WebGPURenderer;
+  /** The render pipeline driving all on-screen output — loop/capture must call `renderPipeline.render()`, never `renderer.render()`. */
+  renderPipeline: RenderPipeline;
   scene: Scene;
   camera: PerspectiveCamera;
   mesh: Mesh<BoxGeometry, Material>;
+  /** Swap the AA output chain (value-level: pipeline outputNode assignment only). */
+  setAA(mode: AAMode): void;
+  /**
+   * Set the interactive SSAA sample level (2^level samples per frame,
+   * clamped to [0, SSAA_SAMPLE_LEVEL_MAX]). Value-level: sampleLevel is
+   * read per render in updateBefore, so no rebuild and no pipeline swap.
+   */
+  setSSAASampleLevel(level: number): void;
   setMaterial(material: Material): void;
   setProxyVisible(visible: boolean): void;
   setClipVisible(visible: boolean): void;
@@ -57,7 +128,12 @@ export async function createScreenRenderer(
   initialMaterial: Material,
   materialParams: MaterialParams,
 ): Promise<ScreenRenderer> {
-  const renderer = new WebGPURenderer({ antialias: true });
+  // antialias:false — MSAA only smooths triangle edges, never the ray-traced
+  // surface (procedural, computed per fragment), and its 4× sample count
+  // conflicts with SSAAPassNode's internal depth copy (WebGPU forbids
+  // 1×→4× texture copies). AA is handled by the RenderPipeline below; the
+  // line overlays/markers render into the same pass and get AA'd with it.
+  const renderer = new WebGPURenderer({ antialias: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(new Color(0x101014), 1);
   container.appendChild(renderer.domElement);
@@ -174,6 +250,44 @@ export async function createScreenRenderer(
   reference.visible = false;
   scene.add(reference);
 
+  // --- AA pipeline ---
+  // One RenderPipeline, three prebuilt output chains hot-swapped via
+  // outputNode (value-level; each chain compiles its own quad program once,
+  // then caches). All chains end in `renderOutput` (tone mapping + sRGB).
+  //   ssaa: several jittered scene renders accumulated
+  //         synchronously inside one renderPipeline.render()
+  //   off:  raw pass-through.
+  // TRAA would slot in here as a fourth chain (needs depth + velocity
+  // wiring); deferred — see AGENTS.md.
+  const renderPipeline = new RenderPipeline(renderer);
+  renderPipeline.outputColorTransform = false;
+  const scenePass = pass(scene, camera);
+  const ssaaNode = new DeviceResSSAAPassNode(scene, camera);
+  ssaaNode.sampleLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
+  // HalfFloatType accumulation target (PassNode) makes the "unbiased" rounding
+  // trick a no-op in practice, and its unequal per-sample weights visibly
+  // fatten sub-pixel highlights. Equal weights keep them tight.
+  ssaaNode.unbiased = false;
+  const aaChains: Record<AAMode, Node> = {
+    [AAMode.off]: renderOutput(scenePass),
+    [AAMode.fxaa]: fxaa(renderOutput(scenePass)),
+    [AAMode.ssaa]: renderOutput(ssaaNode),
+  };
+  let aaMode: AAMode = AAMode.off;
+  const setAA = (mode: AAMode) => {
+    if (mode === aaMode) return;
+    aaMode = mode;
+    renderPipeline.outputNode = aaChains[mode];
+    renderPipeline.needsUpdate = true;
+  };
+  setAA(AAMode.fxaa);
+  // Interactive SSAA quality, adjustable from the UI (value-level).
+  let ssaaLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
+  const setSSAASampleLevel = (level: number) => {
+    ssaaLevel = Math.min(SSAA_SAMPLE_LEVEL_MAX, Math.max(0, Math.round(level)));
+    ssaaNode.sampleLevel = ssaaLevel;
+  };
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -192,37 +306,49 @@ export async function createScreenRenderer(
     camera.aspect = height > 0 ? width / height : 1;
     camera.updateProjectionMatrix();
 
+    // capture at max SSAA quality, then restore screen mode.
+    // sampleLevel is read per render in updateBefore — no pipeline swap
+    // needed unless the mode itself changes.
+    const prevMode = aaMode;
+    ssaaNode.sampleLevel = SSAA_SAMPLE_LEVEL_CAPTURE;
+    setAA(AAMode.ssaa);
+
     // render desired size (synchronous)
-    renderer.render(scene, camera);
+    renderPipeline.render();
 
     return new Promise((resolve, reject) => {
       // grab image data
       renderer.domElement.toBlob((blob) => {
-        console.log(blob);
         if (blob) resolve(blob);
         else reject(new Error("Failed to capture PNG"));
+
+        // undo resize & reshape
+        renderer.setDrawingBufferSize(
+          origSize.width,
+          origSize.height,
+          origPixelRatio,
+        );
+        camera.aspect =
+          origSize.height > 0 ? origSize.width / origSize.height : 1;
+        camera.updateProjectionMatrix();
+
+        ssaaNode.sampleLevel = ssaaLevel;
+        setAA(prevMode);
+
+        // render original size to screen (synchronous, no flicker)
+        renderPipeline.render();
       }, "image/png");
-
-      // undo resize & reshape
-      renderer.setDrawingBufferSize(
-        origSize.width,
-        origSize.height,
-        origPixelRatio,
-      );
-      camera.aspect =
-        origSize.height > 0 ? origSize.width / origSize.height : 1;
-      camera.updateProjectionMatrix();
-
-      // render original size to screen (synchronous, no flicker)
-      renderer.render(scene, camera);
     });
   };
 
   return {
     renderer,
+    renderPipeline,
     scene,
     camera,
     mesh,
+    setAA,
+    setSSAASampleLevel,
     lightMarkers,
     lights,
     ambient,

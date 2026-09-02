@@ -17,7 +17,11 @@ import {
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
 import { MaterialParams } from "./rt/material";
-import { createScreenRenderer } from "./renderer";
+import {
+  AAMode,
+  SSAA_SAMPLE_LEVEL_MAX,
+  createScreenRenderer,
+} from "./renderer";
 import { ParameterPanel } from "./ui";
 import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
@@ -49,6 +53,11 @@ const referenceInput = document.getElementById(
   "show-reference",
 ) as HTMLInputElement;
 const benchmarkInput = document.getElementById("benchmark") as HTMLInputElement;
+const aaSelect = document.getElementById("antialias") as HTMLSelectElement;
+const ssaaLevelInput = document.getElementById(
+  "ssaa-level",
+) as HTMLInputElement;
+const ssaaLevelVal = document.getElementById("ssaa-level-val")!;
 const lightInputs = [0, 1, 2].map(
   (i) => document.getElementById(`show-light-${i}`) as HTMLInputElement,
 );
@@ -554,6 +563,34 @@ function applyBenchmarkMode(): void {
 benchmarkInput.addEventListener("change", applyBenchmarkMode);
 applyBenchmarkMode();
 
+// AA mode dropdown + SSAA sample-level slider. Both are value-level: the
+// mode swaps the pipeline's outputNode chain, the level mutates the SSAA
+// node's sampleLevel — no rebuild. The slider only matters in SSAA mode,
+// so it disables otherwise.
+function ssaaLevelText(): string {
+  const level = Number(ssaaLevelInput.value);
+  return `${level} (${Math.pow(2, level)} samples)`;
+}
+function applyAAUIState(): void {
+  const mode = aaSelect.value as AAMode;
+  ssaaLevelInput.disabled = mode !== AAMode.ssaa;
+}
+aaSelect.addEventListener("change", () => {
+  applyAAUIState();
+  requestRender();
+});
+ssaaLevelInput.max = String(SSAA_SAMPLE_LEVEL_MAX);
+ssaaLevelInput.addEventListener("input", () => {
+  const level = Math.round(Number(ssaaLevelInput.value));
+  ssaaLevelInput.value = String(level);
+  ssaaLevelVal.textContent = ssaaLevelText();
+  screen.setSSAASampleLevel(level);
+  requestRender();
+});
+ssaaLevelVal.textContent = ssaaLevelText();
+applyAAUIState();
+screen.setSSAASampleLevel(Number(ssaaLevelInput.value));
+
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
 // spheres in renderer.ts). Rotate+translate both allowed; only the marker's
@@ -769,7 +806,7 @@ rebuild();
 
 // Force one synchronous compile+render so shader-compile errors surface early.
 try {
-  await screen.renderer.render(screen.scene, screen.camera);
+  screen.renderPipeline.render();
   document.documentElement.dataset.status = "rendered";
 } catch (e) {
   document.documentElement.dataset.status =
@@ -843,7 +880,7 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
 
 // The animation loop stays installed so `controls.update()` runs every tick
 // (TrackballControls has no damping without it — the easing state only
-// advances inside update()). The expensive part, `renderer.render()`, is
+// advances inside update()). The expensive part, `renderPipeline.render()`, is
 // gated on the dirty flag: idle ticks are a few vector ops and zero GPU work.
 // stats.begin()/end() bracket only real renders, so the FPS meter honestly
 // drops toward 0 at idle.
@@ -851,10 +888,15 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
 // meter reads the true sustained frame rate.
 screen.renderer.setAnimationLoop(() => {
   controls.update();
-  if (!(needsRender || benchmarkInput.checked)) return;
-  needsRender = false;
+
+  if (!needsRender && !benchmarkInput.checked) return;
+
   stats.begin();
-  screen.renderer.render(screen.scene, screen.camera);
+  const aaMode = aaSelect.value as AAMode;
+  screen.setAA(aaMode);
+  screen.renderPipeline.render();
   stats.end();
   document.documentElement.dataset.status = "rendered";
+
+  needsRender = false;
 });

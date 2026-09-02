@@ -223,10 +223,36 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 ## Gotchas
 
-- **Rendering is on-demand.** `renderer.render()` only runs when the
-  `needsRender` dirty flag is set (`requestRender()` in `src/main.ts`); the
-  animation loop stays installed solely so `controls.update()` runs every tick
-  — TrackballControls damping advances only inside `update()`, so removing the
+- **Rendering is on-demand and goes through the AA RenderPipeline.**
+  `renderPipeline.render()` (`screen.renderPipeline`, built in
+  `src/renderer.ts`) only runs when the `needsRender` dirty flag is set
+  (`requestRender()` in `src/main.ts`). Never call `renderer.render(scene,
+camera)` for on-screen output — the pipeline owns the final quad pass; a
+  direct renderer call bypasses AA and double-applies tone mapping state.
+  The UI dropdown (`#antialias`) offers three AA modes, one output chain
+  each (`aaChains` in `renderer.ts`): **off** (raw
+  `renderOutput(scenePass)`), **FXAA** (`fxaa(renderOutput(scenePass))`,
+  ~1× scene cost, the default), **SSAA** (`renderOutput(ssaaNode)`,
+  `sampleLevel` from the UI slider — 2^level samples rendered
+  synchronously inside the single pipeline render). The loop calls
+  `setAA(aaSelect.value)` per gated render. `setAA(mode)` and
+  `setSSAASampleLevel(level)` are value-level (an outputNode swap / a node
+  property read per render in `updateBefore`); all chains end in
+  `renderOutput` and the pipeline keeps `outputColorTransform = false`
+  because FXAA requires sRGB input — do not "fix" that asymmetry.
+  `capturePng` bumps the same SSAA node to `sampleLevel = 4` (16 samples)
+  for export, then restores the slider level. The SSAA chain uses
+  `DeviceResSSAAPassNode` (subclass in `renderer.ts`), not stock
+  `ssaaPass()` — see the class doc there for why (quarter-res accumulation
+  at DPR > 1) and why stock `unbiased` is disabled.
+  `antialias` on the WebGPURenderer is **off**: MSAA only smooths triangle
+  edges, never the ray-traced surface, and its 4× depth buffer breaks
+  `SSAAPassNode`'s internal 1×→4× depth `copyTextureToTexture` (WebGPU
+  validation error). Overlays/markers get AA'd by the pipeline anyway. Do
+  not re-enable it.
+  The animation loop stays installed solely so `controls.update()` runs every
+  tick — TrackballControls damping advances only inside `update()`, so
+  removing the
   loop would freeze the camera mid-glide. Idle ticks cost a few vector ops and
   zero GPU. **Every new site that mutates visible state (uniforms, scene
   visibility, camera, gizmo) must call `requestRender()` or the canvas goes

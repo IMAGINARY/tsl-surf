@@ -421,6 +421,27 @@
             >
           </div>
           <div class="row">
+            <label for="antialias">anti-aliasing</label>
+            <select id="antialias">
+              <option value="off">off</option>
+              <option value="fxaa" selected>FXAA</option>
+              <option value="ssaa">SSAA</option>
+            </select>
+          </div>
+          <div class="row">
+            <label for="ssaa-level"
+              >super-sampling level <span class="val" id="ssaa-level-val"></span
+            ></label>
+            <input
+              id="ssaa-level"
+              type="range"
+              min="0"
+              max="5"
+              step="1"
+              value="2"
+            />
+          </div>
+          <div class="row">
             <label
               ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
               render every frame)</label
