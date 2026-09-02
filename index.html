@@ -156,7 +156,8 @@
       }
       #panel.collapsed {
         /* collapsed state: max-height immediate (vertical close first), width delayed */
-        width: 48px;
+        /* Wider collapsed width so header can contain both panel and fullscreen toggles */
+        width: 96px;
         padding: 8px;
         max-height: 48px; /* header-only height when collapsed */
         overflow: hidden;
@@ -173,6 +174,7 @@
       #panel.collapsed .panel-header span {
         display: none;
       }
+      /* keep fullscreen button visible when collapsed; panel widened to fit */
       /* Hide scrollbars while animating; reveal after animation completes */
       #panel.animating {
         overflow: hidden;
@@ -195,14 +197,24 @@
     <div id="panel">
       <h1 class="panel-header">
         <span>TSL Surfer</span>
-        <button
-          id="panel-toggle"
-          type="button"
-          aria-expanded="true"
-          title="Toggle panel (P)"
-        >
-          ▾
-        </button>
+        <div style="display: inline-flex; gap: 8px; align-items: center">
+          <button
+            id="panel-toggle"
+            type="button"
+            aria-expanded="true"
+            title="Toggle panel (P)"
+          >
+            ▾
+          </button>
+          <button
+            id="fullscreen-toggle"
+            type="button"
+            aria-pressed="false"
+            title="Toggle fullscreen (F)"
+          >
+            ⤢
+          </button>
+        </div>
       </h1>
       <div id="panel-body">
         <div class="row">

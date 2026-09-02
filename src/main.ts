@@ -103,12 +103,54 @@ function requestRender(): void {
   needsRender = true;
 }
 
+// Fullscreen toggle reference (may be created later). Declared early so helper
+// functions below can reference it without TDZ errors.
+// Fullscreen toggle reference. Actual element and wiring created below once
+// panel DOM is available.
+let _fullscreenToggle: HTMLButtonElement | null = null;
+
 // Panel collapse toggle. persistent key: "tsl.panel.collapsed"
 // Keep DOM id lookups local to avoid colliding with `panel` ParameterPanel
 const _panelRoot = document.getElementById("panel");
 const _panelToggle = document.getElementById(
   "panel-toggle",
 ) as HTMLButtonElement | null;
+// Fullscreen toggle button present in DOM (index.html). Wire reference.
+_fullscreenToggle = document.getElementById(
+  "fullscreen-toggle",
+) as HTMLButtonElement | null;
+// Wire fullscreen behaviors after element creation
+function isFullscreen(): boolean {
+  return !!document.fullscreenElement;
+}
+
+async function enterFullscreen(): Promise<void> {
+  const el = document.documentElement as HTMLElement;
+  if (el.requestFullscreen) await el.requestFullscreen();
+}
+
+async function exitFullscreen(): Promise<void> {
+  if (document.exitFullscreen) await document.exitFullscreen();
+}
+
+function updateFullscreenButtonState() {
+  const pressed = String(isFullscreen());
+  if (_fullscreenToggle)
+    _fullscreenToggle.setAttribute("aria-pressed", pressed);
+  requestRender();
+}
+
+if (_fullscreenToggle) {
+  _fullscreenToggle.addEventListener("click", async () => {
+    try {
+      if (isFullscreen()) await exitFullscreen();
+      else await enterFullscreen();
+    } catch {}
+    updateFullscreenButtonState();
+  });
+  window.addEventListener("fullscreenchange", updateFullscreenButtonState);
+  updateFullscreenButtonState();
+}
 // Transition handler ref to remove listeners when toggling rapidly
 let _panelTransitionHandler: ((ev: TransitionEvent) => void) | null = null;
 
@@ -242,6 +284,24 @@ if (_panelToggle && _panelRoot) {
         autoCollapsed = false;
         resetInactivityTimer();
       } else clearInactivityTimer();
+    }
+  });
+
+  // keyboard shortcut: 'f' toggles fullscreen. ignore when focus in editable
+  // fields. Mirrors click handler below.
+  window.addEventListener("keydown", (e) => {
+    const t = document.activeElement as Element | null;
+    if (
+      t &&
+      (t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        (t as HTMLElement).isContentEditable ||
+        t.tagName === "SELECT")
+    )
+      return;
+    if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      if (_fullscreenToggle) _fullscreenToggle.click();
     }
   });
 
