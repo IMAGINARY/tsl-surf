@@ -758,6 +758,66 @@ try {
 // `controls.update()` exactly when the camera transform changed).
 controls.addEventListener("change", requestRender);
 
+// --- capture UI wiring ---
+const capWidthInput = document.getElementById(
+  "capture-width",
+) as HTMLInputElement | null;
+const capHeightInput = document.getElementById(
+  "capture-height",
+) as HTMLInputElement | null;
+const showCapButton = document.getElementById(
+  "show-capture-button",
+) as HTMLButtonElement | null;
+const downloadCapButton = document.getElementById(
+  "download-capture-button",
+) as HTMLButtonElement | null;
+
+if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
+  async function capture(callback: (pngBlob: Blob) => void): Promise<void> {
+    showCapButton!.disabled = true;
+    downloadCapButton!.disabled = true;
+    try {
+      const w = Math.max(1, Math.round(Number(capWidthInput!.value) || 512));
+      const h = Math.max(1, Math.round(Number(capHeightInput!.value) || 512));
+      const pngBlob = await screen.capturePng(w, h);
+      callback(pngBlob);
+      showError(null);
+    } catch (e) {
+      showError(e);
+    } finally {
+      showCapButton!.disabled = false;
+      downloadCapButton!.disabled = false;
+      requestRender();
+    }
+  }
+
+  function open(blob: Blob) {
+    const pngObjectUrl = URL.createObjectURL(blob);
+    window
+      .open(pngObjectUrl, "_blank")
+      ?.addEventListener("load", () => URL.revokeObjectURL(pngObjectUrl));
+  }
+
+  function save(blob: Blob, filename: string) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function saveWithTimestamp(blob: Blob) {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const filename = `tsl-surfer-${timestamp}.png`;
+    return save(blob, filename);
+  }
+
+  showCapButton.addEventListener("click", async () => capture(open));
+  downloadCapButton.addEventListener("click", async () =>
+    capture(saveWithTimestamp),
+  );
+}
+
 // The animation loop stays installed so `controls.update()` runs every tick
 // (TrackballControls has no damping without it — the easing state only
 // advances inside update()). The expensive part, `renderer.render()`, is

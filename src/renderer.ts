@@ -10,6 +10,7 @@ import {
   LineSegments,
   LineBasicMaterial,
   Color,
+  Vector2,
   Matrix4,
   DirectionalLight,
   AmbientLight,
@@ -38,6 +39,7 @@ export interface ScreenRenderer {
   /** Scene ambient fill (part of the stock lighting rig). */
   readonly ambient: AmbientLight;
   resize(): void;
+  capturePng(width: number, height: number): Promise<Blob>;
 }
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
@@ -181,6 +183,41 @@ export async function createScreenRenderer(
   };
   resize();
 
+  const capturePng = async (width: number, height: number): Promise<Blob> => {
+    // resize & reshape
+    const origSize = new Vector2();
+    renderer.getSize(origSize);
+    const origPixelRatio = renderer.getPixelRatio();
+    renderer.setDrawingBufferSize(width, height, 1);
+    camera.aspect = height > 0 ? width / height : 1;
+    camera.updateProjectionMatrix();
+
+    // render desired size (synchronous)
+    renderer.render(scene, camera);
+
+    return new Promise((resolve, reject) => {
+      // grab image data
+      renderer.domElement.toBlob((blob) => {
+        console.log(blob);
+        if (blob) resolve(blob);
+        else reject(new Error("Failed to capture PNG"));
+      }, "image/png");
+
+      // undo resize & reshape
+      renderer.setDrawingBufferSize(
+        origSize.width,
+        origSize.height,
+        origPixelRatio,
+      );
+      camera.aspect =
+        origSize.height > 0 ? origSize.width / origSize.height : 1;
+      camera.updateProjectionMatrix();
+
+      // render original size to screen (synchronous, no flicker)
+      renderer.render(scene, camera);
+    });
+  };
+
   return {
     renderer,
     scene,
@@ -206,5 +243,6 @@ export async function createScreenRenderer(
       if (marker) marker.visible = visible;
     },
     resize,
+    capturePng,
   };
 }

@@ -190,6 +190,20 @@
         right: 0;
         left: auto !important;
       }
+      /* capture inputs: width and height side-by-side with labels above */
+      .capture-row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      .capture-field {
+        flex: 1 1 120px;
+        min-width: 120px;
+      }
+      .capture-field input {
+        width: 100%;
+      }
     </style>
   </head>
   <body>
@@ -577,6 +591,27 @@
               ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
               render every frame)</label
             >
+          </div>
+        </details>
+        <details>
+          <summary>Capture</summary>
+          <div class="row capture-row">
+            <div class="capture-field">
+              <label for="capture-width">width (px)</label>
+              <input id="capture-width" type="number" min="1" value="512" />
+            </div>
+            <div class="capture-field">
+              <label for="capture-height">height (px)</label>
+              <input id="capture-height" type="number" min="1" value="512" />
+            </div>
+          </div>
+          <div class="row capture-actions">
+            <button id="show-capture-button" type="button">
+              Capture & Show
+            </button>
+            <button id="download-capture-button" type="button">
+              Capture & Download
+            </button>
           </div>
         </details>
         <div class="hint">
