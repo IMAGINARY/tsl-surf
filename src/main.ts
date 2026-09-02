@@ -19,6 +19,7 @@ import { buildSurfaceColorNode } from "./surface-node";
 import { MaterialParams } from "./rt/material";
 import { createScreenRenderer } from "./renderer";
 import { ParameterPanel } from "./ui";
+import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
 
 // Surface bootstrap errors for headless verification / debugging.
@@ -70,6 +71,24 @@ const metalVal = document.getElementById("metalness-val")!;
 const roughVal = document.getElementById("roughness-val")!;
 const toleranceVal = document.getElementById("tolerance-val")!;
 const maxIterVal = document.getElementById("max-iter-val")!;
+
+// Populate the preset dropdown from src/presets.ts. `parameters`/`zoom` land
+// in the option's dataset (parameters JSON-encoded) so the change handler
+// below stays declarative.
+for (const group of PRESET_GROUPS) {
+  const optgroup = document.createElement("optgroup");
+  optgroup.label = group.label;
+  for (const preset of group.presets) {
+    const option = document.createElement("option");
+    option.value = preset.expression;
+    option.textContent = preset.name;
+    if (preset.parameters !== undefined)
+      option.dataset.params = JSON.stringify(preset.parameters);
+    if (preset.zoom !== undefined) option.dataset.zoom = String(preset.zoom);
+    optgroup.appendChild(option);
+  }
+  presetSelect.appendChild(optgroup);
+}
 
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
@@ -623,9 +642,13 @@ presetSelect.addEventListener("change", () => {
     zoomU.value = z;
     zoomVal.textContent = z.toFixed(2);
   }
-  // Preset the conventional parameter value (data-a); rebuild()'s panel.sync
-  // picks it up for the slider and the uniform.
-  if (opt.dataset.a !== undefined) panel.setValue("a", Number(opt.dataset.a));
+  // Preset the conventional parameter values (data-params, JSON); rebuild()'s
+  // panel.sync picks them up for the sliders and the uniforms.
+  if (opt.dataset.params !== undefined) {
+    const params = JSON.parse(opt.dataset.params) as Record<string, number>;
+    for (const [name, value] of Object.entries(params))
+      panel.setValue(name, value);
+  }
   rebuild();
 });
 nodesSelect.addEventListener("change", () => {
