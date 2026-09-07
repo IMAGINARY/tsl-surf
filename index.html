@@ -3,10 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- declare support for both schemes by default; script updates when user chooses -->
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>TSL Surfer — implicit algebraic surface ray tracer</title>
     <style>
+      /* Theme variables via light-dark(). Default: follow OS (color-scheme:
+         light dark). Forced modes set [data-theme] + matching color-scheme,
+         and light-dark() picks the corresponding value. */
       :root {
+        color-scheme: light dark;
+        --bg: light-dark(#ffffff, #101014);
+        --fg: light-dark(#111217, #e8e8ec);
+        --panel-bg: light-dark(
+          rgba(255, 255, 255, 0.9),
+          rgba(20, 20, 26, 0.82)
+        );
+        --panel-border: light-dark(
+          rgba(16, 16, 20, 0.06),
+          rgba(255, 255, 255, 0.08)
+        );
+        --panel-border-weak: light-dark(
+          rgba(16, 16, 20, 0.04),
+          rgba(255, 255, 255, 0.06)
+        );
+        --input-bg: light-dark(#f6f6f8, #16161c);
+        --muted: light-dark(#6b7280, #a8a8b4);
+        --hint: light-dark(#4b5563, #70707c);
+        --error: light-dark(#b00020, #ff8080);
+        --accent: light-dark(#2563eb, #3b82f6);
+      }
+      /* Forced modes: make the element's color-scheme unambiguous so
+         light-dark() resolves to the chosen scheme regardless of OS. */
+      [data-theme="light"] {
+        color-scheme: light;
+      }
+      [data-theme="dark"] {
         color-scheme: dark;
       }
       * {
@@ -20,8 +52,8 @@
         font-family: system-ui, sans-serif;
       }
       body {
-        background: #101014;
-        color: #e8e8ec;
+        background: var(--bg);
+        color: var(--fg);
       }
       #view {
         position: fixed;
@@ -42,9 +74,9 @@
         overflow-y: auto;
         padding: 14px 16px;
         border-radius: 10px;
-        background: rgba(20, 20, 26, 0.82);
+        background: var(--panel-bg);
         backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        border: 1px solid var(--panel-border);
         font-size: 13px;
       }
       #panel h1 {
@@ -59,7 +91,7 @@
       .row label {
         display: block;
         margin-bottom: 4px;
-        color: #a8a8b4;
+        color: var(--muted);
         font-size: 12px;
       }
       input[type="text"] {
@@ -67,8 +99,8 @@
         padding: 7px 8px;
         border-radius: 6px;
         font-family: ui-monospace, monospace;
-        background: #16161c;
-        color: #e8e8ec;
+        background: var(--input-bg);
+        color: var(--fg);
         border: 1px solid rgba(255, 255, 255, 0.12);
       }
       input[type="range"] {
@@ -84,21 +116,21 @@
       select {
         width: 100%;
         padding: 6px;
-        background: #16161c;
-        color: #e8e8ec;
+        background: var(--input-bg);
+        color: var(--fg);
         border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 6px;
       }
       .val {
         float: right;
-        color: #e8e8ec;
+        color: var(--fg);
         font-variant-numeric: tabular-nums;
       }
       #params:empty {
         display: none;
       }
       #error {
-        color: #ff8080;
+        color: var(--error);
         font-size: 12px;
         min-height: 14px;
         margin-top: 4px;
@@ -106,14 +138,14 @@
         font-family: monospace;
       }
       .hint {
-        color: #70707c;
+        color: var(--hint);
         font-size: 11px;
         margin-top: 8px;
         line-height: 1.4;
       }
       details summary {
         cursor: pointer;
-        color: #a8a8b4;
+        color: var(--muted);
         font-size: 12px;
         margin: 8px 0;
       }
@@ -127,7 +159,7 @@
       /* make the toggle a compact square and remove default margins */
       #panel .panel-header button {
         background: transparent;
-        border: 1px solid rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--panel-border-weak);
         color: inherit;
         padding: 0;
         margin: 0;
@@ -211,6 +243,16 @@
     <div id="panel">
       <h1 class="panel-header">
         <span>TSL Surfer</span>
+        <div style="display: inline-flex; gap: 8px; align-items: center">
+          <label for="theme-select" style="font-size: 12px; color: var(--muted)"
+            >Theme</label
+          >
+          <select id="theme-select" title="Theme: Light, Dark, Auto">
+            <option value="auto">Auto</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
         <div style="display: inline-flex; gap: 8px; align-items: center">
           <button
             id="panel-toggle"
@@ -490,6 +532,49 @@
       </div>
       <!-- /#panel-body -->
     </div>
+    <script>
+      // Theme toggle: light | dark | auto. Persists in localStorage as 'theme'.
+      // Applies via html[data-theme] + color-scheme (drives CSS light-dark())
+      // plus <meta name=color-scheme> for native UI (form controls, scrollbars).
+      (function () {
+        const localStorageKey = "theme";
+        const select = document.getElementById("theme-select");
+        if (!select) return;
+
+        const meta = document.querySelector("meta[name=color-scheme]");
+        const root = document.documentElement;
+
+        function applyTheme(value) {
+          if (value === "auto") {
+            root.removeAttribute("data-theme");
+            if (meta) meta.setAttribute("content", "light dark");
+          } else {
+            root.setAttribute("data-theme", value); // 'light' | 'dark'
+            if (meta) meta.setAttribute("content", value);
+          }
+        }
+
+        const saved = localStorage.getItem(localStorageKey) || "auto";
+        select.value = saved;
+        applyTheme(saved);
+
+        select.addEventListener("change", () => {
+          const v = select.value;
+          if (v === "auto") localStorage.removeItem(localStorageKey);
+          else localStorage.setItem(localStorageKey, v);
+          applyTheme(v);
+        });
+
+        // keep sync across tabs
+        window.addEventListener("storage", (ev) => {
+          if (ev.key === localStorageKey) {
+            const v = ev.newValue || "auto";
+            select.value = v;
+            applyTheme(v);
+          }
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

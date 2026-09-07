@@ -137,10 +137,16 @@ export async function createScreenRenderer(
   // conflicts with SSAAPassNode's internal depth copy (WebGPU forbids
   // 1×→4× texture copies). AA is handled by the RenderPipeline below; the
   // line overlays/markers render into the same pass and get AA'd with it.
-  const renderer = new WebGPURenderer({ antialias: false });
+  // Make canvas transparent so HTML background shows through. Pass alpha:true
+  // so the GPU canvas uses an alpha channel; clear color alpha set to 0 below.
+  const renderer = new WebGPURenderer({ antialias: false, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(new Color(0x101014), 1);
+  // Keep dark color value for potential debug, but clear with alpha 0 so
+  // page's CSS background (body) is visible behind the canvas.
+  renderer.setClearColor(new Color(0xffffff), 0);
   container.appendChild(renderer.domElement);
+  // Ensure DOM canvas element is visually transparent too
+  renderer.domElement.style.background = "transparent";
   await renderer.init();
 
   const scene = new Scene();
