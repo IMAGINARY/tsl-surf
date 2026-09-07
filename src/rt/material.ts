@@ -9,9 +9,9 @@ import { Color } from "three";
  * Front and back sides are separate sets (gradient-oriented: front = side
  * whose outward normal is the expression gradient ∇F — see shade.ts), each
  * with its own alpha: the per-hit select picks the side's opacity before the
- * front-to-back premultiplied accumulation. `backEqualsFront` (1/0)
- * collapses the per-hit select onto the front set when the UI's "same
- * material on back side" is checked.
+ * front-to-back premultiplied accumulation. The UI's per-property link
+ * toggles keep back uniforms equal to the front values at runtime instead
+ * of changing the per-hit select.
  */
 export class MaterialParams {
   readonly baseColor = uniform(color("#3b82f6"));
@@ -22,8 +22,6 @@ export class MaterialParams {
   readonly backBaseColor = uniform(color("#e0533d"));
   readonly backMetalness = uniform(0.1);
   readonly backRoughness = uniform(0.35);
-  /** 1 → shade back hits with the front material, 0 → use the back set. */
-  readonly backEqualsFront = uniform(1.0);
 
   /** Diffuse albedo: dielectric keeps color, metal has no diffuse. */
   get diffuseColor(): Node<"vec3"> {
@@ -68,8 +66,5 @@ export class MaterialParams {
   }
   setBackRoughness(v: number): void {
     this.backRoughness.value = Math.max(0.02, v);
-  }
-  setBackEqualsFront(v: boolean): void {
-    this.backEqualsFront.value = v ? 1 : 0;
   }
 }

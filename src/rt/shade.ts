@@ -63,12 +63,8 @@ export function makeHitShader(
     // Side test on the PRE-flip gradient: front = the side whose outward
     // normal (∇F) faces the approaching ray. The face-forward flip below
     // still orients the lighting normal; only the material pick uses the
-    // pre-flip sign. backEqualsFront collapses the select onto the front
-    // set (UI "same material on back side").
-    const isFront = worldGrad
-      .dot(viewDir)
-      .greaterThanEqual(0)
-      .or(material.backEqualsFront.greaterThan(0.5));
+    // pre-flip sign.
+    const isFront = worldGrad.dot(viewDir).greaterThanEqual(0);
     // per-side opacity: the compositing weight uses the hit's side alpha
     const alphaHit = select(isFront, material.alpha, material.backAlpha);
     lighting.diffuse.assign(

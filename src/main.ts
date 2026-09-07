@@ -46,8 +46,15 @@ const alphaInput = document.getElementById("alpha") as HTMLInputElement;
 const colorInput = document.getElementById("color") as HTMLInputElement;
 const metalInput = document.getElementById("metalness") as HTMLInputElement;
 const roughInput = document.getElementById("roughness") as HTMLInputElement;
-const twoSidedInput = document.getElementById("back-same") as HTMLInputElement;
-const backGroupEl = document.getElementById("back-group")!;
+const linkAllInput = document.getElementById("link-all") as HTMLInputElement;
+const linkBaseBtn = document.getElementById("link-base") as HTMLButtonElement;
+const linkAlphaBtn = document.getElementById("link-alpha") as HTMLButtonElement;
+const linkMetalBtn = document.getElementById(
+  "link-metalness",
+) as HTMLButtonElement;
+const linkRoughBtn = document.getElementById(
+  "link-roughness",
+) as HTMLButtonElement;
 const backColorInput = document.getElementById(
   "back-color",
 ) as HTMLInputElement;
@@ -754,6 +761,7 @@ toleranceInput.addEventListener("input", () => {
 alphaInput.addEventListener("input", () => {
   material.setAlpha(Number(alphaInput.value));
   alphaVal.textContent = Number(alphaInput.value).toFixed(2);
+  if (linkState.alpha) copyFrontToBack("alpha");
   requestRender();
 });
 backAlphaInput.addEventListener("input", () => {
@@ -763,24 +771,184 @@ backAlphaInput.addEventListener("input", () => {
 });
 colorInput.addEventListener("input", () => {
   material.setBaseColor(colorInput.value);
+  if (linkState.baseColor) copyFrontToBack("baseColor");
   requestRender();
 });
 metalInput.addEventListener("input", () => {
   material.setMetalness(Number(metalInput.value));
   metalVal.textContent = Number(metalInput.value).toFixed(2);
+  if (linkState.metalness) copyFrontToBack("metalness");
   requestRender();
 });
 roughInput.addEventListener("input", () => {
   material.setRoughness(Number(roughInput.value));
   roughVal.textContent = Number(roughInput.value).toFixed(2);
+  if (linkState.roughness) copyFrontToBack("roughness");
   requestRender();
 });
-// Same-material-on-back-side: value-level (backEqualsFront uniform folds
-// the per-hit select onto the front set); also greys out the back group.
-twoSidedInput.addEventListener("change", () => {
-  material.setBackEqualsFront(twoSidedInput.checked);
-  backGroupEl.classList.toggle("disabled", twoSidedInput.checked);
+// Per-property link state: when ON, back uniform copies front value and
+// back input is disabled. When toggled ON the current back value is saved;
+// when toggled OFF the backup is restored. State persisted in localStorage.
+const linkState = {
+  baseColor: false,
+  metalness: false,
+  roughness: false,
+  alpha: false,
+} as const;
+
+const linkBackup: Partial<{
+  baseColor: string;
+  metalness: number;
+  roughness: number;
+  alpha: number;
+}> = {};
+
+const linkButtons = {
+  baseColor: linkBaseBtn,
+  metalness: linkMetalBtn,
+  roughness: linkRoughBtn,
+  alpha: linkAlphaBtn,
+} as const;
+
+const backInputs = {
+  baseColor: backColorInput,
+  metalness: backMetalInput,
+  roughness: backRoughInput,
+  alpha: backAlphaInput,
+} as const;
+
+const LINK_STORAGE_KEY = "tsl.material.linkState";
+
+function persistLinkState(): void {
+  try {
+    localStorage.setItem(LINK_STORAGE_KEY, JSON.stringify(linkState));
+  } catch {}
+}
+
+function restoreLinkState(): void {
+  try {
+    const saved = localStorage.getItem(LINK_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved) as typeof linkState;
+      Object.assign(linkState, parsed);
+    }
+  } catch {}
+}
+
+function applyLinkUI(prop: keyof typeof linkState): void {
+  const btn = linkButtons[prop];
+  const backInput = backInputs[prop];
+  const on = linkState[prop];
+  btn.setAttribute("aria-pressed", String(on));
+  backInput.disabled = on;
+  backInput.classList.toggle("disabled", on);
+}
+
+function copyFrontToBack(prop: keyof typeof linkState): void {
+  switch (prop) {
+    case "baseColor":
+      material.setBackBaseColor(colorInput.value);
+      backColorInput.value = colorInput.value;
+      break;
+    case "metalness":
+      const m = Number(metalInput.value);
+      material.setBackMetalness(m);
+      backMetalInput.value = String(m);
+      backMetalVal.textContent = m.toFixed(2);
+      break;
+    case "roughness":
+      const r = Number(roughInput.value);
+      material.setBackRoughness(r);
+      backRoughInput.value = String(r);
+      backRoughVal.textContent = r.toFixed(2);
+      break;
+    case "alpha":
+      const a = Number(alphaInput.value);
+      material.setBackAlpha(a);
+      backAlphaInput.value = String(a);
+      backAlphaVal.textContent = a.toFixed(2);
+      break;
+  }
+}
+
+function setLink(prop: keyof typeof linkState, on: boolean): void {
+  if (linkState[prop] === on) return;
+  if (on) {
+    // Backup current back value
+    switch (prop) {
+      case "baseColor":
+        linkBackup.baseColor = backColorInput.value;
+        break;
+      case "metalness":
+        linkBackup.metalness = Number(backMetalInput.value);
+        break;
+      case "roughness":
+        linkBackup.roughness = Number(backRoughInput.value);
+        break;
+      case "alpha":
+        linkBackup.alpha = Number(backAlphaInput.value);
+        break;
+    }
+    copyFrontToBack(prop);
+  } else {
+    // Restore backup
+    const backup = linkBackup[prop];
+    if (backup !== undefined) {
+      switch (prop) {
+        case "baseColor":
+          material.setBackBaseColor(backup as string);
+          backColorInput.value = backup as string;
+          break;
+        case "metalness":
+          material.setBackMetalness(backup as number);
+          backMetalInput.value = String(backup as number);
+          backMetalVal.textContent = (backup as number).toFixed(2);
+          break;
+        case "roughness":
+          material.setBackRoughness(backup as number);
+          backRoughInput.value = String(backup as number);
+          backRoughVal.textContent = (backup as number).toFixed(2);
+          break;
+        case "alpha":
+          material.setBackAlpha(backup as number);
+          backAlphaInput.value = String(backup as number);
+          backAlphaVal.textContent = (backup as number).toFixed(2);
+          break;
+      }
+      delete linkBackup[prop];
+    }
+  }
+  (linkState as any)[prop] = on;
+  applyLinkUI(prop);
+  persistLinkState();
+  syncLinkAllUI();
   requestRender();
+}
+
+for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
+  linkButtons[prop].addEventListener("click", () => {
+    setLink(prop, !linkState[prop]);
+  });
+}
+
+function syncLinkAllUI(): void {
+  const allOn = (Object.keys(linkState) as (keyof typeof linkState)[]).every(
+    (p) => linkState[p],
+  );
+  linkAllInput.checked = allOn;
+  // While the global link is on, per-property toggles must stay disabled —
+  // otherwise individual props could be unlinked despite the global link.
+  for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
+    linkButtons[prop].disabled = allOn;
+  }
+}
+
+linkAllInput.addEventListener("change", () => {
+  const on = linkAllInput.checked;
+  for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
+    setLink(prop, on);
+  }
+  // setLink already calls syncLinkAllUI; nothing more needed.
 });
 backColorInput.addEventListener("input", () => {
   material.setBackBaseColor(backColorInput.value);
@@ -849,8 +1017,16 @@ material.setBackAlpha(Number(backAlphaInput.value));
 material.setBackBaseColor(backColorInput.value);
 material.setBackMetalness(Number(backMetalInput.value));
 material.setBackRoughness(Number(backRoughInput.value));
-material.setBackEqualsFront(twoSidedInput.checked);
-backGroupEl.classList.toggle("disabled", twoSidedInput.checked);
+// Initialize link state from localStorage
+restoreLinkState();
+for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
+  if (linkState[prop]) {
+    // Apply copy without backing up again (already backed up conceptually)
+    copyFrontToBack(prop);
+  }
+  applyLinkUI(prop);
+}
+syncLinkAllUI();
 zoomVal.textContent = Number(zoomInput.value).toFixed(2);
 alphaVal.textContent = Number(alphaInput.value).toFixed(2);
 backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);

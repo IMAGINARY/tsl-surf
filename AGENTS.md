@@ -81,18 +81,21 @@ ambient comes from the scene `AmbientLight` via the indirect term.
 
 **Front/back materials.** `MaterialParams` carries two sets —
 `baseColor/metalness/roughness/alpha` (front) and
-`backBaseColor/backMetalness/backRoughness/backAlpha` (back) — plus a
-`backEqualsFront` collapse flag. Sides are gradient-oriented:
+`backBaseColor/backMetalness/backRoughness/backAlpha` (back). Sides are
+gradient-oriented:
 front = the side whose outward normal is ∇F; `onHit` tests
 `sign(worldGrad · viewDir)` on the PRE-flip gradient (`faceForwardNormal`
 still orients the lighting normal; only the material pick uses the sign) and
 `select`s the corresponding set into the lighting override vars — one PBR
 evaluation per hit, not two contexts. The hit's alpha is `select`ed the same
 way and feeds the premultiplied compositing weight (`w = α_hit · (1−A_acc)`),
-so front and back hits blend with their own opacity. `backEqualsFront`
-(UI "same material on back side") ORs into the side test so both sides shade
-with the front set. All uniforms are value-level. The old `twoSided` uniform
-was dead (written, never read) and was removed when this landed. The
+so front and back hits blend with their own opacity. The UI's per-property
+"link" toggles (and the "link all" checkbox) implement the old "same
+material on back side" use case value-level: they keep the back uniforms
+equal to the front values (backup of the pre-link back value restored on
+unlink; link state persisted in localStorage as `tsl.material.linkState`).
+Do NOT reintroduce a shader-side collapse flag — the per-hit `select` must
+stay a pure gradient-sign test. All uniforms are value-level. The
 reference sphere (`renderer.ts`) reads the FRONT set only — back-side params
 have no mesh counterpart.
 

@@ -246,6 +246,25 @@
       .capture-field input {
         width: 100%;
       }
+      /* link buttons for front→back material properties */
+      .link-btn {
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        padding: 0;
+        font-size: 12px;
+        opacity: 0.5;
+      }
+      .link-btn[aria-pressed="true"] {
+        opacity: 1;
+      }
+      .link-btn:hover {
+        opacity: 1;
+      }
+      .link-btn:disabled {
+        cursor: default;
+        opacity: 0.3;
+      }
     </style>
   </head>
   <body>
@@ -318,20 +337,38 @@
           <summary>Material</summary>
           <div class="row">
             <label
-              ><input id="back-same" type="checkbox" /> same material on back
-              side</label
+              ><input id="link-all" type="checkbox" /> link all front →
+              back</label
             >
           </div>
           <details open class="side-group" id="front-group">
             <summary>Front side</summary>
             <div class="row">
-              <label for="color">base color</label>
+              <label for="color"
+                >base color
+                <button
+                  id="link-base"
+                  class="link-btn"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
               <input id="color" type="color" value="#3b82f6" />
             </div>
             <div class="row">
               <label for="alpha"
-                >alpha (opacity) <span class="val" id="alpha-val"></span
-              ></label>
+                >alpha (opacity) <span class="val" id="alpha-val"></span>
+                <button
+                  id="link-alpha"
+                  class="link-btn"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
               <input
                 id="alpha"
                 type="range"
@@ -343,8 +380,16 @@
             </div>
             <div class="row">
               <label for="metalness"
-                >metalness <span class="val" id="metalness-val"></span
-              ></label>
+                >metalness <span class="val" id="metalness-val"></span>
+                <button
+                  id="link-metalness"
+                  class="link-btn"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
               <input
                 id="metalness"
                 type="range"
@@ -356,8 +401,16 @@
             </div>
             <div class="row">
               <label for="roughness"
-                >roughness <span class="val" id="roughness-val"></span
-              ></label>
+                >roughness <span class="val" id="roughness-val"></span>
+                <button
+                  id="link-roughness"
+                  class="link-btn"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
               <input
                 id="roughness"
                 type="range"
