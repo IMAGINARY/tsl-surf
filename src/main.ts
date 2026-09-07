@@ -53,6 +53,11 @@ const referenceInput = document.getElementById(
   "show-reference",
 ) as HTMLInputElement;
 const benchmarkInput = document.getElementById("benchmark") as HTMLInputElement;
+const bgColorInput = document.getElementById("bg-color") as HTMLInputElement;
+const bgOpacityInput = document.getElementById(
+  "bg-opacity",
+) as HTMLInputElement;
+const bgOpacityVal = document.getElementById("bg-opacity-val")!;
 const aaSelect = document.getElementById("antialias") as HTMLSelectElement;
 const ssaaLevelInput = document.getElementById(
   "ssaa-level",
@@ -773,6 +778,17 @@ lightInputs.forEach((input, i) =>
   }),
 );
 
+// Background: value-level (renderer clear color/alpha). Alpha < 1 lets the
+// page background show through the alpha:true canvas.
+function applyBackground(): void {
+  const a = Number(bgOpacityInput.value);
+  bgOpacityVal.textContent = a.toFixed(2);
+  screen.setBackground(bgColorInput.value, a);
+  requestRender();
+}
+bgColorInput.addEventListener("input", applyBackground);
+bgOpacityInput.addEventListener("input", applyBackground);
+
 window.addEventListener("resize", () => {
   screen.resize();
   controls.handleResize();
@@ -786,6 +802,7 @@ screen.setReferenceVisible(referenceInput.checked);
 applyCompareLayout();
 lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
 applyManipulateMode();
+applyBackground();
 material.setBaseColor(colorInput.value);
 material.setMetalness(Number(metalInput.value));
 material.setRoughness(Number(roughInput.value));

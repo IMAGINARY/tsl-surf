@@ -445,6 +445,23 @@
         <details>
           <summary>Misc</summary>
           <div class="row">
+            <label for="bg-color">background color</label>
+            <input id="bg-color" type="color" value="#ffffff" />
+          </div>
+          <div class="row">
+            <label for="bg-opacity"
+              >background opacity <span class="val" id="bg-opacity-val"></span
+            ></label>
+            <input
+              id="bg-opacity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0"
+            />
+          </div>
+          <div class="row">
             <label
               ><input id="show-proxy" type="checkbox" /> show proxy
               geometry</label

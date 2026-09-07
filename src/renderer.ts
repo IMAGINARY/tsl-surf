@@ -96,6 +96,12 @@ export interface ScreenRenderer {
    * read per render in updateBefore, so no rebuild and no pipeline swap.
    */
   setSSAASampleLevel(level: number): void;
+  /**
+   * Set the renderer background (clear color + alpha). Value-level:
+   * mutates the renderer clear state only. Alpha < 1 blends with the
+   * page behind the canvas (the canvas has alpha:true).
+   */
+  setBackground(color: string, alpha: number): void;
   setMaterial(material: Material): void;
   setProxyVisible(visible: boolean): void;
   setClipVisible(visible: boolean): void;
@@ -141,9 +147,11 @@ export async function createScreenRenderer(
   // so the GPU canvas uses an alpha channel; clear color alpha set to 0 below.
   const renderer = new WebGPURenderer({ antialias: false, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  // Keep dark color value for potential debug, but clear with alpha 0 so
-  // page's CSS background (body) is visible behind the canvas.
-  renderer.setClearColor(new Color(0xffffff), 0);
+  // Clear color/alpha driven by the UI background controls (default:
+  // transparent so the page's CSS background shows through the canvas).
+  const bgColor = new Color(0xffffff);
+  let bgAlpha = 0;
+  renderer.setClearColor(bgColor, bgAlpha);
   container.appendChild(renderer.domElement);
   // Ensure DOM canvas element is visually transparent too
   renderer.domElement.style.background = "transparent";
@@ -374,6 +382,11 @@ export async function createScreenRenderer(
     lightMarkers,
     lights,
     ambient,
+    setBackground(color: string, alpha: number) {
+      bgColor.set(color);
+      bgAlpha = Math.min(1, Math.max(0, alpha));
+      renderer.setClearColor(bgColor, bgAlpha);
+    },
     setMaterial(material: Material) {
       mesh.material = material;
     },
