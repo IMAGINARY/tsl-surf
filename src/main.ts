@@ -825,6 +825,10 @@ const capWidthInput = document.getElementById(
 const capHeightInput = document.getElementById(
   "capture-height",
 ) as HTMLInputElement | null;
+const capSSAAInput = document.getElementById(
+  "capture-ssaa-level",
+) as HTMLInputElement | null;
+const capSSAAVal = document.getElementById("capture-ssaa-level-val")!;
 const showCapButton = document.getElementById(
   "show-capture-button",
 ) as HTMLButtonElement | null;
@@ -839,7 +843,8 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
     try {
       const w = Math.max(1, Math.round(Number(capWidthInput!.value) || 512));
       const h = Math.max(1, Math.round(Number(capHeightInput!.value) || 512));
-      const pngBlob = await screen.capturePng(w, h);
+      const ssaaLevel = capSSAAInput ? Number(capSSAAInput.value) : undefined;
+      const pngBlob = await screen.capturePng(w, h, { ssaaLevel });
       callback(pngBlob);
       showError(null);
     } catch (e) {
@@ -876,6 +881,22 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
   downloadCapButton.addEventListener("click", async () =>
     capture(saveWithTimestamp),
   );
+}
+
+if (capSSAAInput) {
+  // capSSAAInput is non-null inside this block; use non-null assertion inside
+  // nested functions/closures so TypeScript doesn't complain about capture.
+  function capSSAAText(): string {
+    const level = Math.round(Number(capSSAAInput!.value));
+    return `${level} (${Math.pow(2, level)} samples)`;
+  }
+  capSSAAInput.max = String(SSAA_SAMPLE_LEVEL_MAX);
+  capSSAAInput.addEventListener("input", () => {
+    const level = Math.round(Number(capSSAAInput!.value));
+    capSSAAInput!.value = String(level);
+    capSSAAVal.textContent = capSSAAText();
+  });
+  capSSAAVal.textContent = capSSAAText();
 }
 
 // The animation loop stays installed so `controls.update()` runs every tick

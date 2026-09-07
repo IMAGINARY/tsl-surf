@@ -110,7 +110,11 @@ export interface ScreenRenderer {
   /** Scene ambient fill (part of the stock lighting rig). */
   readonly ambient: AmbientLight;
   resize(): void;
-  capturePng(width: number, height: number): Promise<Blob>;
+  capturePng(
+    width: number,
+    height: number,
+    opts?: { ssaaLevel?: number },
+  ): Promise<Blob>;
 }
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
@@ -297,7 +301,11 @@ export async function createScreenRenderer(
   };
   resize();
 
-  const capturePng = async (width: number, height: number): Promise<Blob> => {
+  const capturePng = async (
+    width: number,
+    height: number,
+    opts?: { ssaaLevel?: number },
+  ): Promise<Blob> => {
     // resize & reshape
     const origSize = new Vector2();
     renderer.getSize(origSize);
@@ -306,11 +314,19 @@ export async function createScreenRenderer(
     camera.aspect = height > 0 ? width / height : 1;
     camera.updateProjectionMatrix();
 
-    // capture at max SSAA quality, then restore screen mode.
-    // sampleLevel is read per render in updateBefore — no pipeline swap
-    // needed unless the mode itself changes.
+    // capture with requested SSAA quality (opts.ssaaLevel) or default
+    // capture level. Temporarily set ssaaNode.sampleLevel and switch to the
+    // SSAA chain, then restore previous mode/level after grab.
     const prevMode = aaMode;
-    ssaaNode.sampleLevel = SSAA_SAMPLE_LEVEL_CAPTURE;
+    const requestedLevel =
+      opts && typeof opts.ssaaLevel === "number"
+        ? Math.min(
+            SSAA_SAMPLE_LEVEL_MAX,
+            Math.max(0, Math.round(opts.ssaaLevel)),
+          )
+        : SSAA_SAMPLE_LEVEL_CAPTURE;
+    const prevInteractiveLevel = ssaaNode.sampleLevel;
+    ssaaNode.sampleLevel = requestedLevel;
     setAA(AAMode.ssaa);
 
     // render desired size (synchronous)
@@ -332,7 +348,7 @@ export async function createScreenRenderer(
           origSize.height > 0 ? origSize.width / origSize.height : 1;
         camera.updateProjectionMatrix();
 
-        ssaaNode.sampleLevel = ssaaLevel;
+        ssaaNode.sampleLevel = prevInteractiveLevel;
         setAA(prevMode);
 
         // render original size to screen (synchronous, no flicker)
