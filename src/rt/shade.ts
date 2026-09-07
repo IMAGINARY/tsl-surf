@@ -3,6 +3,7 @@ import {
   cameraViewMatrix,
   float,
   modelWorldMatrix,
+  select,
   vec4,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
@@ -45,12 +46,10 @@ export function makeHitShader(
   sceneLights: DirectionalLight[],
   ambient?: AmbientLight,
 ): HitShader {
-  const alpha = material.alpha;
-
   // Build the stock lighting once (its internal accumulators are single-
-  // declaration .toVar()s). Per-hit geometry flows in through the mutable
-  // normalView/viewDirView override vars, assigned below before each read.
-  const lighting = buildLightsNode(sceneLights, material, ambient);
+  // declaration .toVar()s). Per-hit geometry AND the per-side material flow
+  // in through the mutable override vars, assigned below before each read.
+  const lighting = buildLightsNode(sceneLights, ambient);
 
   // over-composite one shaded intersection into the premultiplied color var
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
@@ -61,6 +60,24 @@ export function makeHitShader(
 
   const onHit = (point: Vec3Node): Node<"bool"> => {
     const worldGrad = localToWorldDir.mul(evalGrad(point)).normalize();
+    // Side test on the PRE-flip gradient: front = the side whose outward
+    // normal (∇F) faces the approaching ray. The face-forward flip below
+    // still orients the lighting normal; only the material pick uses the
+    // pre-flip sign. backEqualsFront collapses the select onto the front
+    // set (UI "same material on back side").
+    const isFront = worldGrad
+      .dot(viewDir)
+      .greaterThanEqual(0)
+      .or(material.backEqualsFront.greaterThan(0.5));
+    // per-side opacity: the compositing weight uses the hit's side alpha
+    const alphaHit = select(isFront, material.alpha, material.backAlpha);
+    lighting.diffuse.assign(
+      select(isFront, material.diffuseColor, material.backDiffuseColor),
+    );
+    lighting.specular.assign(select(isFront, material.f0, material.backF0));
+    lighting.roughness.assign(
+      select(isFront, material.roughness, material.backRoughness),
+    );
     // the stock lighting model runs in view space: convert the world-space
     // gradient normal, and derive the view-space view direction from the
     // hit's view-space position
@@ -72,7 +89,7 @@ export function makeHitShader(
       modelWorldMatrix.mul(vec4(point, 1.0)),
     );
     lighting.viewDirView.assign(viewPos.xyz.negate().normalize());
-    const w = alpha.mul(color.a.oneMinus());
+    const w = alphaHit.mul(color.a.oneMinus());
     color.rgb.addAssign(lighting.shade.mul(w));
     color.a.addAssign(w);
     // clip-space depth of this hit: P · V · M · point

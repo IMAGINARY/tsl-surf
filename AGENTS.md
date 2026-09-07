@@ -73,10 +73,28 @@ evaluated per-hit in `src/rt/shade.ts` (`onHit`). The stock model runs in
 (`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
 pipeline bakes and a ray-traced hit cannot use. We inject the per-hit values
 with `overrideNodes`, mapping each global to a mutable per-hit var that
-`onHit` assigns before reading `shade`. `PhysicalLightingModel` is constructed
-with all optional features off (no clearcoat/sheen/…), so `direct()` reads
-only the overridden globals; ambient comes from the scene `AmbientLight` via
-the indirect term.
+`onHit` assigns before reading `shade` — geometry AND material alike: the
+three material vars are `select()`ed per hit between the front and back sets
+(see below). `PhysicalLightingModel` is constructed with all optional features
+off (no clearcoat/sheen/…), so `direct()` reads only the overridden globals;
+ambient comes from the scene `AmbientLight` via the indirect term.
+
+**Front/back materials.** `MaterialParams` carries two sets —
+`baseColor/metalness/roughness/alpha` (front) and
+`backBaseColor/backMetalness/backRoughness/backAlpha` (back) — plus a
+`backEqualsFront` collapse flag. Sides are gradient-oriented:
+front = the side whose outward normal is ∇F; `onHit` tests
+`sign(worldGrad · viewDir)` on the PRE-flip gradient (`faceForwardNormal`
+still orients the lighting normal; only the material pick uses the sign) and
+`select`s the corresponding set into the lighting override vars — one PBR
+evaluation per hit, not two contexts. The hit's alpha is `select`ed the same
+way and feeds the premultiplied compositing weight (`w = α_hit · (1−A_acc)`),
+so front and back hits blend with their own opacity. `backEqualsFront`
+(UI "same material on back side") ORs into the side test so both sides shade
+with the front set. All uniforms are value-level. The old `twoSided` uniform
+was dead (written, never read) and was removed when this landed. The
+reference sphere (`renderer.ts`) reads the FRONT set only — back-side params
+have no mesh counterpart.
 
 Two shading-contract invariants (verified pixel-for-pixel against a
 `MeshStandardNodeMaterial` reference sphere):

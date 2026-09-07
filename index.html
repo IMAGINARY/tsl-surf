@@ -149,6 +149,16 @@
         font-size: 12px;
         margin: 8px 0;
       }
+      /* nested front/back material groups */
+      .side-group {
+        margin-left: 10px;
+        padding-left: 8px;
+        border-left: 1px solid var(--panel-border-weak);
+      }
+      .side-group.disabled {
+        opacity: 0.45;
+        pointer-events: none;
+      }
       /* panel header and collapse */
       #panel .panel-header {
         display: flex;
@@ -307,54 +317,103 @@
         <details open>
           <summary>Material</summary>
           <div class="row">
-            <label for="color">base color</label>
-            <input id="color" type="color" value="#3b82f6" />
-          </div>
-          <div class="row">
-            <label for="alpha"
-              >alpha (opacity) <span class="val" id="alpha-val"></span
-            ></label>
-            <input
-              id="alpha"
-              type="range"
-              min="0.05"
-              max="1"
-              step="0.01"
-              value="1"
-            />
-          </div>
-          <div class="row">
-            <label for="metalness"
-              >metalness <span class="val" id="metalness-val"></span
-            ></label>
-            <input
-              id="metalness"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value="0.1"
-            />
-          </div>
-          <div class="row">
-            <label for="roughness"
-              >roughness <span class="val" id="roughness-val"></span
-            ></label>
-            <input
-              id="roughness"
-              type="range"
-              min="0.02"
-              max="1"
-              step="0.01"
-              value="0.35"
-            />
-          </div>
-          <div class="row">
             <label
-              ><input id="twosided" type="checkbox" checked /> two-sided
-              material</label
+              ><input id="back-same" type="checkbox" /> same material on back
+              side</label
             >
           </div>
+          <details open class="side-group" id="front-group">
+            <summary>Front side</summary>
+            <div class="row">
+              <label for="color">base color</label>
+              <input id="color" type="color" value="#3b82f6" />
+            </div>
+            <div class="row">
+              <label for="alpha"
+                >alpha (opacity) <span class="val" id="alpha-val"></span
+              ></label>
+              <input
+                id="alpha"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.01"
+                value="1"
+              />
+            </div>
+            <div class="row">
+              <label for="metalness"
+                >metalness <span class="val" id="metalness-val"></span
+              ></label>
+              <input
+                id="metalness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value="0.1"
+              />
+            </div>
+            <div class="row">
+              <label for="roughness"
+                >roughness <span class="val" id="roughness-val"></span
+              ></label>
+              <input
+                id="roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+                value="0.35"
+              />
+            </div>
+          </details>
+          <details open class="side-group" id="back-group">
+            <summary>Back side</summary>
+            <div class="row">
+              <label for="back-color">base color</label>
+              <input id="back-color" type="color" value="#e0533d" />
+            </div>
+            <div class="row">
+              <label for="back-alpha"
+                >alpha (opacity) <span class="val" id="back-alpha-val"></span
+              ></label>
+              <input
+                id="back-alpha"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.01"
+                value="1"
+              />
+            </div>
+            <div class="row">
+              <label for="back-metalness"
+                >metalness <span class="val" id="back-metalness-val"></span
+              ></label>
+              <input
+                id="back-metalness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value="0.1"
+              />
+            </div>
+            <div class="row">
+              <label for="back-roughness"
+                >roughness <span class="val" id="back-roughness-val"></span
+              ></label>
+              <input
+                id="back-roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+                value="0.35"
+              />
+            </div>
+          </details>
           <!-- View and misc controls moved to Misc section -->
         </details>
 

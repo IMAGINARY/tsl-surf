@@ -1,4 +1,4 @@
-import { vec3 } from "three/tsl";
+import { float, vec3 } from "three/tsl";
 import {
   lights,
   lightingContext,
@@ -18,7 +18,6 @@ import {
 import { TSL, PhysicalLightingModel } from "three/webgpu";
 import type { AmbientLight, DirectionalLight } from "three";
 import type Node from "three/src/nodes/core/Node.js";
-import type { MaterialParams } from "./material";
 
 const { diffuseContribution, specularColorBlended } = TSL as unknown as {
   diffuseContribution: Node<"vec3">;
@@ -57,11 +56,13 @@ export const AMBIENT: [number, number, number] = [0.14, 0.15, 0.19];
  * instead of the proxy box's vertex varyings (the reason we bypassed the
  * stock pipeline before; see AGENTS.md).
  *
- * The returned `normalView`/`viewDirView` are mutable view-space unit-vector
- * vars; the caller assigns them per hit before reading `shade`.
- * `PhysicalLightingModel` is constructed with all optional features off (no
- * clearcoat/sheen/…), so `direct()` reads only the overridden globals —
- * ambient comes from the scene's AmbientLight via the model's indirect term.
+ * The returned `normalView`/`viewDirView`/`diffuse`/`specular`/`roughness`
+ * are mutable vars; the caller assigns them per hit before reading `shade`,
+ * which is how front/back material sets and the hit's geometry reach the
+ * model. `PhysicalLightingModel` is constructed with all optional features
+ * off (no clearcoat/sheen/…), so `direct()` reads only the overridden
+ * globals — ambient comes from the scene's AmbientLight via the model's
+ * indirect term.
  *
  * Light positions/colors are read live from the `DirectionalLight` objects,
  * so gizmo edits are value-level (no shader rebuild).
@@ -73,6 +74,12 @@ export interface HitLighting {
   normalView: Node<"vec3">;
   /** Per-hit view-space unit view direction — assign before reading `shade`. */
   viewDirView: Node<"vec3">;
+  /** Per-hit diffuse albedo — assign before reading `shade`. */
+  diffuse: Node<"vec3">;
+  /** Per-hit specular reflectance (F0) — assign before reading `shade`. */
+  specular: Node<"vec3">;
+  /** Per-hit roughness — assign before reading `shade`. */
+  roughness: Node<"float">;
 }
 
 /**
@@ -88,23 +95,28 @@ export interface HitLighting {
  * The stock model runs in **view space** and normally reads per-vertex
  * globals (`normalView`, `positionViewDirection`) plus material property
  * nodes (`diffuseContribution`, `specularColorBlended`, `roughness`). We
- * override all of them so the ray-traced hit drives the shading instead of
- * the proxy box's vertex varyings (the reason we bypassed the stock pipeline
- * before; see AGENTS.md). `PhysicalLightingModel` is constructed with all
- * optional features off, so `direct()` reads only the overridden globals;
- * ambient comes from the scene's AmbientLight via the indirect term.
+ * override all of them with mutable vars so the ray-traced hit — geometry
+ * AND the per-side material — drives the shading instead of the proxy box's
+ * vertex varyings (the reason we bypassed the stock pipeline before; see
+ * AGENTS.md). `PhysicalLightingModel` is constructed with all optional
+ * features off, so `direct()` reads only the overridden globals; ambient
+ * comes from the scene's AmbientLight via the indirect term.
  *
  * Light positions/colors are read live from the `DirectionalLight` objects,
  * so gizmo edits are value-level (no shader rebuild).
  */
 export function buildLightsNode(
   sceneLights: DirectionalLight[],
-  material: MaterialParams,
   ambient?: AmbientLight,
 ): HitLighting {
-  // Mutable per-hit inputs, assigned before each `shade` read.
+  // Mutable per-hit inputs, assigned before each `shade` read. Geometry in
+  // view space, material values as straight quantities — the caller selects
+  // front vs back per hit (shade.ts).
   const normalViewVar = vec3(0, 0, 1).toVar();
   const viewDirVar = vec3(0, 0, 1).toVar();
+  const diffuseVar = vec3(0).toVar();
+  const specularVar = vec3(0).toVar();
+  const roughnessVar = float(0.5).toVar();
 
   const model = new PhysicalLightingModel();
   // Include the ambient light: its AmbientLightNode adds the fill irradiance
@@ -121,12 +133,19 @@ export function buildLightsNode(
     [
       [normalView, normalViewVar],
       [positionViewDirection, viewDirVar],
-      [diffuseContribution, material.diffuseColor],
-      [specularColorBlended, material.f0],
-      [roughness, material.roughness],
+      [diffuseContribution, diffuseVar],
+      [specularColorBlended, specularVar],
+      [roughness, roughnessVar],
     ],
     lighting,
   ) as unknown as Node<"vec3">;
 
-  return { shade, normalView: normalViewVar, viewDirView: viewDirVar };
+  return {
+    shade,
+    normalView: normalViewVar,
+    viewDirView: viewDirVar,
+    diffuse: diffuseVar,
+    specular: specularVar,
+    roughness: roughnessVar,
+  };
 }

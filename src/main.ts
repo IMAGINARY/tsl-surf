@@ -46,7 +46,20 @@ const alphaInput = document.getElementById("alpha") as HTMLInputElement;
 const colorInput = document.getElementById("color") as HTMLInputElement;
 const metalInput = document.getElementById("metalness") as HTMLInputElement;
 const roughInput = document.getElementById("roughness") as HTMLInputElement;
-const twoSidedInput = document.getElementById("twosided") as HTMLInputElement;
+const twoSidedInput = document.getElementById("back-same") as HTMLInputElement;
+const backGroupEl = document.getElementById("back-group")!;
+const backColorInput = document.getElementById(
+  "back-color",
+) as HTMLInputElement;
+const backMetalInput = document.getElementById(
+  "back-metalness",
+) as HTMLInputElement;
+const backAlphaInput = document.getElementById(
+  "back-alpha",
+) as HTMLInputElement;
+const backRoughInput = document.getElementById(
+  "back-roughness",
+) as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
 const referenceInput = document.getElementById(
@@ -81,8 +94,11 @@ const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
 
 const zoomVal = document.getElementById("zoom-val")!;
 const alphaVal = document.getElementById("alpha-val")!;
+const backAlphaVal = document.getElementById("back-alpha-val")!;
 const metalVal = document.getElementById("metalness-val")!;
 const roughVal = document.getElementById("roughness-val")!;
+const backMetalVal = document.getElementById("back-metalness-val")!;
+const backRoughVal = document.getElementById("back-roughness-val")!;
 const toleranceVal = document.getElementById("tolerance-val")!;
 const maxIterVal = document.getElementById("max-iter-val")!;
 
@@ -740,6 +756,11 @@ alphaInput.addEventListener("input", () => {
   alphaVal.textContent = Number(alphaInput.value).toFixed(2);
   requestRender();
 });
+backAlphaInput.addEventListener("input", () => {
+  material.setBackAlpha(Number(backAlphaInput.value));
+  backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);
+  requestRender();
+});
 colorInput.addEventListener("input", () => {
   material.setBaseColor(colorInput.value);
   requestRender();
@@ -754,8 +775,25 @@ roughInput.addEventListener("input", () => {
   roughVal.textContent = Number(roughInput.value).toFixed(2);
   requestRender();
 });
+// Same-material-on-back-side: value-level (backEqualsFront uniform folds
+// the per-hit select onto the front set); also greys out the back group.
 twoSidedInput.addEventListener("change", () => {
-  material.setTwoSided(twoSidedInput.checked);
+  material.setBackEqualsFront(twoSidedInput.checked);
+  backGroupEl.classList.toggle("disabled", twoSidedInput.checked);
+  requestRender();
+});
+backColorInput.addEventListener("input", () => {
+  material.setBackBaseColor(backColorInput.value);
+  requestRender();
+});
+backMetalInput.addEventListener("input", () => {
+  material.setBackMetalness(Number(backMetalInput.value));
+  backMetalVal.textContent = Number(backMetalInput.value).toFixed(2);
+  requestRender();
+});
+backRoughInput.addEventListener("input", () => {
+  material.setBackRoughness(Number(backRoughInput.value));
+  backRoughVal.textContent = Number(backRoughInput.value).toFixed(2);
   requestRender();
 });
 proxyInput.addEventListener("change", () => {
@@ -807,11 +845,19 @@ material.setBaseColor(colorInput.value);
 material.setMetalness(Number(metalInput.value));
 material.setRoughness(Number(roughInput.value));
 material.setAlpha(Number(alphaInput.value));
-material.setTwoSided(twoSidedInput.checked);
+material.setBackAlpha(Number(backAlphaInput.value));
+material.setBackBaseColor(backColorInput.value);
+material.setBackMetalness(Number(backMetalInput.value));
+material.setBackRoughness(Number(backRoughInput.value));
+material.setBackEqualsFront(twoSidedInput.checked);
+backGroupEl.classList.toggle("disabled", twoSidedInput.checked);
 zoomVal.textContent = Number(zoomInput.value).toFixed(2);
 alphaVal.textContent = Number(alphaInput.value).toFixed(2);
+backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);
 metalVal.textContent = Number(metalInput.value).toFixed(2);
 roughVal.textContent = Number(roughInput.value).toFixed(2);
+backMetalVal.textContent = Number(backMetalInput.value).toFixed(2);
+backRoughVal.textContent = Number(backRoughInput.value).toFixed(2);
 toleranceVal.textContent = Math.pow(
   10,
   Number(toleranceInput.value),
