@@ -1115,7 +1115,7 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
 
   function saveWithTimestamp(blob: Blob) {
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const filename = `tsl-surfer-${timestamp}.png`;
+    const filename = `tsl-surf-${timestamp}.png`;
     return save(blob, filename);
   }
 

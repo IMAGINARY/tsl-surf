@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-Domain vocabulary for tsl-surfer. Use these terms in code, docs, and review.
+Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 
 ## Terms
 

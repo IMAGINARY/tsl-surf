@@ -1,4 +1,4 @@
-# TSL Surfer
+# TSL Surf
 
 Real-time ray tracer for **implicit surfaces** `f(x, y, z) = 0`, running
 entirely in a fragment shader written with Three.js' node system (**TSL**) on

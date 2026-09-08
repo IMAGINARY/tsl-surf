@@ -1,5 +1,5 @@
 {
-  "name": "tsl-surfer",
+  "name": "tsl-surf",
   "version": "0.1.0",
   "description": "Ray-traced implicit algebraic surface renderer using Three.js TSL",
   "license": "MIT",
