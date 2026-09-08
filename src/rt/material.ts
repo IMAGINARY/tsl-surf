@@ -14,14 +14,14 @@ import { Color } from "three";
  * of changing the per-hit select.
  */
 export class MaterialParams {
-  readonly baseColor = uniform(color("#3b82f6"));
-  readonly metalness = uniform(0.1);
-  readonly roughness = uniform(0.35);
+  readonly baseColor = uniform(color("#e01e3f"));
+  readonly metalness = uniform(0.0);
+  readonly roughness = uniform(0.22);
   readonly alpha = uniform(1.0);
   readonly backAlpha = uniform(1.0);
-  readonly backBaseColor = uniform(color("#e0533d"));
-  readonly backMetalness = uniform(0.1);
-  readonly backRoughness = uniform(0.35);
+  readonly backBaseColor = uniform(color("#f0a420"));
+  readonly backMetalness = uniform(0.0);
+  readonly backRoughness = uniform(0.3);
 
   /** Diffuse albedo: dielectric keeps color, metal has no diffuse. */
   get diffuseColor(): Node<"vec3"> {

@@ -37,12 +37,12 @@ export interface DirLight {
  * gizmo in main.ts moves those lights (value-level change, no rebuild).
  */
 export const DEFAULT_LIGHTS: DirLight[] = [
-  { dir: [-0.4, 0.6, -0.7], color: [1.1, 1.05, 0.95] }, // key (warm, front-upper-left)
-  { dir: [0.6, 0.2, -0.4], color: [0.35, 0.42, 0.6] }, // fill (cool)
-  { dir: [0.1, -0.5, 0.8], color: [0.55, 0.55, 0.65] }, // rim (from behind)
+  { dir: [-0.55, 0.75, -0.45], color: [1.9, 1.75, 1.5] }, // key (warm, front-upper-left)
+  { dir: [0.7, 0.1, -0.55], color: [0.22, 0.28, 0.45] }, // fill (dim cool)
+  { dir: [0.15, 0.55, 0.9], color: [0.9, 0.95, 1.2] }, // rim (hard, high-behind)
 ];
 
-export const AMBIENT: [number, number, number] = [0.14, 0.15, 0.19];
+export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
 
 /**
  * Shade one ray-traced hit with the stock lighting pipeline: the scene's
