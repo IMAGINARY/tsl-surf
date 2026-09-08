@@ -570,6 +570,9 @@ function rebuild(): void {
 const placeholder = new MeshBasicNodeMaterial();
 placeholder.colorNode = float(0);
 const screen = await createScreenRenderer(view, placeholder, material);
+// Default parameter values that a preset would normally apply (main.ts only
+// writes them on preset change; bootstrap sets them here).
+panel.setValue("a", 1);
 // Side-by-side comparison layout: with the reference sphere on (at x=+1.4),
 // shift the proxy box left so both are fully visible. Box-local space is
 // unaffected (the surface lives in the box's local frame).

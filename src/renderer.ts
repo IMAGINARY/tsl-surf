@@ -11,7 +11,6 @@ import {
   LineBasicMaterial,
   Color,
   Vector2,
-  Matrix4,
   DirectionalLight,
   AmbientLight,
 } from "three";
@@ -159,29 +158,13 @@ export async function createScreenRenderer(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
-  // Match the old default view: rays were rotated by M about the eye at
-  // distance 2.2; equivalently the camera sits at M·(0,0,-2.2) looking at
-  // the origin with up = M·(0,1,0).
-  const M = new Matrix4().set(
-    0.3513,
-    -0.4908,
-    -0.7973,
-    0,
-    -0.8171,
-    -0.5765,
-    -0.0051,
-    0,
-    -0.4571,
-    0.6533,
-    -0.6036,
-    0,
-    0,
-    0,
-    0,
-    1,
-  );
-  camera.position.set(0, 0, -2.2).applyMatrix4(M);
-  camera.up.set(0, 1, 0).applyMatrix4(M);
+  // Default view tuned for the Barth sextic default surface: close dolly
+  // (distance ~1.6, was 2.2 matching the old pinhole model) with the camera
+  // rolled so three cone mouths read at ~top/left/right, echoing the classic
+  // SUFER Barth screenshot. Up must be perpendicular to the view direction
+  // or TrackballControls re-rolls on the first drag.
+  camera.position.set(0.9779, 0.4235, 1.1935);
+  camera.up.set(-0.1678, 0.9643, -0.2047);
   camera.lookAt(0, 0, 0);
 
   const mesh = new Mesh(new BoxGeometry(2, 2, 2), initialMaterial);
