@@ -1,5 +1,5 @@
 import { uniform } from "three/tsl";
-import type Node from "three/src/nodes/core/Node.js";
+import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { MaterialParams } from "./rt";
 
 /**
@@ -20,7 +20,7 @@ export interface SurfaceSpec {
   /** Fallback degree for non-polynomial expressions (structural). */
   approxDegree: number;
   /** Value-level enable uniform (bool). Toggles never rebuild the shader. */
-  readonly enabled: Node<"bool">;
+  readonly enabled: UniformNode<"bool", boolean>;
 }
 
 /** Create a spec (enabled by default). */

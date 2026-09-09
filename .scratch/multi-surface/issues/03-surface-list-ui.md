@@ -4,7 +4,16 @@
 
 **Blocked by:** 02 — Multi-surface finder core (nsign-sum)
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Revision:** material block moved fully into each row (`SurfaceRow` owns the
+front/back controls + link toggles per row, cloned from
+`#surface-row-template`); the old global "Material" details section is gone
+(link state is per-row, not yet persisted — ticket 05). The "active row"
+concept (focused expression input) receives presets and drives the reference
+sphere via `renderer.setReferenceMaterial`. Degree display moved per-row
+(`.surf-degree`); the global approx-note shows when any row falls back. The
+global approx-degree slider still writes all specs until ticket 06.
 
 - [ ] User can build the hardcoded multi-surface scene from ticket 02 entirely through the UI
 - [ ] Add/remove/expression-edit trigger a structural rebuild; enable + material tweaks do not (value-level)
