@@ -100,6 +100,81 @@ export class SurfaceRow {
     (this.root.querySelector(".surf-degree") as HTMLElement).textContent = text;
   }
 
+  /** Current per-property link state (for persistence). */
+  getLinkState(): Readonly<typeof this.linkState> {
+    return this.linkState;
+  }
+
+  /** Restore link state (persistence): sets each property, copying front to
+   *  back where linked (backups start empty — unlink restores nothing). */
+  setLinkState(
+    state: Partial<Record<keyof typeof this.linkState, boolean>>,
+  ): void {
+    for (const prop of Object.keys(state) as (keyof typeof this.linkState)[])
+      if (state[prop]) this.applyLink(prop, true);
+  }
+
+  /** Apply/restore enable checkbox from stored state. */
+  setEnabled(enabled: boolean): void {
+    this.enableInput.checked = enabled;
+    this.spec.enabled.value = enabled;
+  }
+
+  private applyLink(prop: keyof typeof this.linkState, on: boolean): void {
+    // Restore path (persistence): the stored material values are already the
+    // final ones, so unlike the user-toggle setLink this only syncs state +
+    // UI (no backup/copy).
+    this.linkState[prop] = on;
+    const backInputs = this.backInputMap();
+    backInputs[prop].disabled = on;
+    backInputs[prop].classList.toggle("disabled", on);
+    this.linkButtonMap()[prop].setAttribute("aria-pressed", String(on));
+    this.syncLinkAllExternal();
+  }
+
+  private backInputMap(): Record<
+    keyof typeof this.linkState,
+    HTMLInputElement
+  > {
+    return {
+      baseColor: this.root.querySelector(".m-back-color") as HTMLInputElement,
+      metalness: this.root.querySelector(
+        ".m-back-metalness",
+      ) as HTMLInputElement,
+      roughness: this.root.querySelector(
+        ".m-back-roughness",
+      ) as HTMLInputElement,
+      alpha: this.root.querySelector(".m-back-alpha") as HTMLInputElement,
+    };
+  }
+
+  private linkButtonMap(): Record<
+    keyof typeof this.linkState,
+    HTMLButtonElement
+  > {
+    return {
+      baseColor: this.root.querySelector(".m-link-base") as HTMLButtonElement,
+      metalness: this.root.querySelector(
+        ".m-link-metalness",
+      ) as HTMLButtonElement,
+      roughness: this.root.querySelector(
+        ".m-link-roughness",
+      ) as HTMLButtonElement,
+      alpha: this.root.querySelector(".m-link-alpha") as HTMLButtonElement,
+    };
+  }
+
+  private syncLinkAllExternal(): void {
+    const allOn = (
+      Object.keys(this.linkState) as (keyof typeof this.linkState)[]
+    ).every((p) => this.linkState[p]);
+    const linkAll = this.root.querySelector(".m-link-all") as HTMLInputElement;
+    linkAll.checked = allOn;
+    const buttons = this.linkButtonMap();
+    for (const p of Object.keys(buttons) as (keyof typeof buttons)[])
+      buttons[p].disabled = allOn;
+  }
+
   private input(frag: DocumentFragment, cls: string): HTMLInputElement {
     return frag.querySelector(`.${cls}`) as HTMLInputElement;
   }

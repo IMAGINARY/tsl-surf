@@ -23,6 +23,12 @@ import {
 } from "./surface-spec";
 import { SurfaceRow } from "./surface-row";
 import {
+  applyStoredMaterial,
+  loadSettings,
+  saveSettings,
+  serializeSurface,
+} from "./persistence";
+import {
   AAMode,
   SSAA_SAMPLE_LEVEL_MAX,
   createScreenRenderer,
@@ -114,10 +120,55 @@ const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
 // base-10 exponent (tolExp), so the uniform holds 10^tolExp.
 const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
+
+// --- versioned persistence (ticket 05) ---
+// Load BEFORE building specs/rows so restored values shape the UI. Missing
+// or mismatched version deletes the entry and shows a dismissible notice;
+// legacy keys (e.g. tsl.material.linkState) are left orphaned, never read.
+const noticeEl = document.getElementById("notice")!;
+function showNotice(text: string): void {
+  noticeEl.textContent = text + " ";
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "×";
+  dismiss.title = "dismiss";
+  dismiss.addEventListener("click", () => (noticeEl.style.display = "none"));
+  noticeEl.appendChild(dismiss);
+  noticeEl.style.display = "flex";
+}
+const loaded = loadSettings(localStorage);
+let restoredZoom: number | null = null;
+let restoredLinkStates:
+  | {
+      baseColor: boolean;
+      metalness: boolean;
+      roughness: boolean;
+      alpha: boolean;
+    }[]
+  | null = null;
+let restoredSharedDefs = "";
+let restoredSpecs: SurfaceSpec[] | null = null;
+let restoredEnabled: boolean[] | null = null;
+if (loaded.kind === "reset") {
+  showNotice(loaded.notice);
+} else if (loaded.kind === "restored") {
+  const s = loaded.settings;
+  restoredZoom = s.zoom;
+  restoredSharedDefs = s.sharedDefs ?? "";
+  restoredSpecs = s.surfaces.map((surf) => {
+    const spec = makeSurfaceSpec(surf.expression, undefined, surf.approxDegree);
+    spec.enabled.value = surf.enabled;
+    applyStoredMaterial(spec, surf.material);
+    return spec;
+  });
+  restoredEnabled = s.surfaces.map((surf) => surf.enabled);
+  restoredLinkStates = s.surfaces.map((surf) => surf.material.linkState);
+}
+
 // The surface list: rebuild() consumes all specs. Each spec has a SurfaceRow
 // in the UI (surface-row.ts): expression edits are structural, enable and
 // material edits are value-level.
-const surfaceSpecs: SurfaceSpec[] = demoSurfaceSpecs();
+const surfaceSpecs: SurfaceSpec[] = restoredSpecs ?? demoSurfaceSpecs();
 const surfaceRows: SurfaceRow[] = [];
 // The active row receives preset selections and drives the reference sphere's
 // front material. Clicking/focusing a row's expression activates it.
@@ -142,7 +193,10 @@ function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
     index,
     template: surfaceRowTemplate,
     onStructural: () => rebuild(),
-    onValue: () => requestRender(),
+    onValue: () => {
+      requestRender();
+      persist();
+    },
     onDelete: () => {
       const i = surfaceRows.indexOf(row);
       if (i < 0) return;
@@ -167,6 +221,24 @@ function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
   return row;
 }
 
+/** Persist the full scene state (debounced — rebuilds and slider drags). */
+let persistTimer: number | undefined;
+function persist(): void {
+  clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    saveSettings(localStorage, {
+      sharedDefs: sharedDefsInput.value,
+      zoom: zoomU.value,
+      surfaces: surfaceSpecs.map((spec, i) => {
+        const s = serializeSurface(spec);
+        const links = surfaceRows[i]?.getLinkState();
+        if (links) s.material.linkState = { ...links };
+        return s;
+      }),
+    });
+  }, 250);
+}
+
 function setActive(index: number): void {
   activeIndex = index;
   surfaceRows.forEach((r, i) => r.setActive(i === index));
@@ -175,6 +247,13 @@ function setActive(index: number): void {
 }
 
 for (const spec of surfaceSpecs) addSurfaceRow(spec);
+// Apply restored per-row UI state (enable checkbox, link toggles).
+if (restoredLinkStates && restoredEnabled)
+  surfaceRows.forEach((row, i) => {
+    row.setEnabled(restoredEnabled![i]);
+    row.setLinkState(restoredLinkStates![i]);
+  });
+if (restoredSharedDefs) sharedDefsInput.value = restoredSharedDefs;
 
 addSurfaceBtn.addEventListener("click", () => {
   const spec = makeSurfaceSpec("x^2+y^2+z^2-1");
@@ -660,6 +739,7 @@ function rebuild(): void {
     currentMaterial = mat;
     showError(null);
     requestRender();
+    persist();
   } catch (e) {
     showError(e);
   }
@@ -862,6 +942,7 @@ zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
   zoomVal.textContent = zoomU.value.toFixed(2);
   requestRender();
+  persist();
 });
 // Value-level: tolerance is a float uniform (slider stores the base-10
 // exponent). No rebuild.
@@ -919,6 +1000,11 @@ lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
 applyManipulateMode();
 applyBackground();
 setActive(0);
+if (restoredZoom !== null) {
+  const z = Math.min(2, Math.max(0.05, restoredZoom));
+  zoomInput.value = String(z);
+  zoomU.value = z;
+}
 zoomVal.textContent = Number(zoomInput.value).toFixed(2);
 toleranceVal.textContent = Math.pow(
   10,
