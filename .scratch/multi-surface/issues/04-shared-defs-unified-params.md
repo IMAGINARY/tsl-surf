@@ -1,8 +1,8 @@
-# 06: Global shared-definitions input + unified parameter namespace
+# 04: Global shared-definitions input + unified parameter namespace
 
 **What to build:** One shared `name = expr; …` definitions block sits above the surface list and is visible to every row's main expression (sequential scope, refs). Parameters are collected over the shared defs plus all rows into a single global slider panel (an identifier anywhere is the same parameter). The shared defs are parsed, differentiated (`name$dx` defs), and compiled **once**, shared by all surfaces' `compileProgram` — def bodies are never substituted into use sites. Editing the shared-defs input is a structural rebuild (it can shift any surface's degree).
 
-**Blocked by:** 05 — Surface-list UI
+**Blocked by:** 03 — Surface-list UI
 
 **Status:** ready-for-agent
 
