@@ -16,7 +16,7 @@ import {
   type NodeType,
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
-import { MaterialParams } from "./rt/material";
+import { defaultSurfaceSpecs, type SurfaceSpec } from "./surface-spec";
 import {
   AAMode,
   SSAA_SAMPLE_LEVEL_MAX,
@@ -132,12 +132,19 @@ const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
 // base-10 exponent (tolExp), so the uniform holds 10^tolExp.
 const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
-const material = new MaterialParams();
+// The surface list: rebuild() consumes all specs (exactly one today — the
+// multi-surface union lands with the nsign-sum finder). The material lives on
+// the spec (persistent value-level uniforms), not as a lone global.
+const surfaceSpecs: SurfaceSpec[] = defaultSurfaceSpecs();
+const material = surfaceSpecs[0].material;
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
+// The single spec carries the approxDegree (per-surface fallback; the global
+// slider writes spec 0 today, per-row inputs replace it in ticket 06).
 let approxDegree = Number(approxDegInput.value);
+surfaceSpecs[0].approxDegree = approxDegree;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
@@ -469,29 +476,65 @@ function showError(err: unknown): void {
         : String(err);
 }
 
-/** Rebuild the surface material from the current expression (structural change). */
+/** Rebuild the surface material from the current specs (structural change). */
 function rebuild(): void {
-  const src = exprInput.value;
+  // Single-surface UI today: the one input writes its spec (the spec list is
+  // the rebuild input; later rows write their own specs directly).
+  surfaceSpecs[0].expression = exprInput.value;
   try {
-    const prog = parseProgram(src);
-    const expr = prog.expr;
-    if (expr.type === "constant")
-      throw new ParseError(
-        "Expression must contain x, y or z (degree ≥ 1).",
-        ErrorCode.NotASurface,
-      );
-    const ast = expr.node;
-    // Resolve sub-expression refs to their definition bodies (analytic passes
-    // only — degree, params, gradient; TSL compilation never substitutes).
-    const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));
-    const resolve = (n: string) => defMap.get(n);
-    // General (non-polynomial) expressions are approximated by a fixed-degree
-    // polynomial interpolant along each ray; N is the configurable fallback.
-    const N = polyDegree(ast, resolve) ?? approxDegree;
-    degreeEl.textContent = expr.type === "general" ? `∞ (${N})` : String(N);
-    approxNote.style.display = expr.type === "general" ? "" : "none";
+    // Per-spec analysis: parse, degree, params, gradient. Exactly one spec
+    // today; the list shape is what the multi-surface finder consumes later.
+    const analyzed = surfaceSpecs.map((spec) => {
+      const prog = parseProgram(spec.expression);
+      const expr = prog.expr;
+      if (expr.type === "constant")
+        throw new ParseError(
+          "Expression must contain x, y or z (degree ≥ 1).",
+          ErrorCode.NotASurface,
+        );
+      const ast = expr.node;
+      // Resolve sub-expression refs to their definition bodies (analytic
+      // passes only — degree, params, gradient; TSL compilation never
+      // substitutes).
+      const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));
+      const resolve = (n: string) => defMap.get(n);
+      // General (non-polynomial) expressions are approximated by a
+      // fixed-degree polynomial interpolant along each ray; N is the
+      // configurable fallback.
+      const N = polyDegree(ast, resolve) ?? spec.approxDegree;
+      // Differentiate the whole program, memoizing each def's derivative per
+      // variable into synthesized `name$d{v}` defs (reverse-mode applied
+      // statically). Append them after the user defs so the shader emits each
+      // def's derivative once as a shared var instead of inlining per ref.
+      const userDefs = prog.defs.map((d) => ({
+        name: d.name,
+        node: d.expr.node,
+      }));
+      const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
+      const interp = buildInterpolation(nodeType, N);
+      const paramNames = [...collectParams(ast, new Set(), resolve)];
+      return {
+        spec,
+        expr,
+        ast,
+        gradAst,
+        defs: [...userDefs, ...derivDefs],
+        N,
+        interp,
+        paramNames,
+      };
+    });
 
-    const paramNames = [...collectParams(ast, new Set(), resolve)].sort();
+    // UI: degree display + parameter panel. Single-surface today, so the
+    // first spec's degree/params drive both.
+    const first = analyzed[0];
+    degreeEl.textContent =
+      first.expr.type === "general" ? `∞ (${first.N})` : String(first.N);
+    approxNote.style.display = first.expr.type === "general" ? "" : "none";
+
+    const paramNames = [
+      ...new Set(analyzed.flatMap((a) => a.paramNames)),
+    ].sort();
     panel.sync(paramNames);
 
     // reconcile parameter uniforms with the panel values
@@ -510,29 +553,19 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    // Differentiate the whole program, memoizing each def's derivative per
-    // variable into synthesized `name$d{v}` defs (reverse-mode applied
-    // statically). Append them after the user defs so the shader emits each
-    // def's derivative once as a shared var instead of inlining per ref.
-    const userDefs = prog.defs.map((d) => ({
-      name: d.name,
-      node: d.expr.node,
-    }));
-    const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
-    const interp = buildInterpolation(nodeType, N);
-
+    // Build the color node from the first (and today only) spec.
     const surf = buildSurfaceColorNode({
-      ast,
-      gradAst,
-      defs: [...userDefs, ...derivDefs],
+      ast: first.ast,
+      gradAst: first.gradAst,
+      defs: first.defs,
       params: paramNodes,
       zoom: zoomU,
-      material,
+      material: first.spec.material,
       sceneLights: screen.lights,
       ambient: screen.ambient,
-      degree: interp.degree,
-      nodes: interp.nodes,
-      B: interp.B,
+      degree: first.interp.degree,
+      nodes: first.interp.nodes,
+      B: first.interp.B,
       B3,
       tolerance: toleranceU,
       maxIterations,
@@ -733,6 +766,7 @@ approxDegInput.addEventListener("input", () => {
   approxDegVal.textContent = String(clamped);
   if (clamped !== approxDegree) {
     approxDegree = clamped;
+    surfaceSpecs[0].approxDegree = clamped;
     rebuild();
   }
 });
