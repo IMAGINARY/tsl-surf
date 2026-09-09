@@ -458,20 +458,6 @@
             </select>
           </div>
           <div class="row">
-            <label for="approx-degree"
-              >approximation degree (non-polynomial)
-              <span class="val" id="approx-degree-val"></span
-            ></label>
-            <input
-              id="approx-degree"
-              type="range"
-              min="2"
-              max="16"
-              step="1"
-              value="8"
-            />
-          </div>
-          <div class="row">
             <label for="tolerance"
               >bisection tolerance <span class="val" id="tolerance-val"></span
             ></label>
@@ -499,11 +485,6 @@
             />
           </div>
         </details>
-
-        <div class="hint" id="approx-note" style="display: none">
-          Non-polynomial expression: approximated by a degree-N interpolant
-          along each ray. Raise the approximation degree if roots are missed.
-        </div>
 
         <details>
           <summary>Misc</summary>
@@ -628,6 +609,22 @@
           placeholder="f(x,y,z) = 0"
         />
         <div class="hint">degree: <span class="surf-degree"></span></div>
+        <div class="row surf-approx" style="display: none">
+          <label
+            >approximation degree <span class="val surf-approx-val"></span
+          ></label>
+          <input
+            class="surf-approx-input"
+            type="range"
+            min="2"
+            max="16"
+            step="1"
+          />
+          <div class="hint">
+            Non-polynomial: degree-N interpolant along each ray. Raise if roots
+            are missed.
+          </div>
+        </div>
         <details class="surf-material">
           <summary>material</summary>
           <div class="row">

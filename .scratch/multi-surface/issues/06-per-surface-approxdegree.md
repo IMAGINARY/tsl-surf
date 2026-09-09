@@ -4,7 +4,16 @@
 
 **Blocked by:** 03 — Surface-list UI
 
-**Status:** ready-for-agent
+**Status:** done
+
+As specified: the global approx-degree slider is gone; each row owns a
+`surf-approx` range input (2–16), shown only while the row's expression is
+general (hidden for polynomial rows), wired structural (changes that
+surface's Nᵢ). Per-row degree display shows `N` or `∞ (Nᵢ)`; the global
+approx-note is removed (the hint lives inside the per-row approx block).
+Verified: a degree-2 ball and a degree-12 interpolant of
+`sin(3x)+sin(3y)+sin(3z)` render simultaneously (mixed-degree nsign-sum),
+and the per-row slider updates that row's display `∞ (8) → ∞ (12)`.
 
 - [ ] Each non-polynomial row shows its own approxDegree input (hidden for polynomial rows)
 - [ ] Per-row degree display shows `N` or `∞ (Nᵢ)`

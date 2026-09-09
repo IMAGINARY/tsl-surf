@@ -15,6 +15,7 @@ export class SurfaceRow {
   private readonly enableInput: HTMLInputElement;
   private readonly deleteBtn: HTMLButtonElement;
   private readonly spec: SurfaceSpec;
+  private readonly approxRow: HTMLElement;
   private readonly onStructural: () => void;
   private readonly onValue: () => void;
   private readonly onDelete: () => void;
@@ -63,6 +64,30 @@ export class SurfaceRow {
       this.spec.expression = this.exprInput.value;
       this.onStructural();
     });
+
+    // Per-row approximation degree (ticket 06): visible only while the
+    // expression is non-polynomial; structural (it changes this surface's
+    // build-time Nᵢ).
+    const approxRow = frag.querySelector(".surf-approx") as HTMLElement;
+    const approxInput = frag.querySelector(
+      ".surf-approx-input",
+    ) as HTMLInputElement;
+    const approxVal = frag.querySelector(".surf-approx-val") as HTMLElement;
+    this.approxRow = approxRow;
+    approxInput.value = String(opts.spec.approxDegree);
+    approxVal.textContent = String(opts.spec.approxDegree);
+    approxInput.addEventListener("input", () => {
+      const v = Math.min(
+        16,
+        Math.max(2, Math.round(Number(approxInput.value))),
+      );
+      approxInput.value = String(v);
+      approxVal.textContent = String(v);
+      if (v !== this.spec.approxDegree) {
+        this.spec.approxDegree = v;
+        this.onStructural();
+      }
+    });
     // Clicking anywhere in the row header makes this row the active surface
     // (preset target, reference-sphere material source).
     this.exprInput.addEventListener("focus", () => this.onActivate());
@@ -98,6 +123,11 @@ export class SurfaceRow {
   /** Update the per-row degree display (called by rebuild). */
   setDegree(text: string): void {
     (this.root.querySelector(".surf-degree") as HTMLElement).textContent = text;
+  }
+
+  /** Show/hide the per-row approximation-degree input (general rows only). */
+  setApproxVisible(visible: boolean): void {
+    this.approxRow.style.display = visible ? "" : "none";
   }
 
   /** Current per-property link state (for persistence). */

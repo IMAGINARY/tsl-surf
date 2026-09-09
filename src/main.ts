@@ -85,11 +85,6 @@ const manipulateInput = document.getElementById(
   "manipulate",
 ) as HTMLInputElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
-const approxDegInput = document.getElementById(
-  "approx-degree",
-) as HTMLInputElement;
-const approxDegVal = document.getElementById("approx-degree-val")!;
-const approxNote = document.getElementById("approx-note")!;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
 const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
 
@@ -177,10 +172,6 @@ const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
-// Per-surface approxDegree lives on each spec; the global slider writes the
-// active row's value until ticket 06 lands per-row inputs.
-let approxDegree = Number(approxDegInput.value);
-for (const spec of surfaceSpecs) spec.approxDegree = approxDegree;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
@@ -661,15 +652,15 @@ function rebuild(): void {
       ),
     ]);
 
-    // UI: per-row degree display; the global approx-note shows when any row
-    // uses the fallback degree.
-    let anyGeneral = false;
+    // UI: per-row degree display + per-row approx-degree input (general rows
+    // only).
     analyzed.forEach((a, i) => {
       const general = a.expr.type === "general";
-      anyGeneral ||= general;
-      surfaceRows[i]?.setDegree(general ? `∞ (${a.N})` : String(a.N));
+      const row = surfaceRows[i];
+      if (!row) return;
+      row.setDegree(general ? `∞ (${a.N})` : String(a.N));
+      row.setApproxVisible(general);
     });
-    approxNote.style.display = anyGeneral ? "" : "none";
 
     const paramNames = [
       ...new Set([
@@ -909,22 +900,6 @@ nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
 });
-// Structural: the approximation degree is baked into the shader as the
-// build-time constant N, so rebuild live on slider move (input) — not just
-// on release (change).
-approxDegInput.addEventListener("input", () => {
-  const v = Math.round(Number(approxDegInput.value));
-  const clamped = Math.min(16, Math.max(2, v));
-  approxDegInput.value = String(clamped);
-  approxDegVal.textContent = String(clamped);
-  if (clamped !== approxDegree) {
-    approxDegree = clamped;
-    // Per-row inputs land in ticket 06; today the slider writes every spec's
-    // fallback degree (the common case is editing one row at a time).
-    for (const spec of surfaceSpecs) spec.approxDegree = clamped;
-    rebuild();
-  }
-});
 // Structural: maxIterations is the runtime Loop's build-time bound, so each
 // knob move rebuilds the shader (input, live) — not just on release.
 maxIterInput.addEventListener("input", () => {
@@ -1011,7 +986,6 @@ toleranceVal.textContent = Math.pow(
   Number(toleranceInput.value),
 ).toExponential(1);
 maxIterVal.textContent = String(Math.round(Number(maxIterInput.value)));
-approxDegVal.textContent = String(Math.round(Number(approxDegInput.value)));
 
 rebuild();
 
