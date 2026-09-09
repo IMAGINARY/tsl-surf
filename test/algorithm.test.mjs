@@ -825,6 +825,71 @@ check(
     "prog err: ;x unexpected token",
     e !== null && e.code === ErrorCode.UnexpectedToken,
   );
+
+  // --- shared-defs composition (multi-surface, ticket 04) ---
+  // rebuild() concatenates `shared; row` per surface; these tests pin the
+  // composition semantics that the multi-surface UI relies on.
+  const shared = "r=x^2+y^2;";
+  const compose = (row) => parseProgram(shared + " " + row);
+
+  // 12. shared def visible in a row; refs classify (r polynomial)
+  prog = compose("r+z^2-1");
+  check("shared: row sees r", countRefs(prog.expr.node) === 1);
+  check("shared: main polynomial", prog.expr.type === "polynomial");
+  check(
+    "shared: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), -1),
+  );
+
+  // 13. row-local defs allowed alongside shared
+  prog = compose("s=r*2; s+z");
+  check(
+    "shared+local: 2 defs in scope",
+    prog.defs.length === 2 && prog.defs[1].name === "s",
+  );
+  check(
+    "shared+local: eval at origin",
+    approx(evalAst(prog.expr.node, { x: 0, y: 0, z: 0 }, defsEnv(prog)), 0),
+  );
+
+  // 14. row-local name colliding with a shared def errors
+  e = grabProgram(shared + " r=1; r+x");
+  check(
+    "shared+local: collision = duplicate-name",
+    e !== null && e.code === ErrorCode.DuplicateName,
+  );
+
+  // 15. params unify across shared + row (an identifier anywhere is one
+  // parameter): shared def uses a, row main uses a too.
+  const sharedA = "q=a*x;";
+  prog = parseProgram(sharedA + " q+a*y");
+  const resolveShared = (n) => prog.defs.find((d) => d.name === n)?.expr.node;
+  const paramsShared = [
+    ...collectParams(prog.expr.node, new Set(), resolveShared),
+    ...prog.defs.flatMap((d) => [
+      ...collectParams(d.expr.node, new Set(), resolveShared),
+    ]),
+  ];
+  check(
+    "shared: unified param namespace = [a]",
+    new Set(paramsShared).size === 1 && paramsShared.includes("a"),
+  );
+
+  // 16. degree looks through shared refs (r quadratic + z^2 → degree 2)
+  check(
+    "shared: degree through ref",
+    polyDegree(
+      compose("r+z^2-1").expr.node,
+      (n) => compose("r+z^2-1").defs.find((d) => d.name === n)?.expr.node,
+    ) === 2,
+  );
+
+  // 17. shared-only defs block parses with a dummy main (rebuild's trick)
+  prog = parseProgram("r=x^2+y^2; 0");
+  check(
+    "shared-only: dummy main",
+    prog.defs.length === 1 && prog.expr.type === "constant",
+  );
 }
 
 // --- sub-expression resolution in degree + differentiation (step 4) ---

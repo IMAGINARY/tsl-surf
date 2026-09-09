@@ -4,7 +4,18 @@
 
 **Blocked by:** 03 — Surface-list UI
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Revision (composition mechanism):** no parser changes needed. rebuild()
+concatenates `shared; row` per surface and parses the combined program, so
+shared refs classify/differentiate in scope; a row-local def colliding with
+a shared name errors via the existing `DuplicateName` check. The shared-only
+block parses with a dummy `0` main (`parseProgram` requires one); only its
+defs are used, and params from the shared block are unioned into the global
+slider set. Defs still compile per surface (each `evalF`/`evalGrad` emits
+them once per call) — bodies are never inlined into use sites. CPU tests
+pin the composition semantics (shared visibility, collision, unified param
+namespace, degree through refs).
 
 - [ ] A shared def used by two surfaces compiles once and both render correctly
 - [ ] One parameter slider drives every surface/def that references it

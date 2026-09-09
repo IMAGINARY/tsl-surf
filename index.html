@@ -351,6 +351,18 @@
             <option value="">— choose a surface —</option>
           </select>
         </div>
+        <!-- Shared sub-expression definitions, visible to every row
+             (sequential scope). Parsed/differentiated/compiled once per
+             rebuild; editing is structural. -->
+        <div class="row">
+          <label for="shared-defs">shared definitions (name = expr; …)</label>
+          <input
+            id="shared-defs"
+            type="text"
+            spellcheck="false"
+            placeholder="e.g. r = x^2+y^2+z^2;"
+          />
+        </div>
         <!-- Surface list: rows are cloned from #surface-row-template by
              src/surface-row.ts and appended here (src/main.ts). -->
         <div id="surfaces"></div>

@@ -190,6 +190,17 @@ mains, ctx)` (`compile-tsl.ts`) compiles each def body once per invocation
   a def body into a use site** (chains like `a=x+y; b=a*a; c=b*b` would explode
   exponentially). Precondition: `compileProgram` must run inside an active
   `Fn` body (invariant 3); `evalF`/`evalGrad` already do.
+- **Shared definitions (multi-surface).** The `#shared-defs` input holds
+  `name = expr; …` visible to every row: `rebuild()` parses the shared block
+  once (with a dummy `0` main — `parseProgram` requires one) and prepends it
+  to each row's source, so shared refs classify and differentiate as part of
+  the row's program. Row-local defs are allowed; a collision with a shared
+  name errors via the existing `DuplicateName` check. Parameters unify across
+  the shared block and all rows into one slider namespace (an identifier
+  anywhere is the same parameter). Editing the shared block is structural
+  (can shift any surface's degree). Defs compile per surface (each `evalF`/
+  `evalGrad` emits the shared bodies once per invocation) — still never
+  inlined into use sites.
 - **Differentiation is memoized over the def graph** (`differentiateProgram` in
   `differentiate.ts`) — reverse-mode AD applied statically. Each def's
   derivative is built once per spatial variable and shared via a synthesized

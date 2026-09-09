@@ -50,6 +50,9 @@ const surfaceRowTemplate = document.getElementById(
   "surface-row-template",
 ) as HTMLTemplateElement;
 const presetSelect = document.getElementById("preset") as HTMLSelectElement;
+const sharedDefsInput = document.getElementById(
+  "shared-defs",
+) as HTMLInputElement;
 const errorEl = document.getElementById("error")!;
 const paramsEl = document.getElementById("params")!;
 const zoomInput = document.getElementById("zoom") as HTMLInputElement;
@@ -511,10 +514,25 @@ function showError(err: unknown): void {
 /** Rebuild the surface material from the current specs (structural change). */
 function rebuild(): void {
   try {
-    // Per-spec analysis: parse, degree, params, gradient. Exactly one spec
-    // today; the list shape is what the multi-surface finder consumes later.
+    // Shared definitions: parsed once, prepended to every row's source. A
+    // row defining the same name errors as DuplicateName (row-local defs are
+    // allowed only when they don't collide with the shared block). The dummy
+    // `0` main satisfies parseProgram; only the defs are used.
+    const sharedSrc = sharedDefsInput.value.trim();
+    const sharedDefs = sharedSrc
+      ? parseProgram(sharedSrc + (sharedSrc.endsWith(";") ? "0" : ";0")).defs
+      : [];
+    const sharedNames = sharedDefs.map((d) => d.name);
+
+    // Per-spec analysis: parse, degree, params, gradient. Each row parses as
+    // `shared defs + row source`, so shared refs classify and differentiate
+    // as part of the row's program (bodies stay shared via `name$d{v}` def
+    // refs — never inlined; each surface emits them once per eval call).
     const analyzed = surfaceSpecs.map((spec) => {
-      const prog = parseProgram(spec.expression);
+      const src = sharedDefs.length
+        ? sharedSrc + (sharedSrc.endsWith(";") ? "" : ";") + spec.expression
+        : spec.expression;
+      const prog = parseProgram(src);
       const expr = prog.expr;
       if (expr.type === "constant")
         throw new ParseError(
@@ -554,6 +572,16 @@ function rebuild(): void {
       };
     });
 
+    // Params over shared defs too: a slider exists for any identifier used in
+    // the shared block even before a row references it.
+    const sharedParamNames = sharedDefs.flatMap((d) => [
+      ...collectParams(d.expr.node, new Set(), (n) =>
+        sharedNames.includes(n)
+          ? sharedDefs.find((s) => s.name === n)?.expr.node
+          : undefined,
+      ),
+    ]);
+
     // UI: per-row degree display; the global approx-note shows when any row
     // uses the fallback degree.
     let anyGeneral = false;
@@ -565,7 +593,10 @@ function rebuild(): void {
     approxNote.style.display = anyGeneral ? "" : "none";
 
     const paramNames = [
-      ...new Set(analyzed.flatMap((a) => a.paramNames)),
+      ...new Set([
+        ...analyzed.flatMap((a) => a.paramNames),
+        ...sharedParamNames,
+      ]),
     ].sort();
     panel.sync(paramNames);
 
@@ -769,6 +800,8 @@ function applyManipulateMode(): void {
 manipulateInput.addEventListener("change", applyManipulateMode);
 
 // --- control wiring ---
+// Shared defs: structural (can shift any surface's degree/params).
+sharedDefsInput.addEventListener("change", () => rebuild());
 // Presets write into the ACTIVE row only (not the whole list).
 presetSelect.addEventListener("change", () => {
   const opt = presetSelect.selectedOptions[0];
