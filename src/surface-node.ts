@@ -11,33 +11,44 @@ import type { AmbientLight, DirectionalLight } from "three";
 import {
   buildRootFinderTSL,
   boxLocalRay,
-  makeHitShader,
+  makeCompositeHitShader,
   type MaterialParams,
   type Vec3Node,
 } from "./rt";
 
-export interface SurfaceConfig {
+/** One surface of the union: its expression, gradient, defs, degree data,
+ *  material, and value-level enable flag. */
+export interface SurfacePart {
   ast: GenNode;
   gradAst: [GenNode, GenNode, GenNode];
   /** Sub-expression definitions in source order (bodies may ref earlier defs).
    *  May include synthesized `name$d{v}` derivative defs (appended after the
    *  user defs) that `gradAst`'s refs resolve to — see differentiateProgram. */
   defs: readonly DefinitionTSL[];
+  material: MaterialParams;
+  /** Value-level enable: true renders the surface, false skips it (its nsign
+   *  contributes 0 to the per-interval sum). Never a rebuild. */
+  enabled: Node<"bool">;
+  /** Interpolation degree Nᵢ (exact for polynomials, fallback otherwise). */
+  degree: number;
+  /** Interpolation nodes li on [0,1], length degree + 1. */
+  nodes: number[];
+  /** Bernstein interpolation matrix, (degree+1) × (degree+1). */
+  B: number[][];
+}
+
+export interface SurfaceConfig {
+  /** The K surfaces (K is a build-time constant — structural on add/remove). */
+  surfaces: SurfacePart[];
+  /** Parameter uniforms shared across all surfaces (unified namespace). */
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
-  material: MaterialParams;
   /** The scene's directional rig, evaluated per-hit by the stock lighting
    *  model (positions/colors are value-level, read live). */
   sceneLights: DirectionalLight[];
   /** The scene's ambient fill, included in the stock rig so the indirect
    *  diffuse term matches a mesh lit by the same scene. */
   ambient?: AmbientLight;
-  /** Interpolation degree N (exact for polynomials, fallback otherwise). */
-  degree: number;
-  /** Interpolation nodes li on [0,1], length degree + 1. */
-  nodes: number[];
-  /** Bernstein interpolation matrix, (degree+1) × (degree+1). */
-  B: number[][];
   /** Monomial coefficients of the quadratic clip through p(-2), p(0), p(2). */
   B3: number[][];
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
@@ -50,66 +61,77 @@ export interface SurfaceConfig {
  * Fragment-color node for the implicit-surface ray tracer — orchestration
  * only. The bounding box is the proxy geometry: per fragment, the live scene
  * camera and the box's inverse world matrix give a ray in **box-local space**
- * (rt/ray.ts), where the expression F and the unit-sphere clip live —
- * transforming the box transforms the surface. The intersection finder
- * (rt/finder.ts) locates roots of F(ray(t)); each is shaded and
- * over-composited (rt/shade.ts). Degree-dependent work is unrolled in JS
- * inside the finder; only the DFS is a runtime Loop (see AGENTS.md
- * invariants).
+ * (rt/ray.ts), where the expressions Fᵢ and the unit-sphere clip live —
+ * transforming the box transforms the surfaces. The intersection finder
+ * (rt/finder.ts) locates roots of the union via the nsign-sum scheme
+ * (ADR-0001); each is shaded with its own surface's material and
+ * over-composited (rt/shade.ts). Degree-dependent work is unrolled in JS per
+ * surface inside the finder; only the DFS and the bisection are runtime Loops
+ * (see AGENTS.md invariants).
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const { ast, gradAst, defs, params, zoom, material } = cfg;
-  const { degree: N, nodes: li, B, B3, tolerance, maxIterations } = cfg;
+  const { surfaces, params, zoom, B3, tolerance, maxIterations } = cfg;
 
   const finder = buildRootFinderTSL({
-    degree: N,
-    nodes: li,
-    B,
+    surfaces: surfaces.map((s) => ({
+      degree: s.degree,
+      nodes: s.nodes,
+      B: s.B,
+    })),
     B3,
     tolerance,
     maxIterations,
   });
 
-  // F(point) = fun(point / zoom); point is in box-local space.
-  const evalF = (point: Vec3Node): TSLNode => {
-    const ctx = {
-      x: point.x.div(zoom),
-      y: point.y.div(zoom),
-      z: point.z.div(zoom),
-      params,
+  // Fᵢ(point) = funᵢ(point / zoom); point is in box-local space.
+  const evaluators = surfaces.map((s) => {
+    const evalF = (point: Vec3Node): TSLNode => {
+      const ctx = {
+        x: point.x.div(zoom),
+        y: point.y.div(zoom),
+        z: point.z.div(zoom),
+        params,
+      };
+      return compileProgram(s.defs, [s.ast], ctx)[0];
     };
-    return compileProgram(defs, [ast], ctx)[0];
-  };
-
-  const evalGrad = (point: Vec3Node): Vec3Node => {
-    const ctx = {
-      x: point.x.div(zoom),
-      y: point.y.div(zoom),
-      z: point.z.div(zoom),
-      params,
+    const evalGrad = (point: Vec3Node): Vec3Node => {
+      const ctx = {
+        x: point.x.div(zoom),
+        y: point.y.div(zoom),
+        z: point.z.div(zoom),
+        params,
+      };
+      const [gx, gy, gz] = compileProgram(s.defs, s.gradAst, ctx);
+      return vec3(gx, gy, gz);
     };
-    const [gx, gy, gz] = compileProgram(defs, gradAst, ctx);
-    return vec3(gx, gy, gz);
-  };
+    return { evalF, evalGrad };
+  });
 
   const surfaceColor = Fn(() => {
     const { ray, viewDir, localToWorldDir } = boxLocalRay();
 
-    const hit = makeHitShader(
-      material,
+    const hit = makeCompositeHitShader(
       viewDir,
       localToWorldDir,
-      evalGrad,
       cfg.sceneLights,
       cfg.ambient,
+    );
+    surfaces.forEach((s, i) =>
+      hit.prepareSurface(s.material, evaluators[i].evalGrad),
     );
 
     // ray originates at the camera: skip the t<0 half of the sphere interval
     // (behind the eye). No upper bound — the sphere clip's u already caps t.
-    // Front-to-back traversal; hit.onHit's return stops the search once the
-    // accumulated opacity has saturated.
-    finder.find(ray, evalF, { bounds: { l: float(0.0) } }, (_t, point) =>
-      hit.onHit(point),
+    // Front-to-back traversal; a hit's stop flag (opacity saturated) ends
+    // the search early.
+    finder.find(
+      ray,
+      surfaces.map((s, i) => ({
+        evalF: evaluators[i].evalF,
+        enabled: s.enabled,
+      })),
+      { bounds: { l: float(0.0) } },
+      (_t, point, surfaceIndex) => hit.onHit(point, surfaceIndex),
     );
 
     // overwrites the default positionView-based depth (setupDepth runs before

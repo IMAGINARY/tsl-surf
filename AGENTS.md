@@ -27,25 +27,30 @@ uniform copies.
 
 Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
-- **Structural** (equation text, interpolation node type, or bisection
-  `maxIterations`): recompute degree `N`, nodes, matrix `B`, rebuild the node
-  graph, swap the material. `maxIterations` is structural because it is the
-  build-time bound of the bisection's runtime `Loop`.
-- **Value** (parameter slider, zoom, alpha, material, bisection `tolerance`):
-  mutate a persistent uniform only. No rebuild.
+- **Structural** (equation text, surface add/remove, interpolation node type,
+  or bisection `maxIterations`): recompute per-surface degree `Nᵢ`, nodes,
+  matrix `Bᵢ`, rebuild the node graph, swap the material. `maxIterations` is
+  structural because it is the build-time bound of the bisection's runtime
+  `Loop`. K (the surface count) is structural too — the nsign-sum is unrolled
+  over K in JS.
+- **Value** (parameter slider, zoom, alpha, material, per-surface enable,
+  bisection `tolerance`): mutate a persistent uniform only. No rebuild.
 
 ## Shader-construction invariants
 
-1. **Degree `N` is a build-time constant.** Everything that depends on `N`
-   (node sampling, `B`-matrix multiply, Bernstein sign count) is
-   **unrolled in JavaScript** into straight-line TSL. There are exactly two
+1. **Degree `Nᵢ` is a build-time constant, per surface.** Everything that
+   depends on `Nᵢ` (node sampling, `Bᵢ`-matrix multiply, Bernstein sign count)
+   is **unrolled in JavaScript** into straight-line TSL. There are exactly two
    runtime `Loop`s over TSL `Var`s: the DFS interval search (traverse.ts) and
    the bisection refinement (refine.ts — `Loop(maxIterations)` with an early
    `Break()` when the bracket is tighter than `tolerance`). When editing the
-   algorithm, keep this split — do not introduce runtime loops bounded by `N`.
+   algorithm, keep this split — do not introduce runtime loops bounded by `Nᵢ`.
 2. **No dynamic array indexing in the shader.** Coefficients live in unrolled
    JS arrays of nodes, not GPU-indexed arrays. This is deliberate (portability
-   across WGSL/GLSL). Do not "simplify" into indexed buffers.
+   across WGSL/GLSL). The same applies to the K surfaces: the nsign-sum, the
+   contributor dispatch, and the per-surface input fold are all unrolled over
+   K in JS (select() chains), never indexed buffers. Do not "simplify" into
+   indexed buffers or per-branch dispatches.
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
    compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
@@ -67,9 +72,9 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
 Lighting uses Three's **stock** pipeline: `lightingContext(lights(sceneLights),
 new PhysicalLightingModel())` in `src/rt/lights.ts` (`buildLightsNode`),
-evaluated per-hit in `src/rt/shade.ts` (`onHit`). The stock model runs in
-**view space** and normally reads per-vertex globals (`normalView`,
-`positionViewDirection`) plus the material property nodes
+evaluated per-hit in `src/rt/shade.ts` (`makeCompositeHitShader.onHit`). The
+stock model runs in **view space** and normally reads per-vertex globals
+(`normalView`, `positionViewDirection`) plus the material property nodes
 (`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
 pipeline bakes and a ray-traced hit cannot use. We inject the per-hit values
 with `overrideNodes`, mapping each global to a mutable per-hit var that
@@ -78,6 +83,21 @@ three material vars are `select()`ed per hit between the front and back sets
 (see below). `PhysicalLightingModel` is constructed with all optional features
 off (no clearcoat/sheen/…), so `direct()` reads only the overridden globals;
 ambient comes from the scene `AmbientLight` via the indirect term.
+
+**One lighting evaluation per fragment, and per-surface folding happens
+value-level.** The stock lighting context cannot be evaluated twice per
+fragment: re-reading `shade` re-emits its internal accumulator resets, and the
+second read's `outgoingLight` sums post-reset (zero) accumulators → black
+surface (verified in generated WGSL). Likewise, reading `shade` inside a
+per-surface dispatch branch (`If(contributor == i)`) scopes its first emission
+inside branch 0 and leaves later branches stale. `makeCompositeHitShader`
+therefore receives the contributor as a **runtime TSL value** (the finder's
+`onHit` gets `surfaceIndex: TSLNode`, not a JS index) and folds the
+per-surface gradients and material sets into ONE input set via
+`select(surfaceIndex == i, …)` chains before a single shade read. Do NOT wrap
+the shade read (or any stock-context read) in per-surface `If` branches, and
+do NOT build a second `buildLightsNode` (`lights()` carries renderer-global
+state; a second build aliases the first).
 
 **Front/back materials.** `MaterialParams` carries two sets —
 `baseColor/metalness/roughness/alpha` (front) and
@@ -304,18 +324,29 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   (`isolate.ts`), `bisectf` (`refine.ts`), the `gets`/`next` heap helpers and
   the DFS (`traverse.ts`), composed by `finder.ts` (`buildRootFinderTSL`,
   unrolled TSL emission, runs inside the caller's `Fn` body, fragment or
-  compute context alike). There is no CPU adapter: end-to-end root-finding is
+  compute context alike). Multi-surface rendering uses the nsign-SUM over the
+  K surfaces (ADR-0001): each DFS interval computes `cnt = Σᵢ nsignᵢ(a,b)`
+  plus the last-positive contributor index, all unrolled over K in closures
+  inside `finder.find` — `traverse.ts` stays untouched. `cnt == 1` bisects
+  the contributing surface through an unrolled `If(contributor == i)`
+  dispatch; `onHit` fires with the contributor as a runtime TSL value.
+  Overlapping/tangent roots at sub-tolerance width resolve in reverse surface
+  order (last contributor wins — accepted v1 limitation). There is no CPU
+  adapter: end-to-end root-finding is
   tested on the GPU (`npm run test:gpu`,
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +
-  buffer readback; cases live in `test/gpu/cases.mjs`). When editing the
+  buffer readback; cases live in `test/gpu/cases.mjs`, including multi-surface
+  cases asserting root order and per-surface attribution). When editing the
   algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
   drop and hard to see — and extend `cases.mjs`.
 - `surface-node.ts` is orchestration only: it builds the finder, the
-  box-local ray (`rt/ray.ts`), and the hit shader (`rt/shade.ts` —
-  premultiplied compositing, normals and view direction mapped to world space
+  box-local ray (`rt/ray.ts`), and the composite hit shader (`rt/shade.ts`
+  `makeCompositeHitShader` — one shared lighting evaluation, per-surface
+  inputs folded by the contributor index via select(), premultiplied
+  compositing, normals and view direction mapped to world space
   via `modelWorldMatrix.toMat3()`); it calls the finder via
-  `finder.find(ray, evalF, {bounds}, onHit)` — traversal is front-to-back and
-  `onHit`'s returned stop flag (`hit.onHit`, true once opacity saturates)
+  `finder.find(ray, evaluators, {bounds}, onHit)` — traversal is front-to-back
+  and `onHit`'s returned stop flag (true once opacity saturates)
   ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading

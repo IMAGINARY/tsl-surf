@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (e9bcc14)
 
 - [ ] `rebuild()` reads a list of surface specs (length 1 today) instead of one hardcoded expression/material
 - [ ] Material lives on the spec, not as a lone global

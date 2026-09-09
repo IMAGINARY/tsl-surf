@@ -2,17 +2,21 @@
 // browser page (test/gpu/page.ts, builds and runs the finder on the GPU) and
 // by the node-side runner (test/gpu/run.mjs, asserts the readback).
 
-/** Max roots recorded per dispatch; readback stride is 1 + MAX_ROOTS * 4. */
+/** Max roots recorded per dispatch; readback stride is 1 + MAX_ROOTS * 5
+ *  (t, point xyz, contributing surface index). */
 export const MAX_ROOTS = 8;
-export const STRIDE = 1 + MAX_ROOTS * 4;
+export const STRIDE = 1 + MAX_ROOTS * 5;
+export const ROOT_SLOTS = 5;
 
 /**
- * Each case: expression source, approximation degree, affine ray
+ * Each case: expression source (or `surfaces: [{src, degree}, …]` for a
+ * multi-surface nsign-sum run), approximation degree, affine ray
  * ray(t) = origin + t * dir, and per-variant expectations. Traversal is
  * always front-to-back (near root first). `firstOnly` true = stop after the
  * first accepted root (opaque-surface behaviour); false = visit all roots.
  * A variant may add `bounds: { l?, u? }` to clamp the search interval on top
- * of the sphere clip (absent side = clip value).
+ * of the sphere clip (absent side = clip value). Each expected root may carry
+ * `surface: i` to assert the contributing surface index.
  */
 export const CASES = [
   {
@@ -126,6 +130,76 @@ export const CASES = [
         roots: [
           { t: Math.asin(0.5) / 3, tol: 1e-3 },
           { t: (Math.PI - Math.asin(0.5)) / 3, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
+  {
+    // Multi-surface nsign-sum: two DISJOINT offset balls r=0.3 centered at
+    // x=∓0.4 (inside the unit clip sphere, with a gap so each isolating
+    // interval has an unambiguous contributor). Ray along +x: ball 0 spans
+    // x∈[-0.7,-0.1], ball 1 x∈[0.1,0.7] — four roots front-to-back,
+    // attributed 0,0,1,1.
+    name: "two balls (nsign-sum)",
+    surfaces: [
+      { src: "(x+0.4)^2+y^2+z^2-0.09", degree: 2 },
+      { src: "(x-0.4)^2+y^2+z^2-0.09", degree: 2 },
+    ],
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "finds 4 roots front-to-back with surface attribution",
+        firstOnly: false,
+        roots: [
+          { t: -0.7, tol: 1e-3, surface: 0 },
+          { t: -0.1, tol: 1e-3, surface: 0 },
+          { t: 0.1, tol: 1e-3, surface: 1 },
+          { t: 0.7, tol: 1e-3, surface: 1 },
+        ],
+      },
+      {
+        name: "firstOnly stops at the front root of ball 0",
+        firstOnly: true,
+        roots: [{ t: -0.7, tol: 1e-3, surface: 0 }],
+      },
+      {
+        // Reversed ray (-x): front-to-back order flips both the roots and
+        // the surface attribution (ball 1 is nearer along -x).
+        name: "reversed ray flips order and attribution",
+        firstOnly: false,
+        dir: [-1, 0, 0],
+        roots: [
+          { t: -0.7, tol: 1e-3, surface: 1 },
+          { t: -0.1, tol: 1e-3, surface: 1 },
+          { t: 0.1, tol: 1e-3, surface: 0 },
+          { t: 0.7, tol: 1e-3, surface: 0 },
+        ],
+      },
+    ],
+  },
+  {
+    // Overlapping balls (r=0.5 at x=∓0.4, sharing roots at x=∓0.1 along the
+    // ray): at sub-tolerance width the overlapped roots resolve in REVERSE
+    // surface order (last positive contributor wins the cnt==1 dispatch —
+    // ADR-0001's accepted v1 limitation). Only order/attribution of the two
+    // middle roots is asserted; the outer roots stay unambiguous.
+    name: "two overlapping balls (last contributor wins)",
+    surfaces: [
+      { src: "(x+0.4)^2+y^2+z^2-0.25", degree: 2 },
+      { src: "(x-0.4)^2+y^2+z^2-0.25", degree: 2 },
+    ],
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "middle roots attribute in reverse surface order",
+        firstOnly: false,
+        roots: [
+          { t: -0.9, tol: 1e-3, surface: 0 },
+          { t: -0.1, tol: 1e-3, surface: 1 },
+          { t: 0.1, tol: 1e-3, surface: 0 },
+          { t: 0.9, tol: 1e-3, surface: 1 },
         ],
       },
     ],

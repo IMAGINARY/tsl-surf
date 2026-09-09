@@ -1,3 +1,5 @@
+import { uniform } from "three/tsl";
+import type Node from "three/src/nodes/core/Node.js";
 import { MaterialParams } from "./rt";
 
 /**
@@ -17,15 +19,38 @@ export interface SurfaceSpec {
   material: MaterialParams;
   /** Fallback degree for non-polynomial expressions (structural). */
   approxDegree: number;
+  /** Value-level enable uniform (bool). Toggles never rebuild the shader. */
+  readonly enabled: Node<"bool">;
+}
+
+/** Create a spec (enabled by default). */
+export function makeSurfaceSpec(
+  expression: string,
+  material?: MaterialParams,
+  approxDegree = 8,
+): SurfaceSpec {
+  return {
+    expression,
+    material: material ?? new MaterialParams(),
+    approxDegree,
+    enabled: uniform(true),
+  };
 }
 
 /** The default single-surface scene (matches the historical defaults). */
 export function defaultSurfaceSpecs(): SurfaceSpec[] {
-  return [
-    {
-      expression: "x^2+y^2+z^2+x*y*z-4*a",
-      material: new MaterialParams(),
-      approxDegree: 8,
-    },
-  ];
+  return [makeSurfaceSpec("x^2+y^2+z^2+x*y*z-4*a")];
+}
+
+/** Hardcoded multi-surface demo (ticket 02): two offset balls, distinct
+ *  front/back colors so per-surface materials are visible. Offset 0.4 keeps
+ *  both r=0.5 balls inside the unit clip sphere (extents ±0.9). */
+export function demoSurfaceSpecs(): SurfaceSpec[] {
+  const left = makeSurfaceSpec("(x+0.4)^2+y^2+z^2-0.25");
+  left.material.setBaseColor("#3b82f6"); // blue
+  left.material.setBackBaseColor("#e0533d"); // red-orange
+  const right = makeSurfaceSpec("(x-0.4)^2+y^2+z^2-0.25");
+  right.material.setBaseColor("#22c55e"); // green
+  right.material.setBackBaseColor("#eab308"); // yellow
+  return [left, right];
 }

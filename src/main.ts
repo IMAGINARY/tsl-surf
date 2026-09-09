@@ -16,7 +16,7 @@ import {
   type NodeType,
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
-import { defaultSurfaceSpecs, type SurfaceSpec } from "./surface-spec";
+import { demoSurfaceSpecs, type SurfaceSpec } from "./surface-spec";
 import {
   AAMode,
   SSAA_SAMPLE_LEVEL_MAX,
@@ -132,11 +132,13 @@ const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
 // base-10 exponent (tolExp), so the uniform holds 10^tolExp.
 const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
-// The surface list: rebuild() consumes all specs (exactly one today — the
-// multi-surface union lands with the nsign-sum finder). The material lives on
-// the spec (persistent value-level uniforms), not as a lone global.
-const surfaceSpecs: SurfaceSpec[] = defaultSurfaceSpecs();
+// The surface list: rebuild() consumes all specs. Ticket 02 lands the
+// nsign-sum multi-surface union; the list is the hardcoded 2-ball demo until
+// the surface-list UI (ticket 03) drives it. The single expression input is
+// a debugging driver for spec 0 — it reflects the spec's expression on load.
+const surfaceSpecs: SurfaceSpec[] = demoSurfaceSpecs();
 const material = surfaceSpecs[0].material;
+exprInput.value = surfaceSpecs[0].expression;
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
@@ -478,9 +480,6 @@ function showError(err: unknown): void {
 
 /** Rebuild the surface material from the current specs (structural change). */
 function rebuild(): void {
-  // Single-surface UI today: the one input writes its spec (the spec list is
-  // the rebuild input; later rows write their own specs directly).
-  surfaceSpecs[0].expression = exprInput.value;
   try {
     // Per-spec analysis: parse, degree, params, gradient. Exactly one spec
     // today; the list shape is what the multi-surface finder consumes later.
@@ -553,19 +552,23 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    // Build the color node from the first (and today only) spec.
+    // Build the color node over the whole spec list (the nsign-sum union;
+    // ADR-0001).
     const surf = buildSurfaceColorNode({
-      ast: first.ast,
-      gradAst: first.gradAst,
-      defs: first.defs,
+      surfaces: analyzed.map((a) => ({
+        ast: a.ast,
+        gradAst: a.gradAst,
+        defs: a.defs,
+        material: a.spec.material,
+        enabled: a.spec.enabled,
+        degree: a.interp.degree,
+        nodes: a.interp.nodes,
+        B: a.interp.B,
+      })),
       params: paramNodes,
       zoom: zoomU,
-      material: first.spec.material,
       sceneLights: screen.lights,
       ambient: screen.ambient,
-      degree: first.interp.degree,
-      nodes: first.interp.nodes,
-      B: first.interp.B,
       B3,
       tolerance: toleranceU,
       maxIterations,
@@ -730,11 +733,15 @@ function applyManipulateMode(): void {
 manipulateInput.addEventListener("change", applyManipulateMode);
 
 // --- control wiring ---
-exprInput.addEventListener("change", rebuild);
+exprInput.addEventListener("change", () => {
+  surfaceSpecs[0].expression = exprInput.value;
+  rebuild();
+});
 presetSelect.addEventListener("change", () => {
   const opt = presetSelect.selectedOptions[0];
   if (!opt || !opt.value) return;
   exprInput.value = opt.value;
+  surfaceSpecs[0].expression = opt.value;
   // data-zoom is an offset on the slider's default (0.5), matching the old
   // SURFER convention (zoom slider range here is [0.05, 2]).
   if (opt.dataset.zoom !== undefined) {

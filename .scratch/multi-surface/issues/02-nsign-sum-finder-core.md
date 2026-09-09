@@ -4,7 +4,21 @@
 
 **Blocked by:** 01 — Prefactor: per-surface config container
 
-**Status:** ready-for-agent
+**Status:** done (see revision note below)
+
+**Revision (shading dispatch):** the ticket's "K hit shaders, `onHit` into
+that surface's `HitShader`" was NOT implementable as written. The stock
+lighting context cannot be evaluated twice per fragment (verified in
+generated WGSL: the second read's `outgoingLight` sums post-reset
+accumulators → black surface), and reading `shade` inside the
+`If(contributor == i)` dispatch scopes its first emission inside branch 0.
+Instead the finder's `onHit` receives the contributor as a **runtime TSL
+value** and runs once, outside the dispatch; `makeCompositeHitShader` folds
+the per-surface gradients/materials into one input set via
+`select(contributor == i, …)` before a single shared lighting evaluation.
+Recorded in AGENTS.md ("One lighting evaluation per fragment"). All other
+acceptance criteria hold as written (GPU tests assert root order +
+attribution, including the last-contributor-wins overlap case).
 
 - [ ] Two overlapping surfaces (e.g. two offset balls) render unioned in the same proxy geometry
 - [ ] Roots emit front-to-back (DFS order), each shaded with its own surface's front/back material
