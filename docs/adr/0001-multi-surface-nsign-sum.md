@@ -69,6 +69,3 @@ one), `cnt > 1` descends.
 - **Definitions and parameters are global**: one shared def block parsed
   once, visible to every surface, built/differentiated/compiled once;
   surfaces share the parameter namespace.
-- **Persistence is versioned and delete-on-mismatch**: stored settings
-  carry a `version`; a missing or mismatched version deletes the stored
-  blob with a user-facing notice (no migration of pre-version data).

@@ -16,12 +16,6 @@ import {
 } from "../src/expression/ast.ts";
 import { totalDegree, polyDegree } from "../src/expression/degree.ts";
 import {
-  loadSettings,
-  saveSettings,
-  STORAGE_KEY,
-  STORAGE_VERSION,
-} from "../src/persistence.ts";
-import {
   gradient,
   differentiate,
   differentiateProgram,
@@ -1116,93 +1110,6 @@ check(
     }
     check("dprog: $ rejected in user identifiers", dollarRejected);
   }
-}
-
-// --- versioned persistence (ticket 05) ---
-{
-  // In-memory localStorage stand-in.
-  const mem = () => {
-    const m = new Map();
-    return {
-      getItem: (k) => (m.has(k) ? m.get(k) : null),
-      setItem: (k, v) => m.set(k, String(v)),
-      removeItem: (k) => m.delete(k),
-      _map: m,
-    };
-  };
-
-  // fresh: nothing stored
-  let store = mem();
-  let r = loadSettings(store);
-  check("persist: empty = fresh", r.kind === "fresh");
-
-  // round-trip: save then load restores
-  const settings = {
-    sharedDefs: "r=x^2+y^2;",
-    zoom: 0.8,
-    surfaces: [
-      {
-        expression: "r+z^2-1",
-        enabled: true,
-        approxDegree: 8,
-        material: {
-          baseColor: "#3b82f6",
-          metalness: 0.1,
-          roughness: 0.5,
-          alpha: 0.9,
-          backBaseColor: "#e0533d",
-          backMetalness: 0.2,
-          backRoughness: 0.4,
-          backAlpha: 0.8,
-          linkState: {
-            baseColor: true,
-            metalness: false,
-            roughness: false,
-            alpha: true,
-          },
-        },
-      },
-    ],
-  };
-  saveSettings(store, settings);
-  r = loadSettings(store);
-  check("persist: round-trip restores", r.kind === "restored");
-  check(
-    "persist: round-trip values",
-    r.kind === "restored" &&
-      r.settings.zoom === 0.8 &&
-      r.settings.surfaces[0].material.linkState.alpha === true &&
-      r.settings.surfaces[0].material.baseColor === "#3b82f6",
-  );
-
-  // missing version: deleted + notice
-  store = mem();
-  store.setItem(STORAGE_KEY, JSON.stringify({ zoom: 1 }));
-  r = loadSettings(store);
-  check("persist: no version = reset", r.kind === "reset" && !!r.notice);
-  check("persist: no version deleted", store.getItem(STORAGE_KEY) === null);
-
-  // mismatched version: deleted + notice
-  store = mem();
-  store.setItem(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION + 1 }));
-  r = loadSettings(store);
-  check("persist: wrong version = reset", r.kind === "reset");
-  check("persist: wrong version deleted", store.getItem(STORAGE_KEY) === null);
-
-  // corrupt JSON: deleted + notice
-  store = mem();
-  store.setItem(STORAGE_KEY, "{not json");
-  r = loadSettings(store);
-  check("persist: corrupt = reset", r.kind === "reset");
-  check("persist: corrupt deleted", store.getItem(STORAGE_KEY) === null);
-
-  // matching version restores cleanly (already covered by round-trip)
-  store = mem();
-  saveSettings(store, settings);
-  check(
-    "persist: stored version is current",
-    JSON.parse(store.getItem(STORAGE_KEY)).version === STORAGE_VERSION,
-  );
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);

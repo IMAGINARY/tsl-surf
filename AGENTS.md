@@ -113,7 +113,7 @@ so front and back hits blend with their own opacity. The UI's per-property
 "link" toggles (and the "link all" checkbox) implement the old "same
 material on back side" use case value-level: they keep the back uniforms
 equal to the front values (backup of the pre-link back value restored on
-unlink; link state persisted in localStorage as `tsl.material.linkState`).
+unlink; link state is session-only, not persisted).
 Do NOT reintroduce a shader-side collapse flag — the per-hit `select` must
 stay a pure gradient-sign test. All uniforms are value-level. The
 reference sphere (`renderer.ts`) reads the FRONT set only — back-side params
