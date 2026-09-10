@@ -23,41 +23,9 @@ import {
 } from "three/webgpu";
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
-import SSAAPassNode from "three/addons/tsl/display/SSAAPassNode.js";
+import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/lights";
 import type { MaterialParams } from "./rt/material";
-
-/**
- * SSAAPassNode that renders its samples at device resolution.
- *
- * Stock `SSAAPassNode.updateBefore` (Three.js r185) sizes its render targets
- * from `renderer.getSize()` (logical px), while the sibling `PassNode` uses
- * `getDrawingBufferSize()` (device px). At DPR 2 the stock pass silently
- * accumulates at quarter resolution and the pipeline's final quad upsamples
- * 2× with LinearFilter — the visible "low-res" blur. This subclass renders
- * the jittered samples into device-sized targets. The jitter is unaffected:
- * stock code reads `renderTarget.width` as the `setViewOffset` basis and adds
- * absolute pixel offsets (`jitter * 1/16` px), so with a device-sized target
- * the offsets stay true sub-pixel at any DPR.
- */
-class DeviceResSSAAPassNode extends SSAAPassNode {
-  override updateBefore(frame: unknown): boolean | undefined {
-    const { renderer } = frame as { renderer: WebGPURenderer };
-    const dpr = renderer.getPixelRatio();
-    // PassNode.setSize multiplies by _resolutionScale, so the stock pass's
-    // setSize(logical w, h) allocates device-sized targets. The stock jitter
-    // then reads renderTarget.width (= device w) as the setViewOffset basis.
-    // setViewOffset maps [0, fullWidth] to NDC, and the jitter offsets are
-    // absolute pixels (jitter * 1/16), so device-px fullWidth with
-    // device-sized targets is exactly right — no camera wrapper needed.
-    this.setResolutionScale(dpr);
-    try {
-      return super.updateBefore(frame as never);
-    } finally {
-      this.setResolutionScale(1);
-    }
-  }
-}
 
 /**
  * AA modes for the screen pipeline chains (`aaChains` below): `off` = raw
@@ -269,7 +237,7 @@ export async function createScreenRenderer(
   const renderPipeline = new RenderPipeline(renderer);
   renderPipeline.outputColorTransform = false;
   const scenePass = pass(scene, camera);
-  const ssaaNode = new DeviceResSSAAPassNode(scene, camera);
+  const ssaaNode = ssaaPass(scene, camera);
   ssaaNode.sampleLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
   // HalfFloatType accumulation target (PassNode) makes the "unbiased" rounding
   // trick a no-op in practice, and its unequal per-sample weights visibly
