@@ -1,5 +1,5 @@
 import type Node from "three/src/nodes/core/Node.js";
-import type { Vec3Node } from "./types";
+import type { NormalizedVec3Node, Vec3Node } from "./types";
 
 /**
  * Surface normal from the expression gradient, oriented to face the viewer so
@@ -10,7 +10,7 @@ import type { Vec3Node } from "./types";
  */
 export function faceForwardNormal(
   gradient: Vec3Node,
-  viewDir: Vec3Node,
+  viewDir: NormalizedVec3Node,
 ): Node<"vec3"> {
   const n = gradient.normalize();
   // Flip when pointing away from the camera (n·v < 0).

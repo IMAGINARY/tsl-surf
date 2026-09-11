@@ -5,7 +5,7 @@ import { clipToUnitSphere } from "./clip";
 import { makeSignCounter } from "./isolate";
 import { makeBisector } from "./refine";
 import { traverseIntervals } from "./traverse";
-import type { RayFn, Vec3Node } from "./types";
+import type { NormalizedRay, Vec3Node } from "./types";
 
 /** Per-surface build-time configuration (degree-dependent, unrolled in JS). */
 export interface SurfaceFinderConfig {
@@ -67,7 +67,7 @@ export interface RootFinder<V, S, B> {
    * with the next root.
    */
   find(
-    ray: RayFn,
+    ray: NormalizedRay,
     F: readonly SurfaceEval<V, S, B>[],
     opts: { bounds?: { l?: S; u?: S } },
     onHit: (t: S, point: V, surfaceIndex: S) => B,
@@ -116,10 +116,10 @@ export function buildRootFinderTSL(
       // Per-surface sign counters and bisectors (closures, unrolled per
       // surface below; the ray composition happens once per evaluator).
       const nsigns = surfaces.map((s, i) =>
-        makeSignCounter((t) => F[i].evalF(ray(t)), s.degree, s.nodes, s.B),
+        makeSignCounter((t) => F[i].evalF(ray.at(t)), s.degree, s.nodes, s.B),
       );
       const bisectors = surfaces.map((_, i) =>
-        makeBisector((t) => F[i].evalF(ray(t)), tolerance, maxIterations),
+        makeBisector((t) => F[i].evalF(ray.at(t)), tolerance, maxIterations),
       );
       const enabled = F.map((f) => f.enabled);
 
@@ -177,7 +177,7 @@ export function buildRootFinderTSL(
             // the hit shader's emissions (notably the stock lighting
             // context) inside `If(contributor == 0)`, leaving later branches
             // to read stale accumulators (black surface).
-            return onHit(t, ray(t), contributor);
+            return onHit(t, ray.at(t), contributor);
           },
         );
       });

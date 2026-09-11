@@ -6,14 +6,18 @@ import {
   vec4,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import type { TSLNode } from "../expression/compile-tsl";
-import type { RayFn, Vec3Node } from "./types";
+import {
+  normalizedRay,
+  normalizedVec3,
+  type NormalizedRay,
+  type NormalizedVec3Node,
+} from "./types";
 
 export interface BoxLocalRay {
-  /** ray(t) = camLocal + t * dirLocal — affine in t, as the finder expects. */
-  ray: RayFn;
+  /** The box-local ray with a normalized direction, as the finder expects. */
+  nRay: NormalizedRay;
   /** World-space direction from the hit point toward the camera (unit). */
-  viewDir: Vec3Node;
+  nViewDir: NormalizedVec3Node;
   /** Maps box-local direction vectors to world space (rigid transforms only). */
   localToWorldDir: Node<"mat3">;
 }
@@ -32,15 +36,18 @@ export function boxLocalRay(): BoxLocalRay {
   const camLocal = modelWorldMatrixInverse
     .mul(vec4(cameraPosition, 1.0))
     .xyz.toVar();
-  const dirLocal = positionLocal.sub(camLocal).normalize().toVar();
 
-  const ray = (t: TSLNode): Vec3Node => camLocal.add(dirLocal.mul(t));
+  // The raw fragment-to-camera direction is handed to the constructor RAW;
+  // normalizedRay() owns the .normalize() call, so no cast here. ray(t) =
+  // camLocal + t * dir — affine in t, as the finder expects.
+  const nRayDir = normalizedVec3(positionLocal.sub(camLocal));
+  const nRay = normalizedRay(camLocal, nRayDir);
 
   // Shading happens in world space: directions map through
   // mat3(modelWorldMatrix) (rigid box transforms keep directions orthonormal
-  // after normalize()).
+  // after normalize()). The constructor owns this .normalize() too.
   const localToWorldDir = modelWorldMatrix.toMat3();
-  const viewDir = localToWorldDir.mul(dirLocal.negate()).normalize().toVar();
+  const nViewDir = normalizedVec3(localToWorldDir.mul(nRayDir.negate()));
 
-  return { ray, viewDir, localToWorldDir };
+  return { nRay, nViewDir, localToWorldDir };
 }

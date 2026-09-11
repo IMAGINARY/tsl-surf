@@ -108,10 +108,10 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
   });
 
   const surfaceColor = Fn(() => {
-    const { ray, viewDir, localToWorldDir } = boxLocalRay();
+    const { nRay, nViewDir, localToWorldDir } = boxLocalRay();
 
     const hit = makeCompositeHitShader(
-      viewDir,
+      nViewDir,
       localToWorldDir,
       cfg.sceneLights,
       cfg.ambient,
@@ -125,7 +125,7 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
     // Front-to-back traversal; a hit's stop flag (opacity saturated) ends
     // the search early.
     finder.find(
-      ray,
+      nRay,
       surfaces.map((s, i) => ({
         evalF: evaluators[i].evalF,
         enabled: s.enabled,

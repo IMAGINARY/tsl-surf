@@ -41,4 +41,10 @@ export type { HitShader, CompositeHitShader } from "./shade";
 export { AMBIENT, DEFAULT_LIGHTS, buildLightsNode } from "./lights";
 export type { DirLight, HitLighting } from "./lights";
 export { MaterialParams } from "./material";
-export type { RayFn, Vec3Node } from "./types";
+export { normalizedRay, normalizedVec3 } from "./types";
+export type {
+  RayFn,
+  Vec3Node,
+  NormalizedVec3Node,
+  NormalizedRay,
+} from "./types";

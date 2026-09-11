@@ -1,7 +1,7 @@
 import { float } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
-import type { RayFn } from "./types";
+import type { NormalizedRay } from "./types";
 
 /** Result of clipping a ray against the unit sphere (box-local space). */
 export interface ClipResult {
@@ -21,9 +21,12 @@ export interface ClipResult {
  *
  * Pure value math — safe to call inside any Fn body; emits no control flow.
  */
-export function clipToUnitSphere(ray: RayFn, B3: number[][]): ClipResult {
+export function clipToUnitSphere(
+  ray: NormalizedRay,
+  B3: number[][],
+): ClipResult {
   const Sval = (t: number): TSLNode => {
-    const r = ray(float(t));
+    const r = ray.at(float(t));
     return r.dot(r).sub(1.0);
   };
   const svals = [Sval(-2), Sval(0), Sval(2)];

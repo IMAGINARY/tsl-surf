@@ -28,6 +28,7 @@ import {
   quadraticClipMatrix,
 } from "../../src/algorithm/interpolation";
 import { buildRootFinderTSL } from "../../src/rt/finder";
+import { normalizedRay } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
 
 declare global {
@@ -88,8 +89,9 @@ async function main() {
     const boundU = uniform(1e30);
 
     // ray(t) = origin + t * dir; evalF has no zoom/params (test rays are
-    // pre-scaled, expressions parameter-free)
-    const ray = (t: TSLNode): Vec3Node => origin.add(dir.mul(t));
+    // pre-scaled, expressions parameter-free). The constructor normalizes the
+    // dir at runtime, so cases.mjs dirs need not be pre-normalized.
+    const ray = normalizedRay(origin, dir);
     const evaluators = parsed.map((p) => {
       const defs = p.prog.defs.map((d) => ({
         name: d.name,

@@ -11,7 +11,7 @@ import type { AmbientLight, DirectionalLight } from "three";
 import { buildLightsNode } from "./lights";
 import type { MaterialParams } from "./material";
 import { faceForwardNormal } from "./normal";
-import type { Vec3Node } from "./types";
+import type { NormalizedVec3Node, Vec3Node } from "./types";
 import type { TSLNode } from "../expression/compile-tsl";
 
 /**
@@ -41,7 +41,7 @@ export interface HitShader {
  */
 export function makeHitShader(
   material: MaterialParams,
-  viewDir: Vec3Node,
+  viewDir: NormalizedVec3Node,
   localToWorldDir: Node<"mat3">,
   evalGrad: (point: Vec3Node) => Vec3Node,
   sceneLights: DirectionalLight[],
@@ -141,7 +141,7 @@ export interface CompositeHitShader {
 }
 
 export function makeCompositeHitShader(
-  viewDir: Vec3Node,
+  viewDir: NormalizedVec3Node,
   localToWorldDir: Node<"mat3">,
   sceneLights: DirectionalLight[],
   ambient?: AmbientLight,
