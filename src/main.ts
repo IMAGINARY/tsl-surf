@@ -16,7 +16,18 @@ import {
   type NodeType,
 } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
-import { MaterialParams } from "./rt/material";
+import {
+  demoSurfaceSpecs,
+  makeSurfaceSpec,
+  type SurfaceSpec,
+} from "./surface-spec";
+import { SurfaceRow } from "./surface-row";
+import {
+  applyStoredMaterial,
+  loadSettings,
+  saveSettings,
+  serializeSurface,
+} from "./persistence";
 import {
   AAMode,
   SSAA_SAMPLE_LEVEL_MAX,
@@ -37,36 +48,20 @@ window.addEventListener("unhandledrejection", (e) => {
 
 // --- DOM ---
 const view = document.getElementById("view")!;
-const exprInput = document.getElementById("expr") as HTMLInputElement;
+const surfacesEl = document.getElementById("surfaces")!;
+const addSurfaceBtn = document.getElementById(
+  "add-surface",
+) as HTMLButtonElement;
+const surfaceRowTemplate = document.getElementById(
+  "surface-row-template",
+) as HTMLTemplateElement;
 const presetSelect = document.getElementById("preset") as HTMLSelectElement;
+const sharedDefsInput = document.getElementById(
+  "shared-defs",
+) as HTMLInputElement;
 const errorEl = document.getElementById("error")!;
 const paramsEl = document.getElementById("params")!;
 const zoomInput = document.getElementById("zoom") as HTMLInputElement;
-const alphaInput = document.getElementById("alpha") as HTMLInputElement;
-const colorInput = document.getElementById("color") as HTMLInputElement;
-const metalInput = document.getElementById("metalness") as HTMLInputElement;
-const roughInput = document.getElementById("roughness") as HTMLInputElement;
-const linkAllInput = document.getElementById("link-all") as HTMLInputElement;
-const linkBaseBtn = document.getElementById("link-base") as HTMLButtonElement;
-const linkAlphaBtn = document.getElementById("link-alpha") as HTMLButtonElement;
-const linkMetalBtn = document.getElementById(
-  "link-metalness",
-) as HTMLButtonElement;
-const linkRoughBtn = document.getElementById(
-  "link-roughness",
-) as HTMLButtonElement;
-const backColorInput = document.getElementById(
-  "back-color",
-) as HTMLInputElement;
-const backMetalInput = document.getElementById(
-  "back-metalness",
-) as HTMLInputElement;
-const backAlphaInput = document.getElementById(
-  "back-alpha",
-) as HTMLInputElement;
-const backRoughInput = document.getElementById(
-  "back-roughness",
-) as HTMLInputElement;
 const proxyInput = document.getElementById("show-proxy") as HTMLInputElement;
 const clipInput = document.getElementById("show-clip") as HTMLInputElement;
 const referenceInput = document.getElementById(
@@ -90,22 +85,10 @@ const manipulateInput = document.getElementById(
   "manipulate",
 ) as HTMLInputElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
-const approxDegInput = document.getElementById(
-  "approx-degree",
-) as HTMLInputElement;
-const approxDegVal = document.getElementById("approx-degree-val")!;
-const approxNote = document.getElementById("approx-note")!;
-const degreeEl = document.getElementById("degree")!;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
 const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
 
 const zoomVal = document.getElementById("zoom-val")!;
-const alphaVal = document.getElementById("alpha-val")!;
-const backAlphaVal = document.getElementById("back-alpha-val")!;
-const metalVal = document.getElementById("metalness-val")!;
-const roughVal = document.getElementById("roughness-val")!;
-const backMetalVal = document.getElementById("back-metalness-val")!;
-const backRoughVal = document.getElementById("back-roughness-val")!;
 const toleranceVal = document.getElementById("tolerance-val")!;
 const maxIterVal = document.getElementById("max-iter-val")!;
 
@@ -132,16 +115,145 @@ const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
 // base-10 exponent (tolExp), so the uniform holds 10^tolExp.
 const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
-const material = new MaterialParams();
+
+// --- versioned persistence (ticket 05) ---
+// Load BEFORE building specs/rows so restored values shape the UI. Missing
+// or mismatched version deletes the entry and shows a dismissible notice;
+// legacy keys (e.g. tsl.material.linkState) are left orphaned, never read.
+const noticeEl = document.getElementById("notice")!;
+function showNotice(text: string): void {
+  noticeEl.textContent = text + " ";
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "×";
+  dismiss.title = "dismiss";
+  dismiss.addEventListener("click", () => (noticeEl.style.display = "none"));
+  noticeEl.appendChild(dismiss);
+  noticeEl.style.display = "flex";
+}
+const loaded = loadSettings(localStorage);
+let restoredZoom: number | null = null;
+let restoredLinkStates:
+  | {
+      baseColor: boolean;
+      metalness: boolean;
+      roughness: boolean;
+      alpha: boolean;
+    }[]
+  | null = null;
+let restoredSharedDefs = "";
+let restoredSpecs: SurfaceSpec[] | null = null;
+let restoredEnabled: boolean[] | null = null;
+if (loaded.kind === "reset") {
+  showNotice(loaded.notice);
+} else if (loaded.kind === "restored") {
+  const s = loaded.settings;
+  restoredZoom = s.zoom;
+  restoredSharedDefs = s.sharedDefs ?? "";
+  restoredSpecs = s.surfaces.map((surf) => {
+    const spec = makeSurfaceSpec(surf.expression, undefined, surf.approxDegree);
+    spec.enabled.value = surf.enabled;
+    applyStoredMaterial(spec, surf.material);
+    return spec;
+  });
+  restoredEnabled = s.surfaces.map((surf) => surf.enabled);
+  restoredLinkStates = s.surfaces.map((surf) => surf.material.linkState);
+}
+
+// The surface list: rebuild() consumes all specs. Each spec has a SurfaceRow
+// in the UI (surface-row.ts): expression edits are structural, enable and
+// material edits are value-level.
+const surfaceSpecs: SurfaceSpec[] = restoredSpecs ?? demoSurfaceSpecs();
+const surfaceRows: SurfaceRow[] = [];
+// The active row receives preset selections and drives the reference sphere's
+// front material. Clicking/focusing a row's expression activates it.
+let activeIndex = 0;
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
-let approxDegree = Number(approxDegInput.value);
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
 let currentMaterial: MeshBasicNodeMaterial | null = null;
+
+function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
+  const index = surfaceRows.length;
+  const row = new SurfaceRow({
+    spec,
+    index,
+    template: surfaceRowTemplate,
+    onStructural: () => rebuild(),
+    onValue: () => {
+      requestRender();
+      persist();
+    },
+    onDelete: () => {
+      const i = surfaceRows.indexOf(row);
+      if (i < 0) return;
+      surfaceSpecs.splice(i, 1);
+      surfaceRows.splice(i, 1);
+      row.root.remove();
+      surfaceRows.forEach((r, j) => r.setIndex(j));
+      if (surfaceSpecs.length === 0) {
+        // Keep at least one row so the UI is never empty; fresh default.
+        const fresh = makeSurfaceSpec("x^2+y^2+z^2-1");
+        surfaceSpecs.push(fresh);
+        addSurfaceRow(fresh);
+      }
+      setActive(Math.min(activeIndex, surfaceSpecs.length - 1));
+      rebuild();
+    },
+    onActivate: () => setActive(surfaceRows.indexOf(row)),
+  });
+  surfaceRows.push(row);
+  surfacesEl.appendChild(row.root);
+  row.setIndex(index);
+  return row;
+}
+
+/** Persist the full scene state (debounced — rebuilds and slider drags). */
+let persistTimer: number | undefined;
+function persist(): void {
+  clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    saveSettings(localStorage, {
+      sharedDefs: sharedDefsInput.value,
+      zoom: zoomU.value,
+      surfaces: surfaceSpecs.map((spec, i) => {
+        const s = serializeSurface(spec);
+        const links = surfaceRows[i]?.getLinkState();
+        if (links) s.material.linkState = { ...links };
+        return s;
+      }),
+    });
+  }, 250);
+}
+
+function setActive(index: number): void {
+  activeIndex = index;
+  surfaceRows.forEach((r, i) => r.setActive(i === index));
+  const spec = surfaceSpecs[index];
+  if (spec) screen.setReferenceMaterial(spec.material);
+}
+
+for (const spec of surfaceSpecs) addSurfaceRow(spec);
+// Apply restored per-row UI state (enable checkbox, link toggles).
+if (restoredLinkStates && restoredEnabled)
+  surfaceRows.forEach((row, i) => {
+    row.setEnabled(restoredEnabled![i]);
+    row.setLinkState(restoredLinkStates![i]);
+  });
+if (restoredSharedDefs) sharedDefsInput.value = restoredSharedDefs;
+
+addSurfaceBtn.addEventListener("click", () => {
+  const spec = makeSurfaceSpec("x^2+y^2+z^2-1");
+  surfaceSpecs.push(spec);
+  const row = addSurfaceRow(spec);
+  setActive(surfaceRows.length - 1);
+  row.setActive(true);
+  rebuild();
+});
 
 const panel = new ParameterPanel(paramsEl, (name, value) => {
   const u = paramUniforms.get(name);
@@ -469,29 +581,93 @@ function showError(err: unknown): void {
         : String(err);
 }
 
-/** Rebuild the surface material from the current expression (structural change). */
+/** Rebuild the surface material from the current specs (structural change). */
 function rebuild(): void {
-  const src = exprInput.value;
   try {
-    const prog = parseProgram(src);
-    const expr = prog.expr;
-    if (expr.type === "constant")
-      throw new ParseError(
-        "Expression must contain x, y or z (degree ≥ 1).",
-        ErrorCode.NotASurface,
-      );
-    const ast = expr.node;
-    // Resolve sub-expression refs to their definition bodies (analytic passes
-    // only — degree, params, gradient; TSL compilation never substitutes).
-    const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));
-    const resolve = (n: string) => defMap.get(n);
-    // General (non-polynomial) expressions are approximated by a fixed-degree
-    // polynomial interpolant along each ray; N is the configurable fallback.
-    const N = polyDegree(ast, resolve) ?? approxDegree;
-    degreeEl.textContent = expr.type === "general" ? `∞ (${N})` : String(N);
-    approxNote.style.display = expr.type === "general" ? "" : "none";
+    // Shared definitions: parsed once, prepended to every row's source. A
+    // row defining the same name errors as DuplicateName (row-local defs are
+    // allowed only when they don't collide with the shared block). The dummy
+    // `0` main satisfies parseProgram; only the defs are used.
+    const sharedSrc = sharedDefsInput.value.trim();
+    const sharedDefs = sharedSrc
+      ? parseProgram(sharedSrc + (sharedSrc.endsWith(";") ? "0" : ";0")).defs
+      : [];
+    const sharedNames = sharedDefs.map((d) => d.name);
 
-    const paramNames = [...collectParams(ast, new Set(), resolve)].sort();
+    // Per-spec analysis: parse, degree, params, gradient. Each row parses as
+    // `shared defs + row source`, so shared refs classify and differentiate
+    // as part of the row's program (bodies stay shared via `name$d{v}` def
+    // refs — never inlined; each surface emits them once per eval call).
+    const analyzed = surfaceSpecs.map((spec) => {
+      const src = sharedDefs.length
+        ? sharedSrc + (sharedSrc.endsWith(";") ? "" : ";") + spec.expression
+        : spec.expression;
+      const prog = parseProgram(src);
+      const expr = prog.expr;
+      if (expr.type === "constant")
+        throw new ParseError(
+          "Expression must contain x, y or z (degree ≥ 1).",
+          ErrorCode.NotASurface,
+        );
+      const ast = expr.node;
+      // Resolve sub-expression refs to their definition bodies (analytic
+      // passes only — degree, params, gradient; TSL compilation never
+      // substitutes).
+      const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));
+      const resolve = (n: string) => defMap.get(n);
+      // General (non-polynomial) expressions are approximated by a
+      // fixed-degree polynomial interpolant along each ray; N is the
+      // configurable fallback.
+      const N = polyDegree(ast, resolve) ?? spec.approxDegree;
+      // Differentiate the whole program, memoizing each def's derivative per
+      // variable into synthesized `name$d{v}` defs (reverse-mode applied
+      // statically). Append them after the user defs so the shader emits each
+      // def's derivative once as a shared var instead of inlining per ref.
+      const userDefs = prog.defs.map((d) => ({
+        name: d.name,
+        node: d.expr.node,
+      }));
+      const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
+      const interp = buildInterpolation(nodeType, N);
+      const paramNames = [...collectParams(ast, new Set(), resolve)];
+      return {
+        spec,
+        expr,
+        ast,
+        gradAst,
+        defs: [...userDefs, ...derivDefs],
+        N,
+        interp,
+        paramNames,
+      };
+    });
+
+    // Params over shared defs too: a slider exists for any identifier used in
+    // the shared block even before a row references it.
+    const sharedParamNames = sharedDefs.flatMap((d) => [
+      ...collectParams(d.expr.node, new Set(), (n) =>
+        sharedNames.includes(n)
+          ? sharedDefs.find((s) => s.name === n)?.expr.node
+          : undefined,
+      ),
+    ]);
+
+    // UI: per-row degree display + per-row approx-degree input (general rows
+    // only).
+    analyzed.forEach((a, i) => {
+      const general = a.expr.type === "general";
+      const row = surfaceRows[i];
+      if (!row) return;
+      row.setDegree(general ? `∞ (${a.N})` : String(a.N));
+      row.setApproxVisible(general);
+    });
+
+    const paramNames = [
+      ...new Set([
+        ...analyzed.flatMap((a) => a.paramNames),
+        ...sharedParamNames,
+      ]),
+    ].sort();
     panel.sync(paramNames);
 
     // reconcile parameter uniforms with the panel values
@@ -510,29 +686,23 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    // Differentiate the whole program, memoizing each def's derivative per
-    // variable into synthesized `name$d{v}` defs (reverse-mode applied
-    // statically). Append them after the user defs so the shader emits each
-    // def's derivative once as a shared var instead of inlining per ref.
-    const userDefs = prog.defs.map((d) => ({
-      name: d.name,
-      node: d.expr.node,
-    }));
-    const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
-    const interp = buildInterpolation(nodeType, N);
-
+    // Build the color node over the whole spec list (the nsign-sum union;
+    // ADR-0001).
     const surf = buildSurfaceColorNode({
-      ast,
-      gradAst,
-      defs: [...userDefs, ...derivDefs],
+      surfaces: analyzed.map((a) => ({
+        ast: a.ast,
+        gradAst: a.gradAst,
+        defs: a.defs,
+        material: a.spec.material,
+        enabled: a.spec.enabled,
+        degree: a.interp.degree,
+        nodes: a.interp.nodes,
+        B: a.interp.B,
+      })),
       params: paramNodes,
       zoom: zoomU,
-      material,
       sceneLights: screen.lights,
       ambient: screen.ambient,
-      degree: interp.degree,
-      nodes: interp.nodes,
-      B: interp.B,
       B3,
       tolerance: toleranceU,
       maxIterations,
@@ -560,16 +730,20 @@ function rebuild(): void {
     currentMaterial = mat;
     showError(null);
     requestRender();
+    persist();
   } catch (e) {
     showError(e);
-    degreeEl.textContent = "";
   }
 }
 
 // --- bootstrap ---
 const placeholder = new MeshBasicNodeMaterial();
 placeholder.colorNode = float(0);
-const screen = await createScreenRenderer(view, placeholder, material);
+const screen = await createScreenRenderer(
+  view,
+  placeholder,
+  surfaceSpecs[activeIndex].material,
+);
 // Default parameter values that a preset would normally apply (main.ts only
 // writes them on preset change; bootstrap sets them here).
 panel.setValue("a", 1);
@@ -697,11 +871,14 @@ function applyManipulateMode(): void {
 manipulateInput.addEventListener("change", applyManipulateMode);
 
 // --- control wiring ---
-exprInput.addEventListener("change", rebuild);
+// Shared defs: structural (can shift any surface's degree/params).
+sharedDefsInput.addEventListener("change", () => rebuild());
+// Presets write into the ACTIVE row only (not the whole list).
 presetSelect.addEventListener("change", () => {
   const opt = presetSelect.selectedOptions[0];
   if (!opt || !opt.value) return;
-  exprInput.value = opt.value;
+  const row = surfaceRows[activeIndex];
+  if (row) row.setExpression(opt.value);
   // data-zoom is an offset on the slider's default (0.5), matching the old
   // SURFER convention (zoom slider range here is [0.05, 2]).
   if (opt.dataset.zoom !== undefined) {
@@ -723,19 +900,6 @@ nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
 });
-// Structural: the approximation degree is baked into the shader as the
-// build-time constant N, so rebuild live on slider move (input) — not just
-// on release (change).
-approxDegInput.addEventListener("input", () => {
-  const v = Math.round(Number(approxDegInput.value));
-  const clamped = Math.min(16, Math.max(2, v));
-  approxDegInput.value = String(clamped);
-  approxDegVal.textContent = String(clamped);
-  if (clamped !== approxDegree) {
-    approxDegree = clamped;
-    rebuild();
-  }
-});
 // Structural: maxIterations is the runtime Loop's build-time bound, so each
 // knob move rebuilds the shader (input, live) — not just on release.
 maxIterInput.addEventListener("input", () => {
@@ -753,218 +917,13 @@ zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
   zoomVal.textContent = zoomU.value.toFixed(2);
   requestRender();
+  persist();
 });
 // Value-level: tolerance is a float uniform (slider stores the base-10
 // exponent). No rebuild.
 toleranceInput.addEventListener("input", () => {
   toleranceU.value = Math.pow(10, Number(toleranceInput.value));
   toleranceVal.textContent = toleranceU.value.toExponential(1);
-  requestRender();
-});
-alphaInput.addEventListener("input", () => {
-  material.setAlpha(Number(alphaInput.value));
-  alphaVal.textContent = Number(alphaInput.value).toFixed(2);
-  if (linkState.alpha) copyFrontToBack("alpha");
-  requestRender();
-});
-backAlphaInput.addEventListener("input", () => {
-  material.setBackAlpha(Number(backAlphaInput.value));
-  backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);
-  requestRender();
-});
-colorInput.addEventListener("input", () => {
-  material.setBaseColor(colorInput.value);
-  if (linkState.baseColor) copyFrontToBack("baseColor");
-  requestRender();
-});
-metalInput.addEventListener("input", () => {
-  material.setMetalness(Number(metalInput.value));
-  metalVal.textContent = Number(metalInput.value).toFixed(2);
-  if (linkState.metalness) copyFrontToBack("metalness");
-  requestRender();
-});
-roughInput.addEventListener("input", () => {
-  material.setRoughness(Number(roughInput.value));
-  roughVal.textContent = Number(roughInput.value).toFixed(2);
-  if (linkState.roughness) copyFrontToBack("roughness");
-  requestRender();
-});
-// Per-property link state: when ON, back uniform copies front value and
-// back input is disabled. When toggled ON the current back value is saved;
-// when toggled OFF the backup is restored. State persisted in localStorage.
-const linkState = {
-  baseColor: false,
-  metalness: false,
-  roughness: false,
-  alpha: false,
-} as const;
-
-const linkBackup: Partial<{
-  baseColor: string;
-  metalness: number;
-  roughness: number;
-  alpha: number;
-}> = {};
-
-const linkButtons = {
-  baseColor: linkBaseBtn,
-  metalness: linkMetalBtn,
-  roughness: linkRoughBtn,
-  alpha: linkAlphaBtn,
-} as const;
-
-const backInputs = {
-  baseColor: backColorInput,
-  metalness: backMetalInput,
-  roughness: backRoughInput,
-  alpha: backAlphaInput,
-} as const;
-
-const LINK_STORAGE_KEY = "tsl.material.linkState";
-
-function persistLinkState(): void {
-  try {
-    localStorage.setItem(LINK_STORAGE_KEY, JSON.stringify(linkState));
-  } catch {}
-}
-
-function restoreLinkState(): void {
-  try {
-    const saved = localStorage.getItem(LINK_STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved) as typeof linkState;
-      Object.assign(linkState, parsed);
-    }
-  } catch {}
-}
-
-function applyLinkUI(prop: keyof typeof linkState): void {
-  const btn = linkButtons[prop];
-  const backInput = backInputs[prop];
-  const on = linkState[prop];
-  btn.setAttribute("aria-pressed", String(on));
-  backInput.disabled = on;
-  backInput.classList.toggle("disabled", on);
-}
-
-function copyFrontToBack(prop: keyof typeof linkState): void {
-  switch (prop) {
-    case "baseColor":
-      material.setBackBaseColor(colorInput.value);
-      backColorInput.value = colorInput.value;
-      break;
-    case "metalness":
-      const m = Number(metalInput.value);
-      material.setBackMetalness(m);
-      backMetalInput.value = String(m);
-      backMetalVal.textContent = m.toFixed(2);
-      break;
-    case "roughness":
-      const r = Number(roughInput.value);
-      material.setBackRoughness(r);
-      backRoughInput.value = String(r);
-      backRoughVal.textContent = r.toFixed(2);
-      break;
-    case "alpha":
-      const a = Number(alphaInput.value);
-      material.setBackAlpha(a);
-      backAlphaInput.value = String(a);
-      backAlphaVal.textContent = a.toFixed(2);
-      break;
-  }
-}
-
-function setLink(prop: keyof typeof linkState, on: boolean): void {
-  if (linkState[prop] === on) return;
-  if (on) {
-    // Backup current back value
-    switch (prop) {
-      case "baseColor":
-        linkBackup.baseColor = backColorInput.value;
-        break;
-      case "metalness":
-        linkBackup.metalness = Number(backMetalInput.value);
-        break;
-      case "roughness":
-        linkBackup.roughness = Number(backRoughInput.value);
-        break;
-      case "alpha":
-        linkBackup.alpha = Number(backAlphaInput.value);
-        break;
-    }
-    copyFrontToBack(prop);
-  } else {
-    // Restore backup
-    const backup = linkBackup[prop];
-    if (backup !== undefined) {
-      switch (prop) {
-        case "baseColor":
-          material.setBackBaseColor(backup as string);
-          backColorInput.value = backup as string;
-          break;
-        case "metalness":
-          material.setBackMetalness(backup as number);
-          backMetalInput.value = String(backup as number);
-          backMetalVal.textContent = (backup as number).toFixed(2);
-          break;
-        case "roughness":
-          material.setBackRoughness(backup as number);
-          backRoughInput.value = String(backup as number);
-          backRoughVal.textContent = (backup as number).toFixed(2);
-          break;
-        case "alpha":
-          material.setBackAlpha(backup as number);
-          backAlphaInput.value = String(backup as number);
-          backAlphaVal.textContent = (backup as number).toFixed(2);
-          break;
-      }
-      delete linkBackup[prop];
-    }
-  }
-  (linkState as any)[prop] = on;
-  applyLinkUI(prop);
-  persistLinkState();
-  syncLinkAllUI();
-  requestRender();
-}
-
-for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
-  linkButtons[prop].addEventListener("click", () => {
-    setLink(prop, !linkState[prop]);
-  });
-}
-
-function syncLinkAllUI(): void {
-  const allOn = (Object.keys(linkState) as (keyof typeof linkState)[]).every(
-    (p) => linkState[p],
-  );
-  linkAllInput.checked = allOn;
-  // While the global link is on, per-property toggles must stay disabled —
-  // otherwise individual props could be unlinked despite the global link.
-  for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
-    linkButtons[prop].disabled = allOn;
-  }
-}
-
-linkAllInput.addEventListener("change", () => {
-  const on = linkAllInput.checked;
-  for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
-    setLink(prop, on);
-  }
-  // setLink already calls syncLinkAllUI; nothing more needed.
-});
-backColorInput.addEventListener("input", () => {
-  material.setBackBaseColor(backColorInput.value);
-  requestRender();
-});
-backMetalInput.addEventListener("input", () => {
-  material.setBackMetalness(Number(backMetalInput.value));
-  backMetalVal.textContent = Number(backMetalInput.value).toFixed(2);
-  requestRender();
-});
-backRoughInput.addEventListener("input", () => {
-  material.setBackRoughness(Number(backRoughInput.value));
-  backRoughVal.textContent = Number(backRoughInput.value).toFixed(2);
   requestRender();
 });
 proxyInput.addEventListener("change", () => {
@@ -1005,6 +964,9 @@ window.addEventListener("resize", () => {
 });
 
 // --- init ---
+// Material DOM values are initialized by each SurfaceRow from its spec's
+// uniforms (SurfaceRow constructor); link state is per-row (not persisted
+// yet — ticket 05 lands versioned storage).
 screen.setProxyVisible(proxyInput.checked);
 screen.setClipVisible(clipInput.checked);
 screen.setReferenceVisible(referenceInput.checked);
@@ -1012,37 +974,18 @@ applyCompareLayout();
 lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
 applyManipulateMode();
 applyBackground();
-material.setBaseColor(colorInput.value);
-material.setMetalness(Number(metalInput.value));
-material.setRoughness(Number(roughInput.value));
-material.setAlpha(Number(alphaInput.value));
-material.setBackAlpha(Number(backAlphaInput.value));
-material.setBackBaseColor(backColorInput.value);
-material.setBackMetalness(Number(backMetalInput.value));
-material.setBackRoughness(Number(backRoughInput.value));
-// Initialize link state from localStorage
-restoreLinkState();
-for (const prop of Object.keys(linkState) as (keyof typeof linkState)[]) {
-  if (linkState[prop]) {
-    // Apply copy without backing up again (already backed up conceptually)
-    copyFrontToBack(prop);
-  }
-  applyLinkUI(prop);
+setActive(0);
+if (restoredZoom !== null) {
+  const z = Math.min(2, Math.max(0.05, restoredZoom));
+  zoomInput.value = String(z);
+  zoomU.value = z;
 }
-syncLinkAllUI();
 zoomVal.textContent = Number(zoomInput.value).toFixed(2);
-alphaVal.textContent = Number(alphaInput.value).toFixed(2);
-backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);
-metalVal.textContent = Number(metalInput.value).toFixed(2);
-roughVal.textContent = Number(roughInput.value).toFixed(2);
-backMetalVal.textContent = Number(backMetalInput.value).toFixed(2);
-backRoughVal.textContent = Number(backRoughInput.value).toFixed(2);
 toleranceVal.textContent = Math.pow(
   10,
   Number(toleranceInput.value),
 ).toExponential(1);
 maxIterVal.textContent = String(Math.round(Number(maxIterInput.value)));
-approxDegVal.textContent = String(Math.round(Number(approxDegInput.value)));
 
 rebuild();
 

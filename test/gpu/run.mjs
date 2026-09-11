@@ -67,7 +67,7 @@ try {
     for (const c of CASES) {
       for (const v of c.variants) {
         const key = `${c.name}: ${v.name}`;
-        const rkey = `${v.firstOnly ? "first" : "all"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}`;
+        const rkey = `${v.firstOnly ? "first" : "all"}${v.bounds ? ` l=${v.bounds.l ?? "-"} u=${v.bounds.u ?? "-"}` : ""}${v.dir ? ` dir=${v.dir.join(",")}` : ""}`;
         const got = results?.[c.name]?.[rkey];
         check(`${key} (ran)`, got !== undefined);
         if (!got) continue;
@@ -75,7 +75,12 @@ try {
           `${key}: ${v.roots.length} root(s)`,
           got.count === v.roots.length,
         );
-        if (got.count !== v.roots.length) continue;
+        if (got.count !== v.roots.length) {
+          console.error(
+            `  got roots: ${got.roots.map((r) => `t=${r[0].toFixed(4)} s=${r[4]}`).join(", ")}`,
+          );
+          continue;
+        }
         for (let i = 0; i < v.roots.length; i++) {
           const want = v.roots[i];
           const t = got.roots[i][0];
@@ -83,6 +88,13 @@ try {
             `${key}: root[${i}] t=${want.t.toFixed(4)} (got ${t.toFixed(4)})`,
             Math.abs(t - want.t) <= want.tol,
           );
+          if (want.surface !== undefined) {
+            const s = got.roots[i][4];
+            check(
+              `${key}: root[${i}] surface=${want.surface} (got ${s})`,
+              Math.abs(s - want.surface) < 0.5,
+            );
+          }
         }
       }
     }

@@ -265,10 +265,83 @@
         cursor: default;
         opacity: 0.3;
       }
+      /* Surface list rows (cloned from #surface-row-template) */
+      .surface-row {
+        border: 1px solid var(--panel-border-weak);
+        border-radius: 8px;
+        padding: 8px;
+        margin: 8px 0;
+      }
+      .surface-row.active {
+        border-color: var(--accent);
+      }
+      .surface-row-header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .surface-row-header .surf-title {
+        flex: 1;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .surface-row-header .surf-delete {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 1;
+        padding: 2px 4px;
+      }
+      .surface-row-header .surf-delete:hover {
+        color: var(--error);
+      }
+      #add-surface {
+        width: 100%;
+        padding: 6px;
+        background: var(--input-bg);
+        color: var(--fg);
+        border: 1px dashed var(--panel-border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      /* versioned-persistence reset notice */
+      #notice {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 480px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--panel-bg);
+        border: 1px solid var(--panel-border);
+        color: var(--fg);
+        font-size: 12px;
+        z-index: 10;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        backdrop-filter: blur(8px);
+      }
+      #notice button {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 1;
+        padding: 2px 4px;
+      }
     </style>
   </head>
   <body>
     <div id="view"></div>
+    <!-- Persistence reset notice (ticket 05): shown when stored settings are
+         missing/mismatched version; dismissible. -->
+    <div id="notice" role="status" style="display: none"></div>
     <div id="panel">
       <h1 class="panel-header">
         <span>TSL Surf</span>
@@ -309,17 +382,25 @@
             <option value="">— choose a surface —</option>
           </select>
         </div>
+        <!-- Shared sub-expression definitions, visible to every row
+             (sequential scope). Parsed/differentiated/compiled once per
+             rebuild; editing is structural. -->
         <div class="row">
-          <label for="expr">Equation f(x,y,z) = 0</label>
+          <label for="shared-defs">shared definitions (name = expr; …)</label>
           <input
-            id="expr"
+            id="shared-defs"
             type="text"
             spellcheck="false"
-            value="-(4*((a*(1+sqrt(5))/2)^2*x^2-y^2)*((a*(1+sqrt(5))/2)^2*y^2-z^2)*((a*(1+sqrt(5))/2)^2*z^2-x^2)-1*(1+2*(a*(1+sqrt(5))/2))*(x^2+y^2+z^2-1)^2)"
+            placeholder="e.g. r = x^2+y^2+z^2;"
           />
-          <div class="hint">degree: <span id="degree"></span></div>
-          <div id="error"></div>
         </div>
+        <!-- Surface list: rows are cloned from #surface-row-template by
+             src/surface-row.ts and appended here (src/main.ts). -->
+        <div id="surfaces"></div>
+        <div class="row">
+          <button id="add-surface" type="button">+ add surface</button>
+        </div>
+        <div id="error"></div>
         <div id="params"></div>
         <div class="row">
           <label for="zoom">zoom <span class="val" id="zoom-val"></span></label>
@@ -335,139 +416,9 @@
 
         <details open>
           <summary>Material</summary>
-          <div class="row">
-            <label
-              ><input id="link-all" type="checkbox" /> link all front →
-              back</label
-            >
+          <div class="hint">
+            Per-surface materials live in each surface row above.
           </div>
-          <details open class="side-group" id="front-group">
-            <summary>Front side</summary>
-            <div class="row">
-              <label for="color"
-                >base color
-                <button
-                  id="link-base"
-                  class="link-btn"
-                  aria-pressed="false"
-                  title="Use front value for back side"
-                >
-                  🔗
-                </button></label
-              >
-              <input id="color" type="color" value="#e01e3f" />
-            </div>
-            <div class="row">
-              <label for="alpha"
-                >alpha (opacity) <span class="val" id="alpha-val"></span>
-                <button
-                  id="link-alpha"
-                  class="link-btn"
-                  aria-pressed="false"
-                  title="Use front value for back side"
-                >
-                  🔗
-                </button></label
-              >
-              <input
-                id="alpha"
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.01"
-                value="1"
-              />
-            </div>
-            <div class="row">
-              <label for="metalness"
-                >metalness <span class="val" id="metalness-val"></span>
-                <button
-                  id="link-metalness"
-                  class="link-btn"
-                  aria-pressed="false"
-                  title="Use front value for back side"
-                >
-                  🔗
-                </button></label
-              >
-              <input
-                id="metalness"
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value="0"
-              />
-            </div>
-            <div class="row">
-              <label for="roughness"
-                >roughness <span class="val" id="roughness-val"></span>
-                <button
-                  id="link-roughness"
-                  class="link-btn"
-                  aria-pressed="false"
-                  title="Use front value for back side"
-                >
-                  🔗
-                </button></label
-              >
-              <input
-                id="roughness"
-                type="range"
-                min="0.02"
-                max="1"
-                step="0.01"
-                value="0.22"
-              />
-            </div>
-          </details>
-          <details open class="side-group" id="back-group">
-            <summary>Back side</summary>
-            <div class="row">
-              <label for="back-color">base color</label>
-              <input id="back-color" type="color" value="#f0a420" />
-            </div>
-            <div class="row">
-              <label for="back-alpha"
-                >alpha (opacity) <span class="val" id="back-alpha-val"></span
-              ></label>
-              <input
-                id="back-alpha"
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.01"
-                value="1"
-              />
-            </div>
-            <div class="row">
-              <label for="back-metalness"
-                >metalness <span class="val" id="back-metalness-val"></span
-              ></label>
-              <input
-                id="back-metalness"
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value="0"
-              />
-            </div>
-            <div class="row">
-              <label for="back-roughness"
-                >roughness <span class="val" id="back-roughness-val"></span
-              ></label>
-              <input
-                id="back-roughness"
-                type="range"
-                min="0.02"
-                max="1"
-                step="0.01"
-                value="0.3"
-              />
-            </div>
-          </details>
-          <!-- View and misc controls moved to Misc section -->
         </details>
 
         <details>
@@ -507,20 +458,6 @@
             </select>
           </div>
           <div class="row">
-            <label for="approx-degree"
-              >approximation degree (non-polynomial)
-              <span class="val" id="approx-degree-val"></span
-            ></label>
-            <input
-              id="approx-degree"
-              type="range"
-              min="2"
-              max="16"
-              step="1"
-              value="8"
-            />
-          </div>
-          <div class="row">
             <label for="tolerance"
               >bisection tolerance <span class="val" id="tolerance-val"></span
             ></label>
@@ -548,11 +485,6 @@
             />
           </div>
         </details>
-
-        <div class="hint" id="approx-note" style="display: none">
-          Non-polynomial expression: approximated by a degree-N interpolant
-          along each ray. Raise the approximation degree if roots are missed.
-        </div>
 
         <details>
           <summary>Misc</summary>
@@ -661,6 +593,169 @@
       </div>
       <!-- /#panel-body -->
     </div>
+    <template id="surface-row-template">
+      <div class="surface-row">
+        <div class="surface-row-header">
+          <input class="surf-enable" type="checkbox" title="enable" />
+          <span class="surf-title">surface</span>
+          <button class="surf-delete" type="button" title="remove surface">
+            ×
+          </button>
+        </div>
+        <input
+          class="surf-expr"
+          type="text"
+          spellcheck="false"
+          placeholder="f(x,y,z) = 0"
+        />
+        <div class="hint">degree: <span class="surf-degree"></span></div>
+        <div class="row surf-approx" style="display: none">
+          <label
+            >approximation degree <span class="val surf-approx-val"></span
+          ></label>
+          <input
+            class="surf-approx-input"
+            type="range"
+            min="2"
+            max="16"
+            step="1"
+          />
+          <div class="hint">
+            Non-polynomial: degree-N interpolant along each ray. Raise if roots
+            are missed.
+          </div>
+        </div>
+        <details class="surf-material">
+          <summary>material</summary>
+          <div class="row">
+            <label
+              ><input class="m-link-all" type="checkbox" /> link all front →
+              back</label
+            >
+          </div>
+          <details open class="side-group">
+            <summary>Front side</summary>
+            <div class="row">
+              <label
+                >base color
+                <button
+                  class="link-btn m-link-base"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input class="m-color" type="color" />
+            </div>
+            <div class="row">
+              <label
+                >alpha (opacity) <span class="val m-alpha-val"></span>
+                <button
+                  class="link-btn m-link-alpha"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-alpha"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row">
+              <label
+                >metalness <span class="val m-metalness-val"></span>
+                <button
+                  class="link-btn m-link-metalness"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-metalness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row">
+              <label
+                >roughness <span class="val m-roughness-val"></span>
+                <button
+                  class="link-btn m-link-roughness"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+              />
+            </div>
+          </details>
+          <details open class="side-group">
+            <summary>Back side</summary>
+            <div class="row">
+              <label>base color</label>
+              <input class="m-back-color" type="color" />
+            </div>
+            <div class="row">
+              <label
+                >alpha (opacity) <span class="val m-back-alpha-val"></span
+              ></label>
+              <input
+                class="m-back-alpha"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row">
+              <label
+                >metalness <span class="val m-back-metalness-val"></span
+              ></label>
+              <input
+                class="m-back-metalness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row">
+              <label
+                >roughness <span class="val m-back-roughness-val"></span
+              ></label>
+              <input
+                class="m-back-roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+              />
+            </div>
+          </details>
+        </details>
+      </div>
+    </template>
     <script>
       // Theme toggle: light | dark | auto. Persists in localStorage as 'theme'.
       // Applies via html[data-theme] + color-scheme (drives CSS light-dark())

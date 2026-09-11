@@ -35,3 +35,38 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   requires a full rebuild of the node graph and material.
 - **value change** — parameter slider, zoom, alpha, material tweak, light
   direction; mutates a persistent uniform only, no rebuild.
+
+## Multi-surface terms
+
+- **surface list** — the K implicit surfaces `F₁…F_K` the scene renders as a
+  union, each with its own expression and material. K is a build-time constant
+  per rebuild (adding/removing a surface is a structural change); there is no
+  cap.
+- **shared definitions** — the single `name = expr; …` block parsed once and
+  visible to every surface's main expression (sequential scope, refs). Together
+  with the global parameter namespace it forms one program scope above the
+  surface list. Editing it is a structural change (it can shift any surface's
+  degree).
+- **active row** — the currently selected surface in the list. Preset picks and
+  the reference-sphere material bind target it.
+- **cursor** — a surface's position in the binary interval tree of the clipped
+  ray segment `[l,u]`: a heap index plus that surface's state. Each surface
+  walks its own cursor independently.
+- **root budget** — a surface's Bernstein sign count on its current interval,
+  an upper bound on roots there. When it reads 0 the surface prunes that
+  subtree (never re-searched); this is the per-surface empty-region skip.
+- **isolate phase** — a cursor's first phase: subdivide by sign count while the
+  count is > 1, prune on 0. Pays N+1 samples per node.
+- **refine phase** — a cursor's second phase, entered the instant its count
+  reads exactly 1 (a genuine bracket): classical bisection, one midpoint sample
+  per level, against the reference sign frozen at the flip. Cheaper than
+  re-running the sign count down the bracket.
+- **front-most scheduler** — the driver that descends the smallest-left-edge
+  unresolved interval across all surfaces, so hits are emitted in global
+  front-to-back order structurally (subdivision disambiguates overlapping
+  roots) rather than by post-sorting. Fires `onHit` when a bracket is narrower
+  than `tolerance`; on sub-tolerance width with several surfaces still
+  participating (tangency/crossing) it emits all of them in surface order.
+- **evaluator factory** — the per-degree cache `N → (Fray) → nsign` that builds
+  the Bernstein sign-count subgraph once per distinct degree and shares it
+  across same-degree surfaces (degree-dependent work stays unrolled in JS).

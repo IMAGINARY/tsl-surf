@@ -106,6 +106,12 @@ export interface ScreenRenderer {
   setClipVisible(visible: boolean): void;
   /** Show/hide the reference mesh sphere (side-by-side comparison). */
   setReferenceVisible(visible: boolean): void;
+  /**
+   * Bind the reference sphere to another surface's FRONT material uniforms
+   * (color/metalness/roughness nodes swap; value-level — the mesh material
+   * is recompiled once per swap by three's node cache, not per edit).
+   */
+  setReferenceMaterial(materialParams: MaterialParams): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres of the default light rig (gizmo handles). */
@@ -381,6 +387,12 @@ export async function createScreenRenderer(
     },
     setReferenceVisible(visible: boolean) {
       reference.visible = visible;
+    },
+    setReferenceMaterial(materialParams: MaterialParams) {
+      refMaterial.colorNode = materialParams.baseColor.rgb;
+      refMaterial.metalnessNode = materialParams.metalness;
+      refMaterial.roughnessNode = materialParams.roughness;
+      refMaterial.needsUpdate = true;
     },
     setLightVisible(index: number, visible: boolean) {
       const marker = lightMarkers[index];

@@ -41,6 +41,12 @@ export interface TraverseOpts {
  * returns a stop flag — true ends the traversal (e.g. accumulated opacity
  * saturated), false continues the DFS.
  *
+ * Single-surface callers pass one surface's sign count and bisector. The
+ * multi-surface union (ADR-0001) passes the nsign-SUM over all surfaces as
+ * `nsign` and a last-contributor dispatch as `bisect`/`onHit` — the sum,
+ * contributor var, and dispatch all live in closures built by finder.find,
+ * so this traversal stays unchanged for K surfaces.
+ *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.
  */

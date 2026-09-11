@@ -21,7 +21,12 @@
  */
 
 export { buildRootFinderTSL } from "./finder";
-export type { RootFinder, RootFinderConfig } from "./finder";
+export type {
+  RootFinder,
+  RootFinderConfig,
+  SurfaceEval,
+  SurfaceFinderConfig,
+} from "./finder";
 export { clipToUnitSphere } from "./clip";
 export type { ClipResult } from "./clip";
 export { makeSignCounter } from "./isolate";
@@ -31,8 +36,8 @@ export type { TraverseOpts } from "./traverse";
 export { boxLocalRay } from "./ray";
 export type { BoxLocalRay } from "./ray";
 export { faceForwardNormal } from "./normal";
-export { makeHitShader } from "./shade";
-export type { HitShader } from "./shade";
+export { makeHitShader, makeCompositeHitShader } from "./shade";
+export type { HitShader, CompositeHitShader } from "./shade";
 export { AMBIENT, DEFAULT_LIGHTS, buildLightsNode } from "./lights";
 export type { DirLight, HitLighting } from "./lights";
 export { MaterialParams } from "./material";
