@@ -89,16 +89,6 @@ export function bernsteinInterpolationMatrix(nodes: number[]): number[][] {
   return invert(A);
 }
 
-/**
- * Matrix `B3` mapping [p(-2), p(0), p(2)] to monomial coefficients [a0, a1, a2]
- * of the interpolating quadratic. Used for the sphere-clip discriminant.
- */
-export function quadraticClipMatrix(): number[][] {
-  const cs = [-2, 0, 2];
-  const M = cs.map((c) => [c ** 0, c ** 1, c ** 2]);
-  return invert(M);
-}
-
 export interface InterpolationData {
   degree: number;
   nodes: number[]; // li, length degree + 1

@@ -20,8 +20,6 @@ export interface SurfaceFinderConfig {
 export interface RootFinderConfig {
   /** The K surfaces. K is a build-time constant (structural on add/remove). */
   surfaces: SurfaceFinderConfig[];
-  /** Monomial coefficients of the quadratic clip through p(-2), p(0), p(2). */
-  B3: number[][];
   /** DFS step cap; defaults to min((ΣNᵢ + 8·(K−1)) * 8, 160). The summed
    *  count classifies the union like a degree-ΣNᵢ object (ADR-0001), and
    *  disjoint surfaces need extra DFS nodes to isolate their separate
@@ -100,7 +98,7 @@ export interface RootFinder<V, S, B> {
 export function buildRootFinderTSL(
   cfg: RootFinderConfig,
 ): RootFinder<Vec3Node, TSLNode, Node<"bool">> {
-  const { surfaces, B3, tolerance, maxIterations } = cfg;
+  const { surfaces, tolerance, maxIterations } = cfg;
   const totalDegree = surfaces.reduce((acc, s) => acc + s.degree, 0);
   const K = surfaces.length;
   const maxSteps =
@@ -157,7 +155,7 @@ export function buildRootFinderTSL(
         return t;
       };
 
-      const { l, u, valid } = clipToUnitSphere(ray, B3);
+      const { l, u, valid } = clipToUnitSphere(ray);
       // clamp the sphere interval to the caller's bounds (absent side = clip
       // value, so an omitted bound never widens the search)
       const lEff = opts.bounds?.l ? l.max(opts.bounds.l) : l;

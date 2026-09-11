@@ -49,8 +49,6 @@ export interface SurfaceConfig {
   /** The scene's ambient fill, included in the stock rig so the indirect
    *  diffuse term matches a mesh lit by the same scene. */
   ambient?: AmbientLight;
-  /** Monomial coefficients of the quadratic clip through p(-2), p(0), p(2). */
-  B3: number[][];
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
@@ -70,7 +68,7 @@ export interface SurfaceConfig {
  * (see AGENTS.md invariants).
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const { surfaces, params, zoom, B3, tolerance, maxIterations } = cfg;
+  const { surfaces, params, zoom, tolerance, maxIterations } = cfg;
 
   const finder = buildRootFinderTSL({
     surfaces: surfaces.map((s) => ({
@@ -78,7 +76,6 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
       nodes: s.nodes,
       B: s.B,
     })),
-    B3,
     tolerance,
     maxIterations,
   });

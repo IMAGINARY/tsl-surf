@@ -10,11 +10,7 @@ import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
-import {
-  buildInterpolation,
-  quadraticClipMatrix,
-  type NodeType,
-} from "./algorithm/interpolation";
+import { buildInterpolation, type NodeType } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
 import {
   demoSurfaceSpecs,
@@ -119,7 +115,6 @@ const surfaceRows: SurfaceRow[] = [];
 // front material. Clicking/focusing a row's expression activates it.
 let activeIndex = 0;
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
-const B3 = quadraticClipMatrix();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
 // Bisection iteration cap: structural — changing it rebuilds the shader
@@ -608,7 +603,6 @@ function rebuild(): void {
       zoom: zoomU,
       sceneLights: screen.lights,
       ambient: screen.ambient,
-      B3,
       tolerance: toleranceU,
       maxIterations,
     });

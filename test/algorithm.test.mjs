@@ -20,10 +20,7 @@ import {
   differentiate,
   differentiateProgram,
 } from "../src/expression/differentiate.ts";
-import {
-  buildInterpolation,
-  quadraticClipMatrix,
-} from "../src/algorithm/interpolation.ts";
+import { buildInterpolation } from "../src/algorithm/interpolation.ts";
 import { casteljauEval } from "../src/algorithm/casteljau.ts";
 
 let failed = 0;
@@ -310,20 +307,6 @@ check(
     "B recovers Bernstein coeffs",
     coeffs.every((c, i) => approx(c, recovered[i], 1e-6)),
   );
-}
-
-// --- quadratic clip matrix reproduces p(-2),p(0),p(2) ---
-{
-  const B3 = quadraticClipMatrix();
-  // polynomial p(t) = 2 - 3t + 1.5 t^2 ; samples at -2,0,2
-  const p = (t) => 2 - 3 * t + 1.5 * t * t;
-  const sv = [-2, 0, 2].map(p);
-  const [a0, a1, a2] = B3.map((row) =>
-    row.reduce((s, x, j) => s + x * sv[j], 0),
-  );
-  check("clip a0", approx(a0, 2, 1e-9));
-  check("clip a1", approx(a1, -3, 1e-9));
-  check("clip a2", approx(a2, 1.5, 1e-9));
 }
 
 // NOTE: end-to-end intersection tests run on the GPU (npm run test:gpu,

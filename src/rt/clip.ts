@@ -1,7 +1,20 @@
 import { float } from "three/tsl";
+import { invert } from "../algorithm/interpolation";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 import type { NormalizedRay } from "./types";
+
+/**
+ * Matrix `B3` mapping [p(-2), p(0), p(2)] to monomial coefficients [a0, a1, a2]
+ * of the interpolating quadratic. Used for the sphere-clip discriminant.
+ */
+function quadraticClipMatrix(): number[][] {
+  const cs = [-2, 0, 2];
+  const M = cs.map((c) => [c ** 0, c ** 1, c ** 2]);
+  return invert(M);
+}
+
+const B3 = quadraticClipMatrix();
 
 /** Result of clipping a ray against the unit sphere (box-local space). */
 export interface ClipResult {
@@ -21,10 +34,7 @@ export interface ClipResult {
  *
  * Pure value math — safe to call inside any Fn body; emits no control flow.
  */
-export function clipToUnitSphere(
-  ray: NormalizedRay,
-  B3: number[][],
-): ClipResult {
+export function clipToUnitSphere(ray: NormalizedRay): ClipResult {
   const Sval = (t: number): TSLNode => {
     const r = ray.at(float(t));
     return r.dot(r).sub(1.0);

@@ -23,10 +23,7 @@ import { Vector3 } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
-import {
-  buildInterpolation,
-  quadraticClipMatrix,
-} from "../../src/algorithm/interpolation";
+import { buildInterpolation } from "../../src/algorithm/interpolation";
 import { buildRootFinderTSL } from "../../src/rt/finder";
 import { normalizedRay } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
@@ -59,7 +56,6 @@ async function main() {
       prog: parseProgram(s.src),
       interp: buildInterpolation("equidistant", s.degree),
     }));
-    const B3 = quadraticClipMatrix();
     // Refinement knobs fixed at the app defaults: value-level tolerance
     // uniform + structural iteration cap.
     const tolerance = uniform(1e-5);
@@ -69,7 +65,6 @@ async function main() {
         nodes: p.interp.nodes,
         B: p.interp.B,
       })),
-      B3,
       tolerance,
       maxIterations: 24,
     });
