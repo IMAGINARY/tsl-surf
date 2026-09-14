@@ -42,7 +42,7 @@ const NODE_GENERATORS: Record<NodeType, (d: number) => number[]> = {
 };
 
 export function generateNodes(type: NodeType, degree: number): number[] {
-  return NODE_GENERATORS[type](degree).map((v) => Math.min(1, Math.max(0, v)));
+  return NODE_GENERATORS[type](degree);
 }
 
 /** Square-matrix inverse via Gauss–Jordan elimination with partial pivoting. */
