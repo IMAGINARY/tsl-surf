@@ -24,7 +24,6 @@ import { Vector3 } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
-import { buildInterpolation } from "../../src/algorithm/interpolation";
 import { makeIntersector } from "../../src/rt/intersect";
 import { normalizedRay } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
@@ -55,7 +54,6 @@ async function main() {
     const surfDefs = surfacesOf(c);
     const parsed = surfDefs.map((s) => ({
       prog: parseProgram(s.src),
-      interp: buildInterpolation("equidistant", s.degree),
     }));
     // Refinement knobs fixed at the app defaults: value-level tolerance
     // uniform + structural iteration cap.
@@ -115,9 +113,8 @@ async function main() {
         ray,
         evaluators.map((evalF, i) => ({
           desc: {
-            degree: parsed[i].interp.degree,
-            nodes: parsed[i].interp.nodes,
-            B: parsed[i].interp.B,
+            degree: surfDefs[i].degree,
+            nodeType: "equidistant" as const,
           },
           p: (t: TSLNode) => evalFns[i](ray.at(t)),
           enabled: uniform(true),

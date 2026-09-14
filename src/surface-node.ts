@@ -4,6 +4,7 @@ import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { AmbientLight, DirectionalLight } from "three";
+import type { NodeType } from "./algorithm/interpolation";
 import { buildRtParts, type MaterialParams } from "./rt";
 
 /** One surface of the union: its expression, gradient, defs, degree data,
@@ -21,10 +22,8 @@ export interface SurfacePart {
   enabled: Node<"bool">;
   /** Interpolation degree Nᵢ (exact for polynomials, fallback otherwise). */
   degree: number;
-  /** Interpolation nodes li on [0,1], length degree + 1. */
-  nodes: number[];
-  /** Bernstein interpolation matrix, (degree+1) × (degree+1). */
-  B: number[][];
+  /** Interpolation node family (equidistant / chebyshev / …). */
+  nodeType: NodeType;
 }
 
 export interface SurfaceConfig {

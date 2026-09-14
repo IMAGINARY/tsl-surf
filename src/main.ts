@@ -10,7 +10,7 @@ import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
-import { buildInterpolation, type NodeType } from "./algorithm/interpolation";
+import { type NodeType } from "./algorithm/interpolation";
 import { buildSurfaceColorNode } from "./surface-node";
 import {
   demoSurfaceSpecs,
@@ -528,7 +528,6 @@ function rebuild(): void {
         node: d.expr.node,
       }));
       const { grad: gradAst, derivDefs } = differentiateProgram(userDefs, ast);
-      const interp = buildInterpolation(nodeType, N);
       const paramNames = [...collectParams(ast, new Set(), resolve)];
       return {
         spec,
@@ -537,7 +536,6 @@ function rebuild(): void {
         gradAst,
         defs: [...userDefs, ...derivDefs],
         N,
-        interp,
         paramNames,
       };
     });
@@ -595,9 +593,8 @@ function rebuild(): void {
         defs: a.defs,
         material: a.spec.material,
         enabled: a.spec.enabled,
-        degree: a.interp.degree,
-        nodes: a.interp.nodes,
-        B: a.interp.B,
+        degree: a.N,
+        nodeType,
       })),
       params: paramNodes,
       zoom: zoomU,

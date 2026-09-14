@@ -18,12 +18,13 @@ import {
   type IntersectOptions,
 } from "./intersect";
 import type { MaterialParams } from "./material";
+import type { NodeType } from "../algorithm/interpolation";
 import type { NormalizedRay } from "./types";
 
 /**
  * One surface of the union: everything the shader parts need — expression
  * data (defs/ast/gradient), material, value-level enable flag, and the
- * build-time intersection signature (degree/nodes/B).
+ * build-time intersection signature (degree/nodeType).
  */
 export interface RtSurfaceInput {
   ast: GenNode;
@@ -36,10 +37,8 @@ export interface RtSurfaceInput {
   enabled: Node<"bool">;
   /** Interpolation degree Nᵢ (exact for polynomials, fallback otherwise). */
   degree: number;
-  /** Interpolation nodes li on [0,1], length degree + 1. */
-  nodes: number[];
-  /** Bernstein interpolation matrix, (degree+1) × (degree+1). */
-  B: number[][];
+  /** Interpolation node family (equidistant / chebyshev / …). */
+  nodeType: NodeType;
 }
 
 export interface RtPartsConfig {
@@ -152,7 +151,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     intersector.intersect(
       r,
       surfaces.map((s, i) => ({
-        desc: { degree: s.degree, nodes: s.nodes, B: s.B },
+        desc: { degree: s.degree, nodeType: s.nodeType },
         p: (t: TSLNode) => evaluators[i].evalF(r.at(t)),
         enabled: s.enabled,
         // Pure value math — the intersector select()s the contributing

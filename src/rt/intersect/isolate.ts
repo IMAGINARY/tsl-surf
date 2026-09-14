@@ -1,15 +1,21 @@
 import { abs, float, sign } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
+import {
+  buildInterpolation,
+  type NodeType,
+} from "../../algorithm/interpolation";
 
 /**
  * Root isolation via the Bernstein sign count.
  *
- * `makeSignCounter(Fray, N, li, B)` returns `nsign(a, b)`: the number of sign
- * changes of F(ray(·)) on (a,b), estimated by sampling F at the N+1
+ * `makeSignCounter(Fray, N, nodeType)` returns `nsign(a, b)`: the number of
+ * sign changes of F(ray(·)) on (a,b), estimated by sampling F at the N+1
  * interpolation nodes, mapping the samples through the Bernstein interpolation
- * matrix B, and counting sign changes of the resulting coefficients. Exact for
- * polynomials of degree ≤ N; a heuristic classifier otherwise (bisection still
- * refines on the true F).
+ * matrix B, and counting sign changes of the resulting coefficients. The
+ * nodes and matrix are built here from N and the node type via
+ * `buildInterpolation` (a per-surface build-time cost, same class as the
+ * caller's rebuild). Exact for polynomials of degree ≤ N; a heuristic
+ * classifier otherwise (bisection still refines on the true F).
  *
  * Everything N-dependent is unrolled in JS into straight-line TSL (AGENTS.md
  * invariant 1); pure value math, no control flow — safe in any Fn body.
@@ -17,14 +23,14 @@ import type { TSLNode } from "../../expression/compile-tsl";
 export function makeSignCounter(
   Fray: (t: TSLNode) => TSLNode,
   N: number,
-  li: number[],
-  B: number[][],
+  nodeType: NodeType,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
+  const { nodes, B } = buildInterpolation(nodeType, N);
   return (a, b) => {
     const range = b.sub(a);
     const samples: TSLNode[] = [];
     for (let k = 0; k <= N; k++) {
-      samples.push(Fray(a.add(range.mul(li[k]))));
+      samples.push(Fray(a.add(range.mul(nodes[k]))));
     }
     // poly = B * samples  (Bernstein coefficients on [a,b])
     const poly: TSLNode[] = [];

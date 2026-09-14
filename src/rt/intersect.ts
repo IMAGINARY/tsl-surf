@@ -5,12 +5,15 @@ import { clipToUnitSphere } from "./clip";
 import { makeSignCounter } from "./intersect/isolate";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
+import type { NodeType } from "../algorithm/interpolation";
 import type { NormalizedRay, Vec3Node } from "./types";
 import type { ShadeInput } from "./shade";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
- * interpolation data. Everything derived from it (node sampling, B-matrix
+ * interpolation data. The nodes li and the Bernstein matrix B are built
+ * from (degree, nodeType) inside `makeSignCounter` via `buildInterpolation`.
+ * Everything derived from it (node sampling, B-matrix
  * multiply, Bernstein sign count) is unrolled in JavaScript per surface into
  * straight-line TSL (AGENTS.md invariant 1) — no dynamic array indexing, no
  * runtime loops bounded by Nᵢ (invariant 2).
@@ -18,10 +21,8 @@ import type { ShadeInput } from "./shade";
 export interface SurfaceIntersectionDesc {
   /** Interpolation degree Nᵢ (exact for polynomials, fallback otherwise). */
   degree: number;
-  /** Interpolation nodes li on [0,1], length degree + 1. */
-  nodes: number[];
-  /** Bernstein interpolation matrix, (degree+1) × (degree+1). */
-  B: number[][];
+  /** Interpolation node family (equidistant / chebyshev / …). */
+  nodeType: NodeType;
 }
 
 /**
@@ -154,7 +155,7 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
       // Per-surface sign counters and bisectors (closures, unrolled per
       // surface below; the ray composition p(t) happens once per evaluator).
       const nsigns = surfaces.map((s) =>
-        makeSignCounter(s.p, s.desc.degree, s.desc.nodes, s.desc.B),
+        makeSignCounter(s.p, s.desc.degree, s.desc.nodeType),
       );
       const bisectors = surfaces.map((s) =>
         makeBisector(s.p, tolerance, maxIterations),
