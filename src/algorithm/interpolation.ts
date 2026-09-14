@@ -1,6 +1,10 @@
 import { bernsteinBasisEval } from "./casteljau";
 
-export type NodeType = "equidistant" | "chebyshev" | "chebyshev-lobatto";
+export enum NodeType {
+  equidistant = "equidistant",
+  chebyshev = "chebyshev",
+  chebyshevLobatto = "chebyshev-lobatto",
+}
 
 /** Equidistant interpolation nodes on [0, 1] (reference default). */
 export function equidistantNodes(degree: number): number[] {
@@ -31,12 +35,14 @@ export function chebyshevLobattoNodes(degree: number): number[] {
   });
 }
 
+const NODE_GENERATORS: Record<NodeType, (d: number) => number[]> = {
+  [NodeType.equidistant]: equidistantNodes,
+  [NodeType.chebyshev]: chebyshevNodes,
+  [NodeType.chebyshevLobatto]: chebyshevLobattoNodes,
+};
+
 export function generateNodes(type: NodeType, degree: number): number[] {
-  let gen: (d: number) => number[];
-  if (type === "chebyshev") gen = chebyshevNodes;
-  else if (type === "chebyshev-lobatto") gen = chebyshevLobattoNodes;
-  else gen = equidistantNodes;
-  return gen(degree).map((v) => Math.min(1, Math.max(0, v)));
+  return NODE_GENERATORS[type](degree).map((v) => Math.min(1, Math.max(0, v)));
 }
 
 /** Square-matrix inverse via Gauss–Jordan elimination with partial pivoting. */

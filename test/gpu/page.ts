@@ -25,6 +25,7 @@ import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
 import { makeIntersector } from "../../src/rt/intersect";
+import { NodeType } from "../../src/algorithm/interpolation";
 import { normalizedRay } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
 
@@ -114,7 +115,7 @@ async function main() {
         evaluators.map((evalF, i) => ({
           desc: {
             degree: surfDefs[i].degree,
-            nodeType: "equidistant" as const,
+            nodeType: NodeType.equidistant,
           },
           p: (t: TSLNode) => evalFns[i](ray.at(t)),
           enabled: uniform(true),
