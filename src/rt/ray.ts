@@ -14,7 +14,7 @@ import {
 } from "./types";
 
 export interface BoxLocalRay {
-  /** The box-local ray with a normalized direction, as the finder expects. */
+  /** The box-local ray with a normalized direction, as the intersector expects. */
   nRay: NormalizedRay;
   /** World-space direction from the hit point toward the camera (unit). */
   nViewDir: NormalizedVec3Node;
@@ -26,20 +26,20 @@ export interface BoxLocalRay {
  * Ray in box-local space from camera and box-fragment positions.
  * `cameraPosition` is world space; `modelWorldMatrixInverse` maps it into the
  * box frame. `positionLocal` is the fragment's box-local coordinate on the box
- * surface. The ray starts at the camera, so the finder's unit-sphere clip
+ * surface. The ray starts at the camera, so the intersector's unit-sphere clip
  * (box space) is unchanged regardless of box coverage.
  *
  * Emits `.toVar()` bindings — call from within the caller's Fn body
  * (AGENTS.md invariant 3).
  */
-export function boxLocalRay(): BoxLocalRay {
+export function buildRay(): BoxLocalRay {
   const camLocal = modelWorldMatrixInverse
     .mul(vec4(cameraPosition, 1.0))
     .xyz.toVar();
 
   // The raw fragment-to-camera direction is handed to the constructor RAW;
   // normalizedRay() owns the .normalize() call, so no cast here. ray(t) =
-  // camLocal + t * dir — affine in t, as the finder expects.
+  // camLocal + t * dir — affine in t, as the intersector expects.
   const nRayDir = normalizedVec3(positionLocal.sub(camLocal));
   const nRay = normalizedRay(camLocal, nRayDir);
 

@@ -41,10 +41,11 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 1. **Degree `Nᵢ` is a build-time constant, per surface.** Everything that
    depends on `Nᵢ` (node sampling, `Bᵢ`-matrix multiply, Bernstein sign count)
    is **unrolled in JavaScript** into straight-line TSL. There are exactly two
-   runtime `Loop`s over TSL `Var`s: the DFS interval search (traverse.ts) and
-   the bisection refinement (refine.ts — `Loop(maxIterations)` with an early
-   `Break()` when the bracket is tighter than `tolerance`). When editing the
-   algorithm, keep this split — do not introduce runtime loops bounded by `Nᵢ`.
+   runtime `Loop`s over TSL `Var`s: the DFS interval search
+   (`intersect/traverse.ts`) and the bisection refinement
+   (`intersect/refine.ts` — `Loop(maxIterations)` with an early `Break()` when
+   the bracket is tighter than `tolerance`). When editing the algorithm, keep
+   this split — do not introduce runtime loops bounded by `Nᵢ`.
 2. **No dynamic array indexing in the shader.** Coefficients live in unrolled
    JS arrays of nodes, not GPU-indexed arrays. This is deliberate (portability
    across WGSL/GLSL). The same applies to the K surfaces: the nsign-sum, the
@@ -54,12 +55,12 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
    compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
-   the finder's `find` and the rt/ factory pieces). Never call them at module
-   top level.
+   the parts from `buildRtParts`). Never call them at module top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
-   premultiplied and **front-to-back** (`onHit` in `src/rt/shade.ts`): each hit
-   contributes `α·(1−A_acc)` against the accumulated alpha _before_ the hit's
-   own update. `onHit` returns the traversal stop flag — true once `A_acc ≥
+   premultiplied and **front-to-back** (`Compositor.apply` in
+   `src/rt/shade.ts`): each hit contributes `α·(1−A_acc)` against the
+   accumulated alpha _before_ the hit's own update. `apply` returns the
+   traversal stop flag — true once `A_acc ≥
 1−ε` (saturated), so opaque materials end the search at the first root
    and translucent ones early-out mid-DFS. The final node converts to straight
    alpha (`rgb / max(a, ε_float)`) because the material uses normal transparent
@@ -71,39 +72,47 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 ## Lighting: stock pipeline, driven per-hit via overrideNodes
 
 Lighting uses Three's **stock** pipeline: `lightingContext(lights(sceneLights),
-new PhysicalLightingModel())` in `src/rt/lights.ts` (`buildLightsNode`),
-evaluated per-hit in `src/rt/shade.ts` (`makeCompositeHitShader.onHit`). The
+new PhysicalLightingModel())` in `src/rt/shade.ts` (`buildLightsNode`),
+evaluated per-hit by `Compositor.apply`. The
 stock model runs in **view space** and normally reads per-vertex globals
 (`normalView`, `positionViewDirection`) plus the material property nodes
 (`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
 pipeline bakes and a ray-traced hit cannot use. We inject the per-hit values
 with `overrideNodes`, mapping each global to a mutable per-hit var that
-`onHit` assigns before reading `shade` — geometry AND material alike: the
+`apply` assigns before reading `shade` — geometry AND material alike: the
 three material vars are `select()`ed per hit between the front and back sets
 (see below). `PhysicalLightingModel` is constructed with all optional features
 off (no clearcoat/sheen/…), so `direct()` reads only the overridden globals;
 ambient comes from the scene `AmbientLight` via the indirect term.
 
-**One lighting evaluation per fragment, and per-surface folding happens
-value-level.** The stock lighting context cannot be evaluated twice per
-fragment: re-reading `shade` re-emits its internal accumulator resets, and the
-second read's `outgoingLight` sums post-reset (zero) accumulators → black
-surface (verified in generated WGSL). Likewise, reading `shade` inside a
-per-surface dispatch branch (`If(contributor == i)`) scopes its first emission
-inside branch 0 and leaves later branches stale. `makeCompositeHitShader`
-therefore receives the contributor as a **runtime TSL value** (the finder's
-`onHit` gets `surfaceIndex: TSLNode`, not a JS index) and folds the
-per-surface gradients and material sets into ONE input set via
-`select(surfaceIndex == i, …)` chains before a single shade read. Do NOT wrap
-the shade read (or any stock-context read) in per-surface `If` branches, and
-do NOT build a second `buildLightsNode` (`lights()` carries renderer-global
-state; a second build aliases the first).
+**One lighting evaluation per fragment, and the per-surface input fold is
+value-level (select() chains), never branch-scoped.** The stock lighting
+context cannot be evaluated twice per fragment: re-reading `shade` re-emits
+its internal accumulator resets, and the second read's `outgoingLight` sums
+post-reset (zero) accumulators → black surface (verified in generated WGSL).
+Likewise, reading `shade` inside a per-surface dispatch branch
+(`If(contributor == i)`) scopes its first emission inside branch 0 and
+leaves later branches stale. The intersector (`src/rt/intersect.ts`)
+therefore splits hit processing: the `If(contributor == i)` dispatch does
+ONLY the bisection (control flow + Fn calls share the branch safely) and
+each surface's `shade(t, point)` callback — PURE value math (gradient +
+front/back material select) evaluated UNCONDITIONALLY per surface and
+`select()`ed by the contributor — hands the folded input to the
+dispatch-free `afterDispatch(t, input)` hook, which performs the single
+`compositor.apply` read per hit. Do NOT call `evalGrad`/`compileProgram`
+inside an `If` branch and assign the result to an outer var: the TSL
+builder's var stack is not branch-scoped, so the defs `.toVar()`s the
+expression reads either leak (initialized on the path where the branch
+took) or misorder against the branch's control flow — the fold goes dark
+(exactly the multi-surface lighting regression this fixes). And do NOT
+build a second `buildLightsNode` (`lights()` carries renderer-global state;
+a second build aliases the first).
 
 **Front/back materials.** `MaterialParams` carries two sets —
 `baseColor/metalness/roughness/alpha` (front) and
 `backBaseColor/backMetalness/backRoughness/backAlpha` (back). Sides are
 gradient-oriented:
-front = the side whose outward normal is ∇F; `onHit` tests
+front = the side whose outward normal is ∇F; `shade.fold` tests
 `sign(worldGrad · viewDir)` on the PRE-flip gradient (`faceForwardNormal`
 still orients the lighting normal; only the material pick uses the sign) and
 `select`s the corresponding set into the lighting override vars — one PBR
@@ -318,7 +327,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
   re-exported from `three/tsl`). Known upstream gaps, worked around with
-  documented casts in `src/rt/lights.ts`: the material property nodes
+  documented casts in `src/rt/shade.ts`: the material property nodes
   (`diffuseContribution`, `specularColorBlended`) are absent from
   `@types/three`'s `three/webgpu` `TSL` namespace typing — destructured via an
   `as unknown as { … }` cast (see the Lighting section for _why_ the `TSL`
@@ -330,19 +339,24 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated
   `renderAsync()`.
-- The **intersection finder** (`src/rt/`) is the single source of
+- The **intersector** (`src/rt/`) is the single source of
   truth for the intersection algorithm: unit-sphere clip (`clip.ts`), `nsign`
-  (`isolate.ts`), `bisectf` (`refine.ts`), the `gets`/`next` heap helpers and
-  the DFS (`traverse.ts`), composed by `finder.ts` (`buildRootFinderTSL`,
-  unrolled TSL emission, runs inside the caller's `Fn` body, fragment or
-  compute context alike). Multi-surface rendering uses the nsign-SUM over the
-  K surfaces (ADR-0001): each DFS interval computes `cnt = Σᵢ nsignᵢ(a,b)`
-  plus the last-positive contributor index, all unrolled over K in closures
-  inside `finder.find` — `traverse.ts` stays untouched. `cnt == 1` bisects
-  the contributing surface through an unrolled `If(contributor == i)`
-  dispatch; `onHit` fires with the contributor as a runtime TSL value.
-  Overlapping/tangent roots at sub-tolerance width resolve in reverse surface
-  order (last contributor wins — accepted v1 limitation). There is no CPU
+  (`intersect/isolate.ts`), `bisectf` (`intersect/refine.ts`), the
+  `gets`/`next` heap helpers and the DFS (`intersect/traverse.ts`), composed
+  by `intersect.ts` (`makeIntersector`, unrolled TSL emission, runs inside
+  the caller's `Fn` body, fragment or compute context alike). Multi-surface
+  rendering uses the nsign-SUM over the K surfaces (ADR-0001): each DFS
+  interval computes `cnt = Σᵢ nsignᵢ(a,b)` plus the last-positive contributor
+  index, all unrolled over K in closures inside `intersect` —
+  `traverse.ts` stays untouched. `cnt == 1` bisects the contributing surface
+  through an unrolled `If(contributor == i)` dispatch, then folds the
+  per-surface `shade(t, point)` inputs (pure value math, evaluated
+  unconditionally per surface — never branch-scoped, see the lighting
+  invariant above) by `select()`ing on the contributor and hands the folded
+  input to the dispatch-free `afterDispatch(t, input)` hook, which consumes
+  the hit. Overlapping/tangent roots at
+  sub-tolerance width resolve in reverse surface order (last contributor
+  wins — accepted v1 limitation). There is no CPU
   adapter: end-to-end root-finding is
   tested on the GPU (`npm run test:gpu`,
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +
@@ -350,15 +364,19 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   cases asserting root order and per-surface attribution). When editing the
   algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
   drop and hard to see — and extend `cases.mjs`.
-- `surface-node.ts` is orchestration only: it builds the finder, the
-  box-local ray (`rt/ray.ts`), and the composite hit shader (`rt/shade.ts`
-  `makeCompositeHitShader` — one shared lighting evaluation, per-surface
-  inputs folded by the contributor index via select(), premultiplied
-  compositing, normals and view direction mapped to world space
-  via `modelWorldMatrix.toMat3()`); it calls the finder via
-  `finder.find(ray, evaluators, {bounds}, onHit)` — traversal is front-to-back
-  and `onHit`'s returned stop flag (true once opacity saturates)
-  ends the search early.
+- `surface-node.ts` is orchestration only: it builds the parts via
+  `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`
+  (`rt/ray.ts`), `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as
+  shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), per-surface
+  `shade.fold` + the shared `Compositor` (`rt/shade.ts`), and
+  `makeIntersector` (`rt/intersect.ts`)) and calls
+  `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
+  front-to-back, per-surface `shade.fold`s are `select()`ed by the
+  contributor into one input, and `afterDispatch` runs the single lighting
+  evaluation per hit (premultiplied
+  compositing, normals and view direction mapped to world space via
+  `modelWorldMatrix.toMat3()`); a hit's stop flag (true once opacity
+  saturates) ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

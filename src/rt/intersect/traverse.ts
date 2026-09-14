@@ -1,6 +1,6 @@
 import { If, Loop, float, select } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import type { TSLNode } from "../expression/compile-tsl";
+import type { TSLNode } from "../../expression/compile-tsl";
 
 // s = 2^floor(log2(id))  (heap-index level)
 export function gets(id: TSLNode): TSLNode {
@@ -27,9 +27,19 @@ export function next(id: TSLNode): TSLNode {
   return r;
 }
 
-export interface TraverseOpts {
+export interface TraverseOpts<T = TSLNode> {
   /** DFS step cap. */
   maxSteps: number;
+  /**
+   * Runs once per accepted root, AFTER the caller's dispatch fragment, with
+   * the bisected t and the payload the dispatch folded (e.g. the per-hit
+   * shade input — picked value-level via select()s, so it is valid outside
+   * the dispatch branches). This hook performs the dispatch-free part of
+   * hit processing (the single stock lighting evaluation, which cannot be
+   * emitted inside a branch). The returned stop flag ends the traversal
+   * when true.
+   */
+  afterDispatch?: (t: TSLNode, payload: T) => Node<"bool">;
 }
 
 /**
@@ -43,22 +53,24 @@ export interface TraverseOpts {
  *
  * Single-surface callers pass one surface's sign count and bisector. The
  * multi-surface union (ADR-0001) passes the nsign-SUM over all surfaces as
- * `nsign` and a last-contributor dispatch as `bisect`/`onHit` — the sum,
- * contributor var, and dispatch all live in closures built by finder.find,
- * so this traversal stays unchanged for K surfaces.
+ * `nsign` and a last-contributor dispatch as `bisect` — the sum, contributor
+ * var, and dispatch all live in closures built by `makeIntersector`
+ * (../intersect.ts), which also passes `afterDispatch` for the
+ * dispatch-free part of hit processing. `bisect` returns the refined root
+ * plus a payload (the folded shade input) handed straight to afterDispatch.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.
  */
-export function traverseIntervals(
+export function traverseIntervals<T = TSLNode>(
   l: TSLNode,
   u: TSLNode,
   nsign: (a: TSLNode, b: TSLNode) => TSLNode,
-  bisect: (a: TSLNode, b: TSLNode) => TSLNode,
-  opts: TraverseOpts,
+  bisect: (a: TSLNode, b: TSLNode) => { t: TSLNode; payload: T },
+  opts: TraverseOpts<T>,
   onHit: (t: TSLNode) => Node<"bool">,
 ): void {
-  const { maxSteps } = opts;
+  const { maxSteps, afterDispatch } = opts;
   const id = float(1.0).toVar();
   Loop(maxSteps, () => {
     If(id.greaterThan(0.0), () => {
@@ -70,7 +82,12 @@ export function traverseIntervals(
 
       const cnt = nsign(a, b);
       If(cnt.greaterThan(0.5).and(cnt.lessThan(1.5)), () => {
-        const stop = onHit(bisect(a, b));
+        // bisect refines the bracketed root; when afterDispatch is set the
+        // caller's dispatch ran inside `bisect` and this hook does the
+        // dispatch-free hit processing with the folded payload — otherwise
+        // onHit is the hit consumer directly.
+        const { t, payload } = bisect(a, b);
+        const stop = afterDispatch ? afterDispatch(t, payload) : onHit(t);
         // stop flag set: end traversal; else continue DFS
         id.assign(select(stop, float(0.0), next(id)));
       })

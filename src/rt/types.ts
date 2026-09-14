@@ -52,7 +52,7 @@ function isNormalizedVec3(v: unknown): v is NormalizedVec3Node {
   return isBrandedType(v, normalizedBrand);
 }
 
-/** Affine ray `ray(t) = origin + t * dir`; finder returns hits as `ray(t)`. */
+/** Affine ray `ray(t) = origin + t * dir`; hits are returned as `ray(t)`. */
 export type RayFn = (t: TSLNode) => Vec3Node;
 
 /**

@@ -38,8 +38,8 @@ export function clipToUnitSphere(ray: NormalizedRay): ClipResult {
   const c = f.dot(f).sub(1.0); // |f|² − radius², radius = 1
   const D = b.mul(b).sub(c);
 
-  // The sqrt/roots are only consumed under `If(valid, …)` in the finder, so
-  // evaluating them here with D < 0 (NaN) is unobservable.
+  // The sqrt/roots are only consumed under `If(valid, …)` in the intersector,
+  // so evaluating them here with D < 0 (NaN) is unobservable.
   const sq = D.sqrt();
   // sign_nonzero: never 0, so q is never 0 when D ≥ 0 (q = 0 would need
   // b = 0 and D = 0 simultaneously, and sign(0) = 1 keeps q = −√D ≠ 0 unless

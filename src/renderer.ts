@@ -24,7 +24,7 @@ import {
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
-import { DEFAULT_LIGHTS, AMBIENT } from "./rt/lights";
+import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
 import type { MaterialParams } from "./rt/material";
 
 /**
@@ -163,7 +163,7 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
-  // Markers for the world-space directional rig (see rt/lights.ts).
+  // Markers for the world-space directional rig (see rt/shade.ts).
   // Parented to the scene; their normalized position IS the light direction,
   // so they double as handles for the TransformControls gizmo in main.ts.
   // Unlit basic material: these are indicators/handles, not lit geometry.

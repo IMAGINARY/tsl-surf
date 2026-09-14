@@ -1,5 +1,5 @@
 import { abs, float, sign } from "three/tsl";
-import type { TSLNode } from "../expression/compile-tsl";
+import type { TSLNode } from "../../expression/compile-tsl";
 
 /**
  * Root isolation via the Bernstein sign count.

@@ -642,6 +642,7 @@ const screen = await createScreenRenderer(
   placeholder,
   surfaceSpecs[activeIndex].material,
 );
+
 // Default parameter values that a preset would normally apply (main.ts only
 // writes them on preset change; bootstrap sets them here).
 panel.setValue("a", 1);

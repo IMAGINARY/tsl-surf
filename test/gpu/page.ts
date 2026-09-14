@@ -1,9 +1,10 @@
 /**
- * Browser side of the GPU finder tests: for each case in cases.mjs, build the
- * root finder via the production TSL path (buildRootFinderTSL + compileToTSL),
- * run it in a compute dispatch, and read the hit buffer back. Results land on
- * window.__results; status on document.documentElement.dataset.status, same
- * hook convention as the app (AGENTS.md verification workflow).
+ * Browser side of the GPU intersector tests: for each case in cases.mjs,
+ * build the intersector via the production TSL path (makeIntersector +
+ * compileProgram), run it in a compute dispatch, and read the hit buffer
+ * back. Results land on window.__results; status on
+ * document.documentElement.dataset.status, same hook convention as the app
+ * (AGENTS.md verification workflow).
  *
  * A case is either single-surface (`src`/`degree`) or multi-surface
  * (`surfaces: [{src, degree}, …]` — the nsign-sum union). Each recorded root
@@ -24,7 +25,7 @@ import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
 import { buildInterpolation } from "../../src/algorithm/interpolation";
-import { buildRootFinderTSL } from "../../src/rt/finder";
+import { makeIntersector } from "../../src/rt/intersect";
 import { normalizedRay } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
 
@@ -59,15 +60,7 @@ async function main() {
     // Refinement knobs fixed at the app defaults: value-level tolerance
     // uniform + structural iteration cap.
     const tolerance = uniform(1e-5);
-    const finder = buildRootFinderTSL({
-      surfaces: parsed.map((p) => ({
-        degree: p.interp.degree,
-        nodes: p.interp.nodes,
-        B: p.interp.B,
-      })),
-      tolerance,
-      maxIterations: 24,
-    });
+    const intersector = makeIntersector({ tolerance, maxIterations: 24 });
 
     const out = new Float32Array(STRIDE);
     const outAttr = new StorageBufferAttribute(out, 1);
@@ -102,29 +95,57 @@ async function main() {
     });
 
     const computeNode = Fn(() => {
+      // Shared Fn-wrapped evaluators, as the app builds them (one Fn
+      // instance per surface, called from every sample site).
+      const evalFns = evaluators.map((evalF) =>
+        Fn(([pt]: [Vec3Node]) => evalF(pt)),
+      );
       // instanceIndex is uint; storage element() wants a uint index. The
       // dispatch is a single invocation, so base = 0 and only the within-case
-      // offset is needed — computed in float (finder's domain) and converted.
+      // offset is needed — computed in float (the intersector's domain) and
+      // converted.
       const base = instanceIndex.mul(STRIDE);
       const count = float(0).toVar();
       outBuf.element(base).assign(0);
-      finder.find(
+      // The contributing surface index flows value-level through the shade
+      // fold: each surface reports its JS index as the alpha channel, the
+      // intersector select()s the contributor's, and the dispatch-free
+      // afterDispatch writes the root row (t, point, surface) to the buffer.
+      intersector.intersect(
         ray,
-        evaluators.map((evalF) => ({ evalF, enabled: uniform(true) })),
-        { bounds: { l: boundL, u: boundU } },
-        (t, p, surfaceIndex) => {
-          If(count.lessThan(MAX_ROOTS), () => {
-            const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
-            outBuf.element(slot).assign(t);
-            outBuf.element(slot.add(1)).assign(p.x);
-            outBuf.element(slot.add(2)).assign(p.y);
-            outBuf.element(slot.add(3)).assign(p.z);
-            outBuf.element(slot.add(4)).assign(surfaceIndex);
-            count.assign(count.add(1));
-            outBuf.element(base).assign(count);
-          });
-          // stop flag: firstOnly ends the traversal after the first root
-          return firstOnly.greaterThan(0.5);
+        evaluators.map((evalF, i) => ({
+          desc: {
+            degree: parsed[i].interp.degree,
+            nodes: parsed[i].interp.nodes,
+            B: parsed[i].interp.B,
+          },
+          p: (t: TSLNode) => evalFns[i](ray.at(t)),
+          enabled: uniform(true),
+          shade: () => ({
+            worldGrad: ray.at(float(0)),
+            diffuse: ray.at(float(0)),
+            specular: ray.at(float(0)),
+            roughness: float(0.5),
+            alpha: float(i),
+          }),
+        })),
+        {
+          bounds: { l: boundL, u: boundU },
+          afterDispatch: (t, input) => {
+            const p = ray.at(t);
+            If(count.lessThan(MAX_ROOTS), () => {
+              const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
+              outBuf.element(slot).assign(t);
+              outBuf.element(slot.add(1)).assign(p.x);
+              outBuf.element(slot.add(2)).assign(p.y);
+              outBuf.element(slot.add(3)).assign(p.z);
+              outBuf.element(slot.add(4)).assign(input!.alpha);
+              count.assign(count.add(1));
+              outBuf.element(base).assign(count);
+            });
+            // stop flag: firstOnly ends the traversal after the first root
+            return firstOnly.greaterThan(0.5);
+          },
         },
       );
     })().compute(1);

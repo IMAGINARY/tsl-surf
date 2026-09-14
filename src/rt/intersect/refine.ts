@@ -1,5 +1,5 @@
 import { Break, If, Loop, float } from "three/tsl";
-import type { TSLNode } from "../expression/compile-tsl";
+import type { TSLNode } from "../../expression/compile-tsl";
 
 /**
  * Root refinement: bisect a bracketed root of F(ray(·)) on (a,b).

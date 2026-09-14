@@ -1,45 +1,75 @@
 /**
  * The ray-tracing shader toolkit for the implicit-surface renderer.
  *
- * Pipeline per fragment (all box-local space until shading):
- *   ray.ts     — box-local ray from the camera/position built-ins
- *   clip.ts    — unit-sphere quadratic clip → [l, u] + valid
- *   isolate.ts — Bernstein sign count (root isolation)
- *   refine.ts  — bisection (root refinement; runtime Loop, tolerance Break)
- *   traverse.ts— binary-heap DFS over [l, u] (runtime Loop)
- *   finder.ts  — composed RootFinder: clip → DFS(isolate, refine) → onHit
- *   normal.ts  — gradient normal, oriented face-forward
- *   shade.ts   — lighting + premultiplied over-compositing + hit depth
- *   lights.ts / material.ts — stock lighting pipeline (lights() +
- *                PhysicalLightingModel) driven per-hit via overrideNodes
+ * One factory per shader artifact, assembled by `buildRtParts` (parts.ts):
  *
- * Invariants: degree N is a build-time JS constant — everything N-dependent is
- * unrolled in JS; no dynamic array indexing; control flow only inside a
+ *   ray.ts       — buildRay(): box-local ray from the camera/position
+ *                  built-ins (call inside Fn)
+ *   evaluator.ts — makeEvaluators(): per-surface Fᵢ / ∇Fᵢ as TSL Fn()s
+ *                  (shader functions — called per sample, not inlined)
+ *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
+ *   shade.ts     — the shared stock lighting pipeline (lights() +
+ *                  PhysicalLightingModel via overrideNodes), per-surface
+ *                  branch-safe shade.fold(), and the compositor
+ *                  (hold/apply: one lighting emission per fragment)
+ *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled,
+ *                  onHit}], opts) — nsign-sum union (ADR-0001), clip → DFS →
+ *                  per-surface dispatch + bisection → afterDispatch
+ *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
+ *                  count), refine.ts (bisection, runtime Loop), traverse.ts
+ *                  (binary-heap DFS, runtime Loop)
+ *   parts.ts     — buildRtParts(): constructs all of the above and the
+ *                  pre-wired intersectAll() pipeline
+ *   material.ts  — MaterialParams (front/back uniform sets)
+ *   types.ts     — Vec3Node / NormalizedVec3Node / NormalizedRay brands
+ *
+ * Invariants: degree N is a build-time JS constant — everything N-dependent
+ * is unrolled in JS; no dynamic array indexing; control flow only inside a
  * caller's Fn body (see AGENTS.md). The runtime loops are the DFS traversal
- * and the bisection refinement; the bisection's maxIterations is a build-time
- * number (structural) while its tolerance is a runtime uniform (value-level).
+ * and the bisection refinement; the bisection's maxIterations is a
+ * build-time number (structural) while its tolerance is a runtime uniform
+ * (value-level).
  */
 
-export { buildRootFinderTSL } from "./finder";
+export { buildRtParts } from "./parts";
 export type {
-  RootFinder,
-  RootFinderConfig,
-  SurfaceEval,
-  SurfaceFinderConfig,
-} from "./finder";
+  RtParts,
+  RtPartsConfig,
+  RtSurfaceInput,
+  RtSurfacePart,
+} from "./parts";
+export { makeIntersector } from "./intersect";
+export type {
+  Intersector,
+  IntersectorConfig,
+  IntersectOptions,
+  IntersectSurface,
+  SurfaceIntersectionDesc,
+} from "./intersect";
 export { clipToUnitSphere } from "./clip";
 export type { ClipResult } from "./clip";
-export { makeSignCounter } from "./isolate";
-export { makeBisector } from "./refine";
-export { gets, next, traverseIntervals } from "./traverse";
-export type { TraverseOpts } from "./traverse";
-export { boxLocalRay } from "./ray";
+export { makeSignCounter } from "./intersect/isolate";
+export { makeBisector } from "./intersect/refine";
+export { gets, next, traverseIntervals } from "./intersect/traverse";
+export type { TraverseOpts } from "./intersect/traverse";
+export { buildRay } from "./ray";
 export type { BoxLocalRay } from "./ray";
-export { faceForwardNormal } from "./normal";
-export { makeHitShader, makeCompositeHitShader } from "./shade";
-export type { HitShader, CompositeHitShader } from "./shade";
-export { AMBIENT, DEFAULT_LIGHTS, buildLightsNode } from "./lights";
-export type { DirLight, HitLighting } from "./lights";
+export { makeEvaluators } from "./evaluator";
+export type { SurfaceEvaluators } from "./evaluator";
+export {
+  AMBIENT,
+  DEFAULT_LIGHTS,
+  buildLightsNode,
+  makeCompositor,
+  makeSurfaceShade,
+} from "./shade";
+export type {
+  Compositor,
+  DirLight,
+  HitLighting,
+  ShadeInput,
+  SurfaceShade,
+} from "./shade";
 export { MaterialParams } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
 export type {
