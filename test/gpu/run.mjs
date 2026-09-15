@@ -10,6 +10,7 @@ import { createServer } from "vite";
 import puppeteer from "puppeteer";
 import { CASES } from "./cases.mjs";
 import { BISECTOR_CASES } from "./bisector-cases.mjs";
+import { SIGNCOUNTER_CASES } from "./signcounter-cases.mjs";
 
 let failed = 0;
 function check(name, cond) {
@@ -126,6 +127,35 @@ try {
       check(
         `bisector: ${c.name}: t=${c.want} (got ${got.toFixed(6)})`,
         Math.abs(got - c.want) <= c.tol,
+      );
+    }
+    console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
+    process.exitCode = failed === 0 ? 0 : 1;
+  }
+
+  // --- sign counter Fn in isolation (test/gpu/signcounter.html) ---
+  await page.goto(`http://localhost:${port}/test/gpu/signcounter.html`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.status !== undefined,
+    { timeout: 120_000 },
+  );
+  const sstatus = await page.evaluate(
+    () => document.documentElement.dataset.status,
+  );
+  if (sstatus !== "rendered") {
+    console.error("signcounter page status:", sstatus);
+    process.exitCode = 1;
+  } else {
+    const sresults = await page.evaluate(() => window.__signCounterResults);
+    for (const c of SIGNCOUNTER_CASES) {
+      const got = sresults?.[c.name];
+      check(`signcounter: ${c.name} (ran)`, got !== undefined);
+      if (got === undefined) continue;
+      check(
+        `signcounter: ${c.name}: count=${c.want} (got ${got})`,
+        Math.abs(got - c.want) < 0.5,
       );
     }
     console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
