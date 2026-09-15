@@ -9,6 +9,7 @@
 import { createServer } from "vite";
 import puppeteer from "puppeteer";
 import { CASES } from "./cases.mjs";
+import { BISECTOR_CASES } from "./bisector-cases.mjs";
 
 let failed = 0;
 function check(name, cond) {
@@ -97,6 +98,35 @@ try {
           }
         }
       }
+    }
+    console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
+    process.exitCode = failed === 0 ? 0 : 1;
+  }
+
+  // --- bisector Fn in isolation (test/gpu/bisector.html) ---
+  await page.goto(`http://localhost:${port}/test/gpu/bisector.html`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.status !== undefined,
+    { timeout: 120_000 },
+  );
+  const bstatus = await page.evaluate(
+    () => document.documentElement.dataset.status,
+  );
+  if (bstatus !== "rendered") {
+    console.error("bisector page status:", bstatus);
+    process.exitCode = 1;
+  } else {
+    const bresults = await page.evaluate(() => window.__bisectorResults);
+    for (const c of BISECTOR_CASES) {
+      const got = bresults?.[c.name];
+      check(`bisector: ${c.name} (ran)`, got !== undefined);
+      if (got === undefined) continue;
+      check(
+        `bisector: ${c.name}: t=${c.want} (got ${got.toFixed(6)})`,
+        Math.abs(got - c.want) <= c.tol,
+      );
     }
     console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
     process.exitCode = failed === 0 ? 0 : 1;
