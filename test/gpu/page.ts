@@ -109,7 +109,7 @@ async function main() {
       // The contributing surface index flows value-level through the shade
       // fold: each surface reports its JS index as the alpha channel, the
       // intersector select()s the contributor's, and the dispatch-free
-      // afterDispatch writes the root row (t, point, surface) to the buffer.
+      // onRoot writes the root row (t, point, surface) to the buffer.
       intersector.intersect(
         ray,
         evaluators.map((evalF, i) => ({
@@ -129,7 +129,7 @@ async function main() {
         })),
         {
           bounds: { l: boundL, u: boundU },
-          afterDispatch: (t, input) => {
+          onRoot: (t, input) => {
             const p = ray.at(t);
             If(count.lessThan(MAX_ROOTS), () => {
               const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());

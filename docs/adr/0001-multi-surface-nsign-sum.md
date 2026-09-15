@@ -33,10 +33,10 @@ one), `cnt > 1` descends.
   the per-interval classification sums the K Bernstein sign counts. The DFS
   order is already front-to-back, so hits emit in the right order with no
   merge step at all. The contributing-surface index makes `cnt == 1`
-  intervals attributable: bisection and shading run on that surface only.
-  All K-sum logic lives in closures inside `finder.find`; the DFS traversal
-  (`traverse.ts`) is untouched, and there are no cursors, phases, or
-  scheduler state.
+  intervals attributable: refinement and shading run on that surface only.
+  The DFS traversal (`traverse.ts`) takes one `{boundRoots, refine}` root
+  finder per surface and owns the sum, contributor, and refine dispatch
+  itself — there are no cursors, phases, or scheduler state.
 
 ## Consequences
 

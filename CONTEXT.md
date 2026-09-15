@@ -12,12 +12,13 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
   discriminant → Bernstein sign count → bisection → heap-index DFS
   (`src/rt/`). The only consumer is the TSL shader path.
-  Interface: `buildRootFinder({degree, nodes, B, B3, vec3}) → finder`;
-  `finder.find(ray, F, {bounds?}, onHit)` — front-to-back; `onHit` returns a
-  stop flag (truthy ends traversal).
+  Interface: `makeIntersector({tolerance, maxIterations}) → intersector`;
+  `intersector.intersect(ray, surfaces, {bounds?, onRoot?})` — front-to-back;
+  `onRoot(t, input)` consumes each accepted root and returns a stop flag
+  (truthy ends traversal).
 - **shading** — per-hit normal orientation, PBR lighting, and front-to-back
   premultiplied over-compositing with opacity-saturation early-out
-  (`src/rt/shade.ts`, `onHit`).
+  (`src/rt/shade.ts`, wired via `onRoot`).
 - **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
   material renders on. It is the rasterization mask and the transform handle:
   the ray tracer runs in box-local space, so transforming the box transforms
@@ -49,24 +50,23 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   degree).
 - **active row** — the currently selected surface in the list. Preset picks and
   the reference-sphere material bind target it.
-- **cursor** — a surface's position in the binary interval tree of the clipped
-  ray segment `[l,u]`: a heap index plus that surface's state. Each surface
-  walks its own cursor independently.
-- **root budget** — a surface's Bernstein sign count on its current interval,
-  an upper bound on roots there. When it reads 0 the surface prunes that
-  subtree (never re-searched); this is the per-surface empty-region skip.
-- **isolate phase** — a cursor's first phase: subdivide by sign count while the
-  count is > 1, prune on 0. Pays N+1 samples per node.
-- **refine phase** — a cursor's second phase, entered the instant its count
-  reads exactly 1 (a genuine bracket): classical bisection, one midpoint sample
-  per level, against the reference sign frozen at the flip. Cheaper than
-  re-running the sign count down the bracket.
-- **front-most scheduler** — the driver that descends the smallest-left-edge
-  unresolved interval across all surfaces, so hits are emitted in global
-  front-to-back order structurally (subdivision disambiguates overlapping
-  roots) rather than by post-sorting. Fires `onHit` when a bracket is narrower
-  than `tolerance`; on sub-tolerance width with several surfaces still
-  participating (tangency/crossing) it emits all of them in surface order.
-- **evaluator factory** — the per-degree cache `N → (Fray) → nsign` that builds
-  the Bernstein sign-count subgraph once per distinct degree and shares it
-  across same-degree surfaces (degree-dependent work stays unrolled in JS).
+- **root finder** — one surface's interval pair `{boundRoots, refine}` passed
+  to `traverseIntervals` (`src/rt/intersect/traverse.ts`): `boundRoots(a,b)`
+  bounds the root count on an interval (the Bernstein sign count,
+  `isolate.ts`), `refine(a,b)` converges a bracketed root (bisection,
+  `refine.ts`, a TSL Fn). All K-unrolled in JS — no dynamic indexing.
+- **nsign-sum** — the multi-surface classification (ADR-0001): each DFS
+  interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` over the K surfaces plus the
+  last-positive contributor index. `cnt == 0` prunes the subtree, `cnt > 1`
+  subdivides, `cnt == 1` refines the contributing surface.
+- **contributor** — the last surface index whose per-interval count was
+  positive. On `cnt == 1` it unambiguously picks the surface to refine and
+  shade; overlapping/tangent roots at sub-tolerance width resolve in reverse
+  surface order (last contributor wins — accepted v1 limitation).
+- **front-to-back order** — falls out of the heap-index DFS: intervals are
+  visited near-to-far and the nsign-sum never reorders them, so transparent
+  compositing needs no merge or sort step.
+- **per-degree unrolling** — each surface's `boundRoots` is emitted with its
+  own Nᵢ/nodes/B matrix (build-time constants), so surfaces of different
+  degrees (including per-surface `approxDegree` fallbacks) sum without
+  interaction.

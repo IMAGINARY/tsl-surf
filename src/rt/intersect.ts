@@ -68,15 +68,15 @@ export interface IntersectOptions {
    *  clusters, so the cap grows with K. */
   maxSteps?: number;
   /**
-   * Runs once per accepted root with the bisected t and the folded shade
-   * input (the contributing surface's, picked value-level via select()),
-   * AFTER the per-surface dispatch, outside every branch. This is where
-   * dispatch-free hit processing lives (the single lighting evaluation +
-   * compositing). The returned stop flag ends the traversal when true (e.g.
-   * accumulated opacity saturated). When NO surface carries a `shade`
-   * callback the dispatch folds nothing and `input` is `null`.
+   * Runs once per accepted root with the refined t and the folded shade
+   * input (the contributing surface's, picked value-level via select()) —
+   * outside every dispatch branch. This is where dispatch-free hit
+   * processing lives (the single lighting evaluation + compositing). The
+   * returned stop flag ends the traversal when true (e.g. accumulated
+   * opacity saturated). When NO surface carries a `shade` callback nothing
+   * is folded, `input` is `null`, and the hook is never consulted.
    */
-  afterDispatch?: (t: TSLNode, input: ShadeInput | null) => Node<"bool">;
+  onRoot?: (t: TSLNode, input: ShadeInput | null) => Node<"bool">;
 }
 
 export interface IntersectorConfig {
@@ -109,15 +109,16 @@ function foldShadeInput(
  * surfaces → per-surface bisection refinement (intersect/refine.ts) →
  * binary-heap DFS traversal (intersect/traverse.ts).
  *
- * The multi-surface scheme is the nsign-sum of ADR-0001: each DFS interval
- * computes `cnt = Σᵢ nsignᵢ(a,b)` plus the last surface index with a positive
- * count (both unrolled in JS over K). `cnt == 0` prunes, `cnt > 1` descends,
- * `cnt == 1` runs the unrolled `If(contributor == i)` dispatch — the
- * contributing surface's bisector refines the root, then the per-surface
- * shade inputs (pure value math, evaluated unconditionally) are select()ed
- * by the contributor — and finally `afterDispatch` consumes the hit
- * (dispatch-free). The sum
- * carries non-contributing surfaces: a surface with nsignᵢ == 0 on an
+ * The multi-surface scheme is the nsign-sum of ADR-0001, wired as one
+ * `{boundRoots, refine}` RootFinder per surface (traverse.ts): each DFS
+ * interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last surface index
+ * with a positive count (both unrolled in JS over K). `cnt == 0` prunes,
+ * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
+ * dispatch — the contributing surface's refiner produces the root — and
+ * `onRoot(t, input)` consumes it (dispatch-free): the per-surface shade
+ * inputs (pure value math, evaluated unconditionally) are select()ed by the
+ * contributor and handed over folded. The sum
+ * carries non-contributing surfaces: a surface with boundRootsᵢ == 0 on an
  * interval is never re-searched in that subtree. Sub-tolerance overlapping
  * roots resolve in reverse surface order (last contributor wins — accepted
  * v1 limitation).
@@ -152,40 +153,22 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
       const maxSteps =
         opts.maxSteps ?? Math.min((totalDegree + (K - 1) * 8) * 8, 160);
 
-      // Per-surface sign counters and bisectors (closures, unrolled per
-      // surface below; the ray composition p(t) happens once per evaluator).
-      const nsigns = surfaces.map((s) =>
-        makeSignCounter(s.p, s.desc.degree, s.desc.nodeType),
-      );
-      const bisectors = surfaces.map((s) =>
-        makeBisector(s.p, tolerance, maxIterations),
-      );
-
-      // nsign-sum over the K surfaces: cnt = Σᵢ nsignᵢ(a,b), with
-      // contributor = the last surface whose gated count was positive.
-      // Disabled surfaces contribute 0 (value-level). All JS-unrolled over K.
-      const contributor = float(-1).toVar();
-      const anyShade = surfaces.some((s) => s.shade);
-      const nsignSum = (a: TSLNode, b: TSLNode): TSLNode => {
-        const lastIdx = float(-1).toVar();
-        let cnt: TSLNode = float(0);
-        for (let i = 0; i < K; i++) {
-          const c = select(
-            surfaces[i].enabled,
-            nsigns[i](a, b),
+      // Per-surface root finders (concept-named in traverse.ts):
+      // boundRoots = the Bernstein sign count gated by the value-level
+      // enable flag (disabled surfaces contribute 0 to the per-interval
+      // sum, so they are never the contributor), refine = the bisector Fn.
+      // The ray composition p(t) happens once per evaluator.
+      const finders = surfaces.map((s) => ({
+        boundRoots: (a: TSLNode, b: TSLNode): TSLNode =>
+          select(
+            s.enabled,
+            makeSignCounter(s.p, s.desc.degree, s.desc.nodeType)(a, b),
             float(0),
-          ).toVar();
-          cnt = cnt.add(c);
-          If(c.greaterThan(0.5), () => {
-            lastIdx.assign(float(i));
-          });
-        }
-        // Stash the contributor for the dispatch: traverse evaluates nsign
-        // once per interval and (on cnt == 1) bisects the same interval, so
-        // this var survives — the dispatch closure re-reads it.
-        contributor.assign(lastIdx);
-        return cnt;
-      };
+          ),
+        refine: makeBisector(s.p, tolerance, maxIterations),
+      }));
+
+      const anyShade = surfaces.some((s) => s.shade);
 
       const { l, u, valid } = clipToUnitSphere(ray);
       // clamp the sphere interval to the caller's bounds (absent side = clip
@@ -197,17 +180,8 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
         traverseIntervals(
           lEff,
           uEff,
-          nsignSum,
-          (a, b) => {
-            // Unrolled dispatch over the K bisectors (no dynamic indexing,
-            // invariant 2): bisect the contributing surface — control flow
-            // + Fn calls share the branch, which is safe.
-            const t = float(0).toVar();
-            for (let i = 0; i < K; i++) {
-              If(contributor.equal(float(i)), () => {
-                t.assign(bisectors[i](a, b));
-              });
-            }
+          finders,
+          (t, contributor) => {
             // The shade-input fold is NOT branch-scoped: each surface's
             // shade() is pure value math (AGENTS.md: branch-safe), evaluated
             // unconditionally and select()ed by the contributor — a
@@ -227,20 +201,9 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
                 );
               }
             }
-            return { t, payload: input };
+            return opts.onRoot?.(t, input) ?? bool(false);
           },
-          {
-            maxSteps,
-            afterDispatch: opts.afterDispatch as
-              | ((t: TSLNode, payload: ShadeInput | null) => Node<"bool">)
-              | undefined,
-          },
-          (t) => {
-            // Hit consumer without afterDispatch: nothing dispatch-free to
-            // do — the search simply continues until the DFS exhausts.
-            void t;
-            return bool(false);
-          },
+          { maxSteps },
         );
       });
     },

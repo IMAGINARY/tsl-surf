@@ -13,8 +13,8 @@
  *                  branch-safe shade.fold(), and the compositor
  *                  (hold/apply: one lighting emission per fragment)
  *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled,
- *                  onHit}], opts) — nsign-sum union (ADR-0001), clip → DFS →
- *                  per-surface dispatch + bisection → afterDispatch
+ *                  shade}], opts) — nsign-sum union (ADR-0001), clip → DFS →
+ *                  per-surface dispatch + refinement → onRoot
  *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
  *                  count), refine.ts (bisection, runtime Loop), traverse.ts
  *                  (binary-heap DFS, runtime Loop)
@@ -51,7 +51,7 @@ export type { ClipResult } from "./clip";
 export { makeSignCounter } from "./intersect/isolate";
 export { makeBisector } from "./intersect/refine";
 export { gets, next, traverseIntervals } from "./intersect/traverse";
-export type { TraverseOpts } from "./intersect/traverse";
+export type { RootFinder, TraverseOpts } from "./intersect/traverse";
 export { buildRay } from "./ray";
 export type { BoxLocalRay } from "./ray";
 export { makeEvaluators } from "./evaluator";

@@ -76,7 +76,7 @@ export interface RtSurfacePart extends SurfaceEvaluators {
  * - `compositor` — the shared premultiplied front-to-back accumulator and
  *   the ONE stock lighting evaluation (see shade.ts: a second context or a
  *   branch-scoped `shade` read renders black)
- * - `intersector` — `intersect(ray, [{desc, p(t), enabled, onHit}], opts)`,
+ * - `intersector` — `intersect(ray, [{desc, p(t), enabled, shade}], opts)`,
  *   the nsign-sum union (ADR-0001), roots front-to-back
  * - `intersectAll(ray, opts)` — the pre-wired standard pipeline (below)
  *
@@ -91,14 +91,11 @@ export interface RtParts {
   intersector: Intersector;
   /**
    * The standard hit pipeline over all configured surfaces. Per accepted
-   * root:
-   *
-   *   1. dispatch (branch-local, pre-bisection): the contributing surface's
-   *      `shade.fold(point)` assigns the per-hit input vars
-   *   2. `afterDispatch` (dispatch-free, post-bisection): ONE
-   *      `compositor.apply` reads the shared lighting context with the
-   *      folded inputs, composites the hit, and returns the
-   *      opacity-saturation stop flag
+   * root the traversal refines the contributing surface (branch-local
+   * dispatch), then `onRoot` runs dispatch-free: the per-surface shade
+   * inputs are select()ed by the contributor into one folded input and ONE
+   * `compositor.apply` reads the shared lighting context, composites the
+   * hit, and returns the opacity-saturation stop flag.
    *
    * The stock lighting context is read exactly once per hit, always outside
    * the dispatch branches — a branch-scoped read would leave later branches
@@ -160,7 +157,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
       })),
       {
         ...opts,
-        afterDispatch: (t, input) => comp.apply(r.at(t), input!),
+        onRoot: (t, input) => comp.apply(r.at(t), input!),
       },
     );
   };

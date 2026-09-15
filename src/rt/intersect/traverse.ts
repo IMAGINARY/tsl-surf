@@ -27,50 +27,50 @@ export function next(id: TSLNode): TSLNode {
   return r;
 }
 
-export interface TraverseOpts<T = TSLNode> {
+export interface TraverseOpts {
   /** DFS step cap. */
   maxSteps: number;
-  /**
-   * Runs once per accepted root, AFTER the caller's dispatch fragment, with
-   * the bisected t and the payload the dispatch folded (e.g. the per-hit
-   * shade input — picked value-level via select()s, so it is valid outside
-   * the dispatch branches). This hook performs the dispatch-free part of
-   * hit processing (the single stock lighting evaluation, which cannot be
-   * emitted inside a branch). The returned stop flag ends the traversal
-   * when true.
-   */
-  afterDispatch?: (t: TSLNode, payload: T) => Node<"bool">;
+}
+
+/**
+ * One surface's root-finding pair, concept-named: `boundRoots` bounds the
+ * number of roots on an interval (implemented by the Bernstein sign count
+ * in isolate.ts), `refine` converges a bracketed root (implemented by
+ * bisection in refine.ts, a TSL Fn — structurally branch-safe).
+ */
+export interface RootFinder {
+  boundRoots: (a: TSLNode, b: TSLNode) => TSLNode;
+  refine: (a: TSLNode, b: TSLNode) => TSLNode;
 }
 
 /**
  * DFS over the clipped interval [l,u] using binary-heap interval indices — a
  * runtime loop over TSL Vars (AGENTS.md invariant 1: everything
  * degree-dependent is unrolled in JS; the other runtime loop is the bisection
- * in refine.ts). Traversal is always front-to-back (near to far). `nsign`
- * isolates, `bisect` refines; `onHit` fires once per accepted root and
- * returns a stop flag — true ends the traversal (e.g. accumulated opacity
- * saturated), false continues the DFS.
+ * in refine.ts). Traversal is always front-to-back (near to far).
  *
- * Single-surface callers pass one surface's sign count and bisector. The
- * multi-surface union (ADR-0001) passes the nsign-SUM over all surfaces as
- * `nsign` and a last-contributor dispatch as `bisect` — the sum, contributor
- * var, and dispatch all live in closures built by `makeIntersector`
- * (../intersect.ts), which also passes `afterDispatch` for the
- * dispatch-free part of hit processing. `bisect` returns the refined root
- * plus a payload (the folded shade input) handed straight to afterDispatch.
+ * Multi-surface union (ADR-0001): each interval computes the per-finder
+ * counts `cᵢ = finders[i].boundRoots(a,b)` (JS-unrolled over K, invariant 2),
+ * `cnt = Σ cᵢ`, and the last positive contributor. `cnt == 0` prunes,
+ * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
+ * dispatch — the contributing finder's `refine` produces the root t — and
+ * `onRoot(t, contributor)` consumes it, returning a stop flag (true ends the
+ * traversal, e.g. accumulated opacity saturated). `onRoot` runs OUTSIDE the
+ * dispatch branches, so branch-unsafe work (the single stock lighting
+ * evaluation) belongs there.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.
  */
-export function traverseIntervals<T = TSLNode>(
+export function traverseIntervals(
   l: TSLNode,
   u: TSLNode,
-  nsign: (a: TSLNode, b: TSLNode) => TSLNode,
-  bisect: (a: TSLNode, b: TSLNode) => { t: TSLNode; payload: T },
-  opts: TraverseOpts<T>,
-  onHit: (t: TSLNode) => Node<"bool">,
+  finders: readonly RootFinder[],
+  onRoot: (t: TSLNode, contributor: TSLNode) => Node<"bool">,
+  opts: TraverseOpts,
 ): void {
-  const { maxSteps, afterDispatch } = opts;
+  const { maxSteps } = opts;
+  const K = finders.length;
   const id = float(1.0).toVar();
   Loop(maxSteps, () => {
     If(id.greaterThan(0.0), () => {
@@ -80,14 +80,30 @@ export function traverseIntervals<T = TSLNode>(
       const a = l.add(rangeLU.mul(id.add(0.0).div(s).sub(1.0))).toVar();
       const b = l.add(rangeLU.mul(id.add(1.0).div(s).sub(1.0))).toVar();
 
-      const cnt = nsign(a, b);
+      // Per-finder counts + last positive contributor (unrolled over K).
+      const contributor = float(-1).toVar();
+      let cnt: TSLNode = float(0);
+      for (let i = 0; i < K; i++) {
+        const c = finders[i].boundRoots(a, b).toVar();
+        cnt = cnt.add(c);
+        If(c.greaterThan(0.5), () => {
+          contributor.assign(float(i));
+        });
+      }
+
       If(cnt.greaterThan(0.5).and(cnt.lessThan(1.5)), () => {
-        // bisect refines the bracketed root; when afterDispatch is set the
-        // caller's dispatch ran inside `bisect` and this hook does the
-        // dispatch-free hit processing with the folded payload — otherwise
-        // onHit is the hit consumer directly.
-        const { t, payload } = bisect(a, b);
-        const stop = afterDispatch ? afterDispatch(t, payload) : onHit(t);
+        // Unrolled dispatch over the K refiners (no dynamic indexing,
+        // invariant 2): refine the contributing surface's root. The
+        // refiners are TSL Fns — function-local state, structurally
+        // branch-safe.
+        const t = float(0).toVar();
+        for (let i = 0; i < K; i++) {
+          If(contributor.equal(float(i)), () => {
+            t.assign(finders[i].refine(a, b));
+          });
+        }
+        // onRoot runs branch-free, after the dispatch.
+        const stop = onRoot(t, contributor);
         // stop flag set: end traversal; else continue DFS
         id.assign(select(stop, float(0.0), next(id)));
       })

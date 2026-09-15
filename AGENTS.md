@@ -92,14 +92,15 @@ its internal accumulator resets, and the second read's `outgoingLight` sums
 post-reset (zero) accumulators → black surface (verified in generated WGSL).
 Likewise, reading `shade` inside a per-surface dispatch branch
 (`If(contributor == i)`) scopes its first emission inside branch 0 and
-leaves later branches stale. The intersector (`src/rt/intersect.ts`)
+leaves later branches stale. The traversal (`src/rt/intersect/traverse.ts`)
 therefore splits hit processing: the `If(contributor == i)` dispatch does
-ONLY the bisection (control flow + Fn calls share the branch safely) and
-each surface's `shade(t, point)` callback — PURE value math (gradient +
-front/back material select) evaluated UNCONDITIONALLY per surface and
-`select()`ed by the contributor — hands the folded input to the
-dispatch-free `afterDispatch(t, input)` hook, which performs the single
-`compositor.apply` read per hit. Do NOT call `evalGrad`/`compileProgram`
+ONLY the refinement (the refiners are TSL Fns — function-local state,
+structurally branch-safe) and each surface's `shade(t, point)` callback —
+PURE value math (gradient + front/back material select) evaluated
+UNCONDITIONALLY per surface and `select()`ed by the contributor — hands the
+folded input to the dispatch-free `onRoot(t, input)` hook
+(`src/rt/intersect.ts`), which performs the single `compositor.apply` read
+per hit. Do NOT call `evalGrad`/`compileProgram`
 inside an `If` branch and assign the result to an outer var: the TSL
 builder's var stack is not branch-scoped, so the defs `.toVar()`s the
 expression reads either leak (initialized on the path where the branch
@@ -345,15 +346,18 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `gets`/`next` heap helpers and the DFS (`intersect/traverse.ts`), composed
   by `intersect.ts` (`makeIntersector`, unrolled TSL emission, runs inside
   the caller's `Fn` body, fragment or compute context alike). Multi-surface
-  rendering uses the nsign-SUM over the K surfaces (ADR-0001): each DFS
-  interval computes `cnt = Σᵢ nsignᵢ(a,b)` plus the last-positive contributor
-  index, all unrolled over K in closures inside `intersect` —
-  `traverse.ts` stays untouched. `cnt == 1` bisects the contributing surface
+  rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
+  `{boundRoots, refine}` RootFinder per surface passed to
+  `traverseIntervals` (concept names; nsign and bisection are the concrete
+  implementations): each DFS
+  interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last-positive
+  contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
+  the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then folds the
   per-surface `shade(t, point)` inputs (pure value math, evaluated
   unconditionally per surface — never branch-scoped, see the lighting
   invariant above) by `select()`ing on the contributor and hands the folded
-  input to the dispatch-free `afterDispatch(t, input)` hook, which consumes
+  input to the dispatch-free `onRoot(t, input)` hook, which consumes
   the hit. Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU
@@ -372,7 +376,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `makeIntersector` (`rt/intersect.ts`)) and calls
   `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
   front-to-back, per-surface `shade.fold`s are `select()`ed by the
-  contributor into one input, and `afterDispatch` runs the single lighting
+  contributor into one input, and `onRoot` runs the single lighting
   evaluation per hit (premultiplied
   compositing, normals and view direction mapped to world space via
   `modelWorldMatrix.toMat3()`); a hit's stop flag (true once opacity
