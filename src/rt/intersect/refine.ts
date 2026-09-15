@@ -1,13 +1,18 @@
-import { Break, If, Loop, float } from "three/tsl";
+import { Break, Fn, If, Loop, float } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
 
 /**
- * Root refinement: bisect a bracketed root of F(ray(·)) on (a,b).
+ * Root refinement: bisect a bracketed root of F(ray(·)) on (a,b), returned
+ * as a TSL `Fn` (a real WGSL function). All internal state (`x0/x1/v0/m`)
+ * is function-local, so the bisector is branch-safe structurally: the
+ * per-surface dispatch (`If(contributor == i)` in intersect.ts) can call it
+ * without depending on builder var-stack behavior inside branches.
+ *
  * Runs as a runtime `Loop(maxIterations)` with an early `Break()` once the
  * bracket is tighter than `tolerance`. `maxIterations` is a build-time JS
  * number (structural — changing it recompiles the shader); `tolerance` is a
- * runtime float uniform (value-level). The `If`/`Loop`/`assign` control flow
- * runs inside the caller's Fn body (AGENTS.md invariant 3).
+ * runtime float uniform (value-level). The Fn call must happen inside the
+ * caller's Fn body (AGENTS.md invariant 3).
  *
  * maxIterations = 0 yields zero iterations: the initial midpoint is returned.
  */
@@ -16,7 +21,7 @@ export function makeBisector(
   tolerance: TSLNode,
   maxIterations: number,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
-  return (a, b) => {
+  return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
     const x0 = float(a).toVar();
     const x1 = float(b).toVar();
     const v0 = Fray(x0).toVar();
@@ -39,5 +44,5 @@ export function makeBisector(
       });
     });
     return m;
-  };
+  });
 }
