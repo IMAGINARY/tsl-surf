@@ -1,8 +1,9 @@
 import { abs, float, sign } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
 import {
-  buildInterpolation,
-  type NodeType,
+  generateNodes,
+  bernsteinInterpolationMatrix,
+  NodeType,
 } from "../../algorithm/interpolation";
 
 /**
@@ -25,7 +26,8 @@ export function makeSignCounter(
   N: number,
   nodeType: NodeType,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
-  const { nodes, B } = buildInterpolation(nodeType, N);
+  const nodes = generateNodes(nodeType, N);
+  const B = bernsteinInterpolationMatrix(nodes);
   return (a, b) => {
     const range = b.sub(a);
     const samples: TSLNode[] = [];

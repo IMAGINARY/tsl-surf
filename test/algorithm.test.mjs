@@ -20,7 +20,11 @@ import {
   differentiate,
   differentiateProgram,
 } from "../src/expression/differentiate.ts";
-import { buildInterpolation } from "../src/algorithm/interpolation.ts";
+import {
+  generateNodes,
+  bernsteinInterpolationMatrix,
+  NodeType,
+} from "../src/algorithm/interpolation.ts";
 import { casteljauEval } from "../src/algorithm/casteljau.ts";
 
 let failed = 0;
@@ -295,7 +299,8 @@ check(
 // --- Bernstein interpolation matrix round-trips polynomial values ---
 {
   const N = 3;
-  const { nodes, B } = buildInterpolation("equidistant", N);
+  const nodes = generateNodes(NodeType.equidistant, N);
+  const B = bernsteinInterpolationMatrix(nodes);
   check("cubic nodes count", nodes.length === N + 1);
   // random Bernstein coeffs -> sample at nodes -> B should recover coeffs
   const coeffs = [0.7, -1.3, 2.1, 0.4];

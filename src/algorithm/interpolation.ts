@@ -94,18 +94,3 @@ export function bernsteinInterpolationMatrix(nodes: number[]): number[][] {
   );
   return invert(A);
 }
-
-export interface InterpolationData {
-  degree: number;
-  nodes: number[]; // li, length degree + 1
-  B: number[][]; // (degree+1) × (degree+1)
-}
-
-export function buildInterpolation(
-  type: NodeType,
-  degree: number,
-): InterpolationData {
-  const nodes = generateNodes(type, degree);
-  const B = bernsteinInterpolationMatrix(nodes);
-  return { degree: nodes.length - 1, nodes, B };
-}
