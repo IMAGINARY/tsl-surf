@@ -1,4 +1,4 @@
-import { abs, float, sign } from "three/tsl";
+import { Fn, abs, float, sign } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
 import {
   generateNodes,
@@ -9,17 +9,19 @@ import {
 /**
  * Root isolation via the Bernstein sign count.
  *
- * `makeSignCounter(Fray, N, nodeType)` returns `nsign(a, b)`: the number of
- * sign changes of F(ray(·)) on (a,b), estimated by sampling F at the N+1
- * interpolation nodes, mapping the samples through the Bernstein interpolation
- * matrix B, and counting sign changes of the resulting coefficients. The
- * nodes and matrix are built here from N and the node type via
- * `buildInterpolation` (a per-surface build-time cost, same class as the
- * caller's rebuild). Exact for polynomials of degree ≤ N; a heuristic
- * classifier otherwise (bisection still refines on the true F).
+ * `makeSignCounter(Fray, N, nodeType)` returns `nsign(a, b)` as a TSL `Fn`
+ * (a real WGSL function): the number of sign changes of F(ray(·)) on (a,b),
+ * estimated by sampling F at the N+1 interpolation nodes, mapping the
+ * samples through the Bernstein interpolation matrix B, and counting sign
+ * changes of the resulting coefficients. The nodes and matrix are built
+ * here from N and the node type (a per-surface build-time cost, same class
+ * as the caller's rebuild). Exact for polynomials of degree ≤ N; a
+ * heuristic classifier otherwise (bisection still refines on the true F).
  *
- * Everything N-dependent is unrolled in JS into straight-line TSL (AGENTS.md
- * invariant 1); pure value math, no control flow — safe in any Fn body.
+ * Everything N-dependent is unrolled in JS into straight-line TSL inside
+ * the Fn body (AGENTS.md invariant 1); pure value math, no control flow —
+ * and as a Fn the count is a function CALL per DFS interval, not an inlined
+ * re-emission, so the intersector's nsign-sum calls stay compact in WGSL.
  */
 export function makeSignCounter(
   Fray: (t: TSLNode) => TSLNode,
@@ -28,7 +30,7 @@ export function makeSignCounter(
 ): (a: TSLNode, b: TSLNode) => TSLNode {
   const nodes = generateNodes(nodeType, N);
   const B = bernsteinInterpolationMatrix(nodes);
-  return (a, b) => {
+  return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
     const range = b.sub(a);
     const samples: TSLNode[] = [];
     for (let k = 0; k <= N; k++) {
@@ -53,5 +55,5 @@ export function makeSignCounter(
       cnt = cnt.add(abs(sign(poly[k]).sub(sign(poly[k - 1]))).mul(0.5));
     }
     return cnt;
-  };
+  });
 }
