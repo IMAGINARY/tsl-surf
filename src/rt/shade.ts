@@ -285,7 +285,8 @@ export function surfacePointNormal(
  * bound in `lighting`) and the side-selected material params. The stock
  * model runs in view space, so this converts the world-space normal and
  * derives the view direction from the hit's view-space position, assigns the
- * `overrideNodes` vars, then reads `lighting.shade`.
+ * `overrideNodes` vars, then reads `lighting.shade`; returns the hit's RGBA
+ * (shaded rgb + the hit's side-selected alpha).
  *
  * The read re-emits the context's accumulator resets and sums the current
  * var values, so call this exactly ONCE per hit and OUTSIDE any per-surface
@@ -295,7 +296,7 @@ export function shadeHit(
   lighting: HitLighting,
   geometry: HitGeometry,
   input: ShadeInput,
-): Node<"vec3"> {
+): Node<"vec4"> {
   const viewPos = cameraViewMatrix.mul(
     modelWorldMatrix.mul(vec4(geometry.point, 1.0)),
   );
@@ -306,7 +307,8 @@ export function shadeHit(
   lighting.diffuse.assign(input.diffuse);
   lighting.specular.assign(input.specular);
   lighting.roughness.assign(input.roughness);
-  return lighting.shade.toVar() as Node<"vec3">;
+  const shaded = lighting.shade.toVar() as Node<"vec3">;
+  return vec4(shaded, input.alpha) as Node<"vec4">;
 }
 
 /**
@@ -321,13 +323,12 @@ export function compositeHit(
   color: Node<"vec4">,
   hitDepth: Node<"float">,
   point: Vec3Node,
-  hitColor: Node<"vec3">,
-  alpha: Node<"float">,
+  hitColor: Node<"vec4">,
 ): Node<"bool"> {
   // premultiplied over-compositing, front-to-back: the hit contributes
   // α·(1−A_acc) against the accumulated alpha
-  const w = alpha.mul(color.a.oneMinus());
-  color.rgb.addAssign(hitColor.mul(w));
+  const w = hitColor.a.mul(color.a.oneMinus());
+  color.rgb.addAssign(hitColor.rgb.mul(w));
   color.a.addAssign(w);
 
   // clip-space depth of this hit: P · V · M · point
@@ -384,7 +385,7 @@ export function makeCompositor(
     apply(point, input) {
       const geometry = surfacePointNormal(point, input, viewDir);
       const hitColor = shadeHit(lighting, geometry, input);
-      return compositeHit(color, hitDepth, geometry.point, hitColor, input.alpha);
+      return compositeHit(color, hitDepth, geometry.point, hitColor);
     },
   };
 }
