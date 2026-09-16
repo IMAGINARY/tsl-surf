@@ -10,8 +10,10 @@
  *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
  *   shade.ts     — the shared stock lighting pipeline (lights() +
  *                  PhysicalLightingModel via overrideNodes), per-surface
- *                  branch-safe shade.fold(), and the compositor
- *                  (hold/apply: one lighting emission per fragment)
+ *                  branch-safe shade.fold(), and the split hit pipeline:
+ *                  surfacePointNormal (point + normal) → shadeHit (one
+ *                  lighting emission) → compositeHit (color + depth) →
+ *                  finalizeFragment (premultiplied → straight alpha)
  *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled,
  *                  shade}], opts) — nsign-sum union (ADR-0001), clip → DFS →
  *                  per-surface dispatch + refinement → onRoot
@@ -60,12 +62,17 @@ export {
   AMBIENT,
   DEFAULT_LIGHTS,
   buildLightsNode,
+  compositeHit,
+  finalizeFragment,
   makeCompositor,
   makeSurfaceShade,
+  shadeHit,
+  surfacePointNormal,
 } from "./shade";
 export type {
   Compositor,
   DirLight,
+  HitGeometry,
   HitLighting,
   ShadeInput,
   SurfaceShade,

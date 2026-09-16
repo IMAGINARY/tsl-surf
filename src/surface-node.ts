@@ -1,11 +1,11 @@
-import { Fn, vec4, depth, float } from "three/tsl";
+import { Fn, float } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { AmbientLight, DirectionalLight } from "three";
 import type { NodeType } from "./algorithm/interpolation";
-import { buildRtParts, type MaterialParams } from "./rt";
+import { buildRtParts, finalizeFragment, type MaterialParams } from "./rt";
 
 /** One surface of the union: its expression, gradient, defs, degree data,
  *  material, and value-level enable flag. */
@@ -70,15 +70,9 @@ export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
     // the search early.
     parts.intersectAll(nRay, { bounds: { l: float(0.0) } });
 
-    // overwrites the default positionView-based depth (setupDepth runs before
-    // the color node, so this later assignment wins); toStack required: bare
-    // assigns at Fn top level are not emitted
-    depth.assign(parts.compositor.hitDepth).toStack();
-
-    // convert premultiplied → straight alpha for standard transparent blending
-    const outA = parts.compositor.color.a;
-    const outRGB = parts.compositor.color.rgb.div(outA.max(1e-4));
-    return vec4(outRGB, outA);
+    // fragment color + depth: premultiplied → straight alpha and the nearest
+    // hit's clip-space depth written to the built-in depth output
+    return finalizeFragment(parts.compositor.color, parts.compositor.hitDepth);
   });
 
   return surfaceColor();

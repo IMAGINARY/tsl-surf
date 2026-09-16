@@ -1,6 +1,7 @@
 import {
   cameraProjectionMatrix,
   cameraViewMatrix,
+  depth,
   float,
   modelWorldMatrix,
   select,
@@ -253,6 +254,114 @@ export interface Compositor {
   apply(point: Vec3Node, input: ShadeInput): Node<"bool">;
 }
 
+/**
+ * The surface point and its face-forwarded unit normal at a hit — the
+ * geometry half of shading, independent of lighting. `point` is box-local
+ * (ray.at(t)); `worldNormal` is oriented toward the viewer so whichever side
+ * a ray strikes is lit consistently.
+ */
+export interface HitGeometry {
+  point: Vec3Node;
+  worldNormal: Node<"vec3">;
+}
+
+/**
+ * Point + normal for one hit. Pure value math (no `.toVar()`): safe to call
+ * inside a control-flow branch.
+ */
+export function surfacePointNormal(
+  point: Vec3Node,
+  input: ShadeInput,
+  viewDir: NormalizedVec3Node,
+): HitGeometry {
+  return {
+    point,
+    worldNormal: faceForwardNormal(input.worldGrad, viewDir),
+  };
+}
+
+/**
+ * ONE stock-lighting evaluation from the hit geometry, the lights (already
+ * bound in `lighting`) and the side-selected material params. The stock
+ * model runs in view space, so this converts the world-space normal and
+ * derives the view direction from the hit's view-space position, assigns the
+ * `overrideNodes` vars, then reads `lighting.shade`.
+ *
+ * The read re-emits the context's accumulator resets and sums the current
+ * var values, so call this exactly ONCE per hit and OUTSIDE any per-surface
+ * dispatch branch (see the Compositor doc / AGENTS.md).
+ */
+export function shadeHit(
+  lighting: HitLighting,
+  geometry: HitGeometry,
+  input: ShadeInput,
+): Node<"vec3"> {
+  const viewPos = cameraViewMatrix.mul(
+    modelWorldMatrix.mul(vec4(geometry.point, 1.0)),
+  );
+  lighting.normalView.assign(
+    cameraViewMatrix.transformDirection(geometry.worldNormal).normalize(),
+  );
+  lighting.viewDirView.assign(viewPos.xyz.negate().normalize());
+  lighting.diffuse.assign(input.diffuse);
+  lighting.specular.assign(input.specular);
+  lighting.roughness.assign(input.roughness);
+  return lighting.shade.toVar() as Node<"vec3">;
+}
+
+/**
+ * Composite one shaded hit into the premultiplied front-to-back accumulator
+ * and track the nearest clip-space depth. Front-to-back, so the hit
+ * contributes α·(1−A_acc) against the accumulated alpha *before* its own
+ * update. Returns the stop flag: true once accumulated opacity saturates
+ * (≥ 1 − ε), so opaque materials end the traversal at the first root and
+ * translucent ones early-out mid-DFS.
+ */
+export function compositeHit(
+  color: Node<"vec4">,
+  hitDepth: Node<"float">,
+  point: Vec3Node,
+  hitColor: Node<"vec3">,
+  alpha: Node<"float">,
+): Node<"bool"> {
+  // premultiplied over-compositing, front-to-back: the hit contributes
+  // α·(1−A_acc) against the accumulated alpha
+  const w = alpha.mul(color.a.oneMinus());
+  color.rgb.addAssign(hitColor.mul(w));
+  color.a.addAssign(w);
+
+  // clip-space depth of this hit: P · V · M · point
+  const clipPos = cameraProjectionMatrix
+    .mul(cameraViewMatrix)
+    .mul(modelWorldMatrix)
+    .mul(vec4(point, 1.0));
+  hitDepth.assign(hitDepth.min(clipPos.z.div(clipPos.w)));
+
+  // stop flag: accumulated opacity saturated (≥ 1 - ε)
+  const epsilon = 1.0 - 1e-2;
+  return color.a.greaterThanEqual(epsilon) as Node<"bool">;
+}
+
+/**
+ * Finalize the fragment: write the nearest hit depth to the built-in depth
+ * output and convert the premultiplied accumulator to straight alpha for the
+ * material's normal transparent blending.
+ *
+ * The depth write overwrites the default positionView-based depth (setupDepth
+ * runs before the color node, so this later assignment wins); `toStack` is
+ * required because bare assigns at Fn top level are not emitted.
+ */
+export function finalizeFragment(
+  color: Node<"vec4">,
+  hitDepth: Node<"float">,
+): Node<"vec4"> {
+  depth.assign(hitDepth).toStack();
+
+  const outA = color.a;
+  const outRGB = color.rgb.div(outA.max(1e-4));
+  return vec4(outRGB, outA) as Node<"vec4">;
+}
+
 export function makeCompositor(
   viewDir: NormalizedVec3Node,
   sceneLights: DirectionalLight[],
@@ -266,73 +375,16 @@ export function makeCompositor(
   // occludes the surface at the hit point, not at the box face
   const hitDepth = float(1.0).toVar();
 
-  const shade = ({
-    normalView,
-    viewDirView,
-    diffuse,
-    specular,
-    roughness,
-  }: {
-    normalView: Node<"vec3">;
-    viewDirView: Node<"vec3">;
-    diffuse: Node<"vec3">;
-    specular: Node<"vec3">;
-    roughness: Node<"float">;
-  }) => {
-    lighting.diffuse.assign(diffuse);
-    lighting.specular.assign(specular);
-    lighting.roughness.assign(roughness);
-    lighting.normalView.assign(normalView);
-    lighting.viewDirView.assign(viewDirView);
-    return lighting.shade.toVar();
-  };
-
   return {
     color,
     hitDepth,
+    // point/normal → lighting → compositing, in that order. The single stock
+    // lighting read lives in `shadeHit`; this method runs dispatch-free (the
+    // intersector's `onRoot`), so exactly one evaluation happens per hit.
     apply(point, input) {
-      // Assign the per-hit inputs, then read `lighting.shade` — ONE stock
-      // lighting evaluation for this hit (the read re-emits the context's
-      // accumulator resets and sums the current var values).
-
-      // the stock lighting model runs in view space: convert the world-space
-      // gradient normal, and derive the view-space view direction from the
-      // hit's view-space position
-      const worldNormal = faceForwardNormal(input.worldGrad, viewDir);
-      const viewPos = cameraViewMatrix.mul(
-        modelWorldMatrix.mul(vec4(point, 1.0)),
-      );
-
-      const normalView = cameraViewMatrix
-        .transformDirection(worldNormal)
-        .normalize();
-      const viewDirView = viewPos.xyz.negate().normalize();
-      const shadeParams = {
-        normalView,
-        viewDirView,
-        diffuse: input.diffuse,
-        specular: input.specular,
-        roughness: input.roughness,
-      };
-
-      const hitColor = shade(shadeParams);
-
-      // premultiplied over-compositing, front-to-back: the hit contributes
-      // α·(1−A_acc) against the accumulated alpha
-      const w = input.alpha.mul(color.a.oneMinus());
-      color.rgb.addAssign(hitColor.mul(w));
-      color.a.addAssign(w);
-
-      // clip-space depth of this hit: P · V · M · point
-      const clipPos = cameraProjectionMatrix
-        .mul(cameraViewMatrix)
-        .mul(modelWorldMatrix)
-        .mul(vec4(point, 1.0));
-      hitDepth.assign(hitDepth.min(clipPos.z.div(clipPos.w)));
-
-      // stop flag: accumulated opacity saturated (≥ 1 - ε)
-      const epsilon = 1.0 - 1e-2;
-      return color.a.greaterThanEqual(epsilon);
+      const geometry = surfacePointNormal(point, input, viewDir);
+      const hitColor = shadeHit(lighting, geometry, input);
+      return compositeHit(color, hitDepth, geometry.point, hitColor, input.alpha);
     },
   };
 }
