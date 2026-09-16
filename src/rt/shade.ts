@@ -266,6 +266,27 @@ export function makeCompositor(
   // occludes the surface at the hit point, not at the box face
   const hitDepth = float(1.0).toVar();
 
+  const shade = ({
+    normalView,
+    viewDirView,
+    diffuse,
+    specular,
+    roughness,
+  }: {
+    normalView: Node<"vec3">;
+    viewDirView: Node<"vec3">;
+    diffuse: Node<"vec3">;
+    specular: Node<"vec3">;
+    roughness: Node<"float">;
+  }) => {
+    lighting.diffuse.assign(diffuse);
+    lighting.specular.assign(specular);
+    lighting.roughness.assign(roughness);
+    lighting.normalView.assign(normalView);
+    lighting.viewDirView.assign(viewDirView);
+    return lighting.shade.toVar();
+  };
+
   return {
     color,
     hitDepth,
@@ -273,25 +294,33 @@ export function makeCompositor(
       // Assign the per-hit inputs, then read `lighting.shade` — ONE stock
       // lighting evaluation for this hit (the read re-emits the context's
       // accumulator resets and sums the current var values).
-      lighting.diffuse.assign(input.diffuse);
-      lighting.specular.assign(input.specular);
-      lighting.roughness.assign(input.roughness);
+
       // the stock lighting model runs in view space: convert the world-space
       // gradient normal, and derive the view-space view direction from the
       // hit's view-space position
       const worldNormal = faceForwardNormal(input.worldGrad, viewDir);
-      lighting.normalView.assign(
-        cameraViewMatrix.transformDirection(worldNormal).normalize(),
-      );
       const viewPos = cameraViewMatrix.mul(
         modelWorldMatrix.mul(vec4(point, 1.0)),
       );
-      lighting.viewDirView.assign(viewPos.xyz.negate().normalize());
+
+      const normalView = cameraViewMatrix
+        .transformDirection(worldNormal)
+        .normalize();
+      const viewDirView = viewPos.xyz.negate().normalize();
+      const shadeParams = {
+        normalView,
+        viewDirView,
+        diffuse: input.diffuse,
+        specular: input.specular,
+        roughness: input.roughness,
+      };
+
+      const hitColor = shade(shadeParams);
 
       // premultiplied over-compositing, front-to-back: the hit contributes
       // α·(1−A_acc) against the accumulated alpha
       const w = input.alpha.mul(color.a.oneMinus());
-      color.rgb.addAssign(lighting.shade.mul(w));
+      color.rgb.addAssign(hitColor.mul(w));
       color.a.addAssign(w);
 
       // clip-space depth of this hit: P · V · M · point
