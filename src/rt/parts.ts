@@ -6,12 +6,7 @@ import type { GenNode } from "../expression/ast";
 import { buildRay, type BoxLocalRay } from "./ray";
 import { makeEvaluators, type SurfaceEvaluators } from "./evaluator";
 import { clipToUnitSphere, type ClipResult } from "./clip";
-import {
-  makeCompositor,
-  makeSurfaceShade,
-  type Compositor,
-  type SurfaceShade,
-} from "./shade";
+import { makeCompositor, selectMaterial, type Compositor } from "./shade";
 import {
   makeIntersector,
   type Intersector,
@@ -19,7 +14,12 @@ import {
 } from "./intersect";
 import type { MaterialParams } from "./material";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay } from "./types";
+import {
+  normalizedVec3,
+  type NormalizedRay,
+  type NormalizedVec3Node,
+  type Vec3Node,
+} from "./types";
 
 /**
  * One surface of the union: everything the shader parts need — expression
@@ -59,10 +59,16 @@ export interface RtPartsConfig {
   maxIterations: number;
 }
 
-/** The per-surface parts: evaluator Fns plus the shade-input folder. */
+/** The per-surface parts: evaluator Fns plus the shade-values callback. */
 export interface RtSurfacePart extends SurfaceEvaluators {
-  /** Branch-safe shading inputs for this surface at a hit point. */
-  shade: SurfaceShade;
+  /** Branch-safe shade values for this surface at a box-local hit point. */
+  shade: (point: Vec3Node) => {
+    gradient: NormalizedVec3Node;
+    diffuse: Node<"vec3">;
+    specular: Node<"vec3">;
+    roughness: Node<"float">;
+    alpha: Node<"float">;
+  };
 }
 
 /**
@@ -72,7 +78,7 @@ export interface RtSurfacePart extends SurfaceEvaluators {
  * - `ray()` — box-local ray from the live camera + fragment position
  * - `clip(ray)` — unit-sphere clip (pure value math)
  * - `surfaces[i]` — per-surface `evalF`/`evalGrad` shader Fns plus the
- *   branch-safe `shade.fold(point)` (gradient + front/back material select)
+ *   branch-safe `shade(point)` values (gradient + front/back material select)
  * - `compositor` — the shared premultiplied front-to-back accumulator and
  *   the ONE stock lighting evaluation (see shade.ts: a second context or a
  *   branch-scoped `shade` read renders black)
@@ -118,22 +124,27 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
   // Lazily materialized on first use — always inside an active Fn body.
   let rayParts: BoxLocalRay | null = null;
   let compositor: Compositor | null = null;
-  let shades: SurfaceShade[] | null = null;
 
   const ray = (): BoxLocalRay => (rayParts ??= buildRay());
   const getCompositor = (): Compositor =>
     (compositor ??= makeCompositor(sceneLights, ambient));
-  const getShades = (): SurfaceShade[] => {
-    ray();
-    return (shades ??= surfaces.map((s, i) =>
-      makeSurfaceShade(s.material, evaluators[i].evalGrad, rayParts!.nViewDir),
-    ));
+
+  /**
+   * Per-surface shade values at a box-local hit point: the unit gradient plus
+   * the front/back side-selected material. Pure value math, branch-safe — the
+   * intersector select()s the contributor's values across surfaces.
+   */
+  const shadeAt = (i: number, point: Vec3Node) => {
+    const gradient = normalizedVec3(evaluators[i].evalGrad(point));
+    const isFront = gradient
+      .dot(ray().nViewDir)
+      .greaterThanEqual(0) as Node<"bool">;
+    return { gradient, ...selectMaterial(surfaces[i].material, isFront) };
   };
 
   const intersectAll = (r: NormalizedRay, opts: IntersectOptions = {}) => {
     const comp = getCompositor();
-    const surfaceShades = getShades();
-    const viewDir = rayParts!.nViewDir;
+    const viewDir = ray().nViewDir;
 
     intersector.intersect(
       r,
@@ -142,12 +153,12 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
         p: (t: TSLNode) => evaluators[i].evalF(r.at(t)),
         enabled: s.enabled,
         // Pure value math — the intersector select()s the contributing
-        // surface's input value-level, branch-free.
-        shade: (_t, point) => surfaceShades[i].fold(point),
+        // surface's values value-level, branch-free.
+        shade: (_t, point) => shadeAt(i, point),
       })),
       {
         ...opts,
-        onRoot: (t, input) => comp.apply(r.at(t), input!, viewDir),
+        onRoot: (t, shaded) => comp.apply(r.at(t), shaded, viewDir),
       },
     );
   };
@@ -158,7 +169,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     surfaces: evaluators.map((ev, i) => ({
       ...ev,
       get shade() {
-        return getShades()[i];
+        return (point: Vec3Node) => shadeAt(i, point);
       },
     })),
     get compositor() {

@@ -149,116 +149,61 @@ export function buildLightsNode(
 }
 
 /**
- * Surface normal from the expression gradient, oriented to face the viewer so
- * that whichever side of the surface a ray strikes is lit consistently.
+ * Orient a unit surface normal to face the viewer so that whichever side of
+ * the surface a ray strikes is lit consistently.
  *
- * `gradient` and `viewDir` must be in the same frame (any one — only their
- * directions matter); the returned unit normal is in that same frame.
+ * `gradient` must already be unit length and in the same frame as `viewDir`
+ * (any one — only their directions matter); the returned unit normal is in
+ * that same frame. Only the sign of `gradient·viewDir` is used, and the
+ * caller already derived the front/back side from that same dot — so the
+ * normalize/side work is not repeated here.
  */
 function faceForwardNormal(
-  gradient: Vec3Node,
+  gradient: NormalizedVec3Node,
   viewDir: NormalizedVec3Node,
 ): Node<"vec3"> {
-  const n = gradient.normalize();
-  // Flip when pointing away from the camera (n·v < 0).
-  const s = n.dot(viewDir).sign();
-  return n.mul(s);
-}
-
-/** The coordinate part of a surface's hit contribution, box-local. */
-export interface ShadeGradient {
-  /** Unit gradient at the hit (pre-face-flip), box-local. */
-  gradient: Vec3Node;
+  // Flip when pointing away from the camera (gradient·viewDir < 0).
+  const s = gradient.dot(viewDir).sign();
+  return gradient.mul(s);
 }
 
 /**
- * The frame-free material part of a surface's hit contribution. Colors,
- * roughness and opacity do not change with the geometric coordinate system,
- * so they are kept apart from `ShadeGradient`.
- */
-export interface ShadeMaterial {
-  /** The hit's side-selected diffuse albedo. */
-  diffuse: Node<"vec3">;
-  /** The hit's side-selected specular reflectance (F0). */
-  specular: Node<"vec3">;
-  /** The hit's side-selected roughness. */
-  roughness: Node<"float">;
-  /** The hit's side-selected opacity — the compositing weight source. */
-  alpha: Node<"float">;
-}
-
-/**
- * Everything one surface contributes to shading a hit, as pure value math —
- * safe to emit inside a control-flow branch (the intersector's per-surface
- * dispatch). The single stock lighting read happens AFTER the dispatch, in
- * `Compositor.apply`, because the lighting context cannot be evaluated twice
- * per fragment: re-reading `shade` re-emits its internal accumulator resets,
- * so a branch-local first read would leave later branches reading post-reset
- * (zero) accumulators → black surface (verified in generated WGSL).
+ * The side-selected material values for a hit: the front/back uniform sets
+ * picked value-level by the gradient-side sign test. Front/back sides are
+ * gradient-oriented: front = the side whose outward normal is ∇F; the test
+ * runs on the PRE-flip gradient (`faceForwardNormal` still orients the
+ * lighting normal; only the material pick uses the sign).
  *
- * Composite of the coordinate part (`geometry`, box-local — same frame as the
- * `fold` point) and the frame-free `material` part.
+ * Pure value math (no control flow, no dynamic indexing), so it is safe to
+ * emit inside the intersector's per-surface dispatch and select()ed across
+ * surfaces when the contributor is picked.
  */
-export interface ShadeInput {
-  geometry: ShadeGradient;
-  material: ShadeMaterial;
-}
-
-export interface SurfaceShade {
-  /**
-   * Compute this surface's shading inputs at `point` (box-local). Pure value
-   * math: one evalGrad call + the front/back material select. Branch-safe.
-   * Returns `ShadeInput` in box-local space (same frame as `point`).
-   */
-  fold(point: Vec3Node): ShadeInput;
-}
-
-/**
- * Per-surface shade factory: binds the surface's material and box-local
- * gradient evaluator to the shared box-local view direction. Front/back sides
- * are gradient-oriented: front = the side whose outward normal is ∇F; the
- * side test runs on the PRE-flip gradient (`faceForwardNormal` still orients
- * the lighting normal; only the material pick uses the sign).
- *
- * Frames: `evalGrad` and `viewDir` are box-local, and `fold` takes/returns
- * box-local values. The side test's sign is invariant under the rigid box
- * transform, so the gradient is never world-mapped here.
- */
-export function makeSurfaceShade(
+export function selectMaterial(
   material: MaterialParams,
-  evalGrad: (point: Vec3Node) => Vec3Node,
-  viewDir: NormalizedVec3Node,
-): SurfaceShade {
+  isFront: Node<"bool">,
+): {
+  diffuse: Node<"vec3">;
+  specular: Node<"vec3">;
+  roughness: Node<"float">;
+  alpha: Node<"float">;
+} {
   return {
-    fold(point) {
-      const gradient = evalGrad(point).normalize() as Vec3Node;
-      const isFront = gradient.dot(viewDir).greaterThanEqual(0);
-      return {
-        geometry: { gradient },
-        material: {
-          diffuse: select(
-            isFront,
-            material.diffuseColor,
-            material.backDiffuseColor,
-          ) as Node<"vec3">,
-          specular: select(
-            isFront,
-            material.f0,
-            material.backF0,
-          ) as Node<"vec3">,
-          roughness: select(
-            isFront,
-            material.roughness,
-            material.backRoughness,
-          ) as Node<"float">,
-          alpha: select(
-            isFront,
-            material.alpha,
-            material.backAlpha,
-          ) as Node<"float">,
-        },
-      };
-    },
+    diffuse: select(
+      isFront,
+      material.diffuseColor,
+      material.backDiffuseColor,
+    ) as Node<"vec3">,
+    specular: select(isFront, material.f0, material.backF0) as Node<"vec3">,
+    roughness: select(
+      isFront,
+      material.roughness,
+      material.backRoughness,
+    ) as Node<"float">,
+    alpha: select(
+      isFront,
+      material.alpha,
+      material.backAlpha,
+    ) as Node<"float">,
   };
 }
 
@@ -280,8 +225,8 @@ export interface Compositor {
    * accumulated opacity has saturated (≥ 1 − ε) — opaque materials saturate
    * on the first hit, translucent ones early-out mid-DFS.
    *
-   * Frames: `point`, `input` (coordinate part) and `viewDir` are box-local —
-   * the intersector's ray.at(t) and the box-local direction to the camera.
+   * Frames: `point`, `shaded.gradient` and `viewDir` are box-local — the
+   * intersector's ray.at(t) and the box-local direction to the camera.
    *
    * Reads `lighting.shade` — the stock lighting context — exactly ONCE.
    * Each read re-emits the context's accumulator resets and sums the current
@@ -292,53 +237,29 @@ export interface Compositor {
    */
   apply(
     point: Vec3Node,
-    input: ShadeInput,
+    shaded: {
+      gradient: NormalizedVec3Node;
+      diffuse: Node<"vec3">;
+      specular: Node<"vec3">;
+      roughness: Node<"float">;
+      alpha: Node<"float">;
+    },
     viewDir: NormalizedVec3Node,
   ): Node<"bool">;
 }
 
 /**
- * The surface point and its face-forwarded unit normal at a hit — the
- * geometry half of shading, independent of lighting. Space-generic: `point`
- * and `normal` are in ONE common frame chosen by the producer (box-local in
- * the standard pipeline, where `point` is ray.at(t)). `normal` is oriented
- * toward the viewer so whichever side a ray strikes is lit consistently.
- */
-export interface HitGeometry {
-  point: Vec3Node;
-  normal: Node<"vec3">;
-}
-
-/**
- * Point + normal for one hit. Pure value math (no `.toVar()`): safe to call
- * inside a control-flow branch.
- *
- * Frames: `point`, `gradient.gradient` and `viewDir` must be in the same
- * frame X; the returned `HitGeometry` is in X.
- */
-export function surfacePointNormal(
-  point: Vec3Node,
-  gradient: ShadeGradient,
-  viewDir: NormalizedVec3Node,
-): HitGeometry {
-  return {
-    point,
-    normal: faceForwardNormal(gradient.gradient, viewDir),
-  };
-}
-
-/**
  * ONE stock-lighting evaluation from the view-space hit geometry, the lights
- * (already bound in `lighting`) and the side-selected material params.
+ * (already bound in `lighting`) and the side-selected material values.
  *
  * Frames (the stock model runs in view space):
  * - `lighting` must be in view space — the assigned `normal`/`viewDir` are
  *   read by `PhysicalLightingModel` as view-space quantities.
- * - `geometry` must be in view space too: `point` is the view-space position
- *   (the view camera sits at the origin, so the view direction is
+ * - `point`/`normal` must be in view space too: `point` is the view-space
+ *   position (the view camera sits at the origin, so the view direction is
  *   `-normalize(point)`). The box → view map happens in `Compositor.apply`,
  *   outside this function.
- * - `lightingMaterial`/`material` are frame-free.
+ * - the material values are frame-free.
  *
  * Assigns the `overrideNodes` vars, then reads `lighting.shade`; returns the
  * hit's RGBA (shaded rgb + the hit's side-selected alpha).
@@ -349,17 +270,21 @@ export function surfacePointNormal(
  */
 export function shadeHit(
   lighting: HitLighting,
-  geometry: HitGeometry,
+  point: Vec3Node,
+  normal: Node<"vec3">,
   lightingMaterial: LightingMaterial,
-  material: ShadeMaterial,
+  diffuse: Node<"vec3">,
+  specular: Node<"vec3">,
+  roughness: Node<"float">,
+  alpha: Node<"float">,
 ): Node<"vec4"> {
-  lighting.normal.assign(geometry.normal);
-  lighting.viewDir.assign(geometry.point.negate().normalize());
-  lightingMaterial.diffuse.assign(material.diffuse);
-  lightingMaterial.specular.assign(material.specular);
-  lightingMaterial.roughness.assign(material.roughness);
+  lighting.normal.assign(normal);
+  lighting.viewDir.assign(point.negate().normalize());
+  lightingMaterial.diffuse.assign(diffuse);
+  lightingMaterial.specular.assign(specular);
+  lightingMaterial.roughness.assign(roughness);
   const shaded = lighting.shade.toVar() as Node<"vec3">;
-  return vec4(shaded, material.alpha) as Node<"vec4">;
+  return vec4(shaded, alpha) as Node<"vec4">;
 }
 
 /**
@@ -415,7 +340,7 @@ export function finalizeFragment(
 /**
  * Build the shared compositor: the premultiplied accumulator, the nearest-hit
  * depth, and the one stock lighting context. The lights are the scene's
- * world-space objects. `apply` takes box-local point/input/viewDir, maps the
+ * world-space objects. `apply` takes box-local point/shaded/viewDir, maps the
  * hit geometry box → view inline, and computes the hit's clip-space depth.
  */
 export function makeCompositor(
@@ -439,26 +364,25 @@ export function makeCompositor(
     // point/normal → lighting → compositing, in that order. The single stock
     // lighting read lives in `shadeHit`; this method runs dispatch-free (the
     // intersector's `onRoot`), so exactly one evaluation happens per hit.
-    apply(point, input, viewDir) {
-      const geometry = surfacePointNormal(point, input.geometry, viewDir);
-      const viewPoint = localPointToView(geometry.point);
-      const viewNormal = localVectorToView(geometry.normal).normalize();
+    apply(point, shaded, viewDir) {
+      const normal = faceForwardNormal(shaded.gradient, viewDir);
+      const viewPoint = localPointToView(point);
+      const viewNormal = localVectorToView(normal).normalize();
       const hitColor = shadeHit(
         lighting,
-        { point: viewPoint, normal: viewNormal },
+        viewPoint,
+        viewNormal,
         lightingMaterial,
-        input.material,
+        shaded.diffuse,
+        shaded.specular,
+        shaded.roughness,
+        shaded.alpha,
       );
       const clipPos = cameraProjectionMatrix
         .mul(cameraViewMatrix)
         .mul(modelWorldMatrix)
         .mul(vec4(point, 1.0));
-      return compositeHit(
-        color,
-        hitDepth,
-        clipPos.z.div(clipPos.w),
-        hitColor,
-      );
+      return compositeHit(color, hitDepth, clipPos.z.div(clipPos.w), hitColor);
     },
   };
 }

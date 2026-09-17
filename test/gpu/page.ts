@@ -26,7 +26,7 @@ import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
 import { makeIntersector } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
-import { normalizedRay } from "../../src/rt/types";
+import { normalizedRay, normalizedVec3 } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
 
 declare global {
@@ -120,18 +120,16 @@ async function main() {
           p: (t: TSLNode) => evalFns[i](ray.at(t)),
           enabled: uniform(true),
           shade: () => ({
-            geometry: { gradient: ray.at(float(0)) },
-            material: {
-              diffuse: ray.at(float(0)),
-              specular: ray.at(float(0)),
-              roughness: float(0.5),
-              alpha: float(i),
-            },
+            gradient: normalizedVec3(ray.at(float(0))),
+            diffuse: ray.at(float(0)),
+            specular: ray.at(float(0)),
+            roughness: float(0.5),
+            alpha: float(i),
           }),
         })),
         {
           bounds: { l: boundL, u: boundU },
-          onRoot: (t, input) => {
+          onRoot: (t, shaded) => {
             const p = ray.at(t);
             If(count.lessThan(MAX_ROOTS), () => {
               const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
@@ -139,7 +137,7 @@ async function main() {
               outBuf.element(slot.add(1)).assign(p.x);
               outBuf.element(slot.add(2)).assign(p.y);
               outBuf.element(slot.add(3)).assign(p.z);
-              outBuf.element(slot.add(4)).assign(input!.material.alpha);
+              outBuf.element(slot.add(4)).assign(shaded.alpha);
               count.assign(count.add(1));
               outBuf.element(base).assign(count);
             });

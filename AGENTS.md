@@ -98,7 +98,7 @@ ONLY the refinement (the refiners are TSL Fns — function-local state,
 structurally branch-safe) and each surface's `shade(t, point)` callback —
 PURE value math (gradient + front/back material select) evaluated
 UNCONDITIONALLY per surface and `select()`ed by the contributor — hands the
-folded input to the dispatch-free `onRoot(t, input)` hook
+folded values to the dispatch-free `onRoot(t, shaded)` hook
 (`src/rt/intersect.ts`), which performs the single `compositor.apply` read
 per hit. Do NOT call `evalGrad`/`compileProgram`
 inside an `If` branch and assign the result to an outer var: the TSL
@@ -113,11 +113,11 @@ a second build aliases the first).
 `baseColor/metalness/roughness/alpha` (front) and
 `backBaseColor/backMetalness/backRoughness/backAlpha` (back). Sides are
 gradient-oriented:
-front = the side whose outward normal is ∇F; `shade.fold` tests
-`sign(gradient · viewDir)` on the PRE-flip box-local gradient
+front = the side whose outward normal is ∇F; the per-surface `shade(point)`
+values test `gradient · viewDir` on the PRE-flip box-local gradient
 (`faceForwardNormal` still orients the lighting normal; only the material
-pick uses the sign) and
-`select`s the corresponding set into the lighting override vars — one PBR
+pick uses the sign) and `selectMaterial` picks the corresponding set into
+the lighting override vars — one PBR
 evaluation per hit, not two contexts. The hit's alpha is `select`ed the same
 way and feeds the premultiplied compositing weight (`w = α_hit · (1−A_acc)`),
 so front and back hits blend with their own opacity. The UI's per-property
@@ -355,10 +355,10 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
   the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then folds the
-  per-surface `shade(t, point)` inputs (pure value math, evaluated
+  per-surface `shade(t, point)` values (pure value math, evaluated
   unconditionally per surface — never branch-scoped, see the lighting
   invariant above) by `select()`ing on the contributor and hands the folded
-  input to the dispatch-free `onRoot(t, input)` hook, which consumes
+  values to the dispatch-free `onRoot(t, shaded)` hook, which consumes
   the hit. Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU
@@ -373,11 +373,11 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`
   (`rt/ray.ts`), `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as
   shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), per-surface
-  `shade.fold` + the shared `Compositor` (`rt/shade.ts`), and
+  shade values + the shared `Compositor` (`rt/shade.ts`), and
   `makeIntersector` (`rt/intersect.ts`)) and calls
   `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
-  front-to-back, per-surface `shade.fold`s are `select()`ed by the
-  contributor into one input, and `onRoot` runs the single lighting
+  front-to-back, per-surface shade values are `select()`ed by the
+  contributor into one set, and `onRoot` runs the single lighting
   evaluation per hit (premultiplied
   compositing; `Compositor.apply` maps the box-local hit geometry box →
   world → view via `modelWorldMatrix` then `cameraViewMatrix` and derives

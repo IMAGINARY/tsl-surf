@@ -6,8 +6,7 @@ import { makeSignCounter } from "./intersect/isolate";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay, Vec3Node } from "./types";
-import type { ShadeInput } from "./shade";
+import type { NormalizedRay, NormalizedVec3Node, Vec3Node } from "./types";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
@@ -46,12 +45,20 @@ export interface IntersectSurface {
    */
   enabled: Node<"bool">;
   /**
-   * The surface's shade input at the bisected root t and hit point ray(t).
-   * Pure value math only — branch-safe. Returns `null` for surfaces the
+   * The surface's shade values at the bisected root t and hit point ray(t):
+   * the unit gradient (box-local geometry) plus the side-selected material.
+   * Pure value math only — branch-safe, evaluated unconditionally and
+   * select()ed across surfaces by the contributor. Omit for surfaces the
    * caller does not shade (compute-only searches): the dispatch then skips
    * the fold entirely.
    */
-  shade?: (t: TSLNode, point: Vec3Node) => ShadeInput;
+  shade?: (t: TSLNode, point: Vec3Node) => {
+    gradient: NormalizedVec3Node;
+    diffuse: Node<"vec3">;
+    specular: Node<"vec3">;
+    roughness: Node<"float">;
+    alpha: Node<"float">;
+  };
 }
 
 export interface IntersectOptions {
@@ -69,14 +76,23 @@ export interface IntersectOptions {
   maxSteps?: number;
   /**
    * Runs once per accepted root with the refined t and the folded shade
-   * input (the contributing surface's, picked value-level via select()) —
+   * values (the contributing surface's, picked value-level via select()) —
    * outside every dispatch branch. This is where dispatch-free hit
    * processing lives (the single lighting evaluation + compositing). The
    * returned stop flag ends the traversal when true (e.g. accumulated
-   * opacity saturated). When NO surface carries a `shade` callback nothing
-   * is folded, `input` is `null`, and the hook is never consulted.
+   * opacity saturated). Consulted only when at least one surface carries a
+   * `shade` callback.
    */
-  onRoot?: (t: TSLNode, input: ShadeInput | null) => Node<"bool">;
+  onRoot?: (
+    t: TSLNode,
+    shaded: {
+      gradient: NormalizedVec3Node;
+      diffuse: Node<"vec3">;
+      specular: Node<"vec3">;
+      roughness: Node<"float">;
+      alpha: Node<"float">;
+    },
+  ) => Node<"bool">;
 }
 
 export interface IntersectorConfig {
@@ -86,44 +102,39 @@ export interface IntersectorConfig {
   maxIterations: number;
 }
 
-/** select()-based fold of the per-surface shade inputs: pure value math, no
- *  control flow, no dynamic indexing (invariant 2). */
-function foldShadeInput(
-  acc: ShadeInput | null,
+/** select()-based fold of the per-surface shade values: pure value math, no
+ *  control flow, no dynamic indexing (invariant 2). `acc === null` only on the
+ *  first contributing surface. */
+function foldShadeValues(
+  acc: {
+    gradient: NormalizedVec3Node;
+    diffuse: Node<"vec3">;
+    specular: Node<"vec3">;
+    roughness: Node<"float">;
+    alpha: Node<"float">;
+  } | null,
   pick: Node<"bool">,
-  input: ShadeInput,
-): ShadeInput {
+  input: {
+    gradient: NormalizedVec3Node;
+    diffuse: Node<"vec3">;
+    specular: Node<"vec3">;
+    roughness: Node<"float">;
+    alpha: Node<"float">;
+  },
+): {
+  gradient: NormalizedVec3Node;
+  diffuse: Node<"vec3">;
+  specular: Node<"vec3">;
+  roughness: Node<"float">;
+  alpha: Node<"float">;
+} {
   if (acc === null) return input;
   return {
-    geometry: {
-      gradient: select(
-        pick,
-        input.geometry.gradient,
-        acc.geometry.gradient,
-      ) as Vec3Node,
-    },
-    material: {
-      diffuse: select(
-        pick,
-        input.material.diffuse,
-        acc.material.diffuse,
-      ) as Node<"vec3">,
-      specular: select(
-        pick,
-        input.material.specular,
-        acc.material.specular,
-      ) as Node<"vec3">,
-      roughness: select(
-        pick,
-        input.material.roughness,
-        acc.material.roughness,
-      ) as Node<"float">,
-      alpha: select(
-        pick,
-        input.material.alpha,
-        acc.material.alpha,
-      ) as Node<"float">,
-    },
+    gradient: select(pick, input.gradient, acc.gradient) as NormalizedVec3Node,
+    diffuse: select(pick, input.diffuse, acc.diffuse) as Node<"vec3">,
+    specular: select(pick, input.specular, acc.specular) as Node<"vec3">,
+    roughness: select(pick, input.roughness, acc.roughness) as Node<"float">,
+    alpha: select(pick, input.alpha, acc.alpha) as Node<"float">,
   };
 }
 
@@ -206,26 +217,28 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
           uEff,
           finders,
           (t, contributor) => {
-            // The shade-input fold is NOT branch-scoped: each surface's
-            // shade() is pure value math (AGENTS.md: branch-safe), evaluated
+            if (!anyShade) return bool(false);
+            // The shade fold is NOT branch-scoped: each surface's shade() is
+            // pure value math (AGENTS.md: branch-safe), evaluated
             // unconditionally and select()ed by the contributor — a
             // branch-scoped evalGrad/compileProgram call loses its defs vars
             // (the TSL builder's var stack is not branch-scoped) and breaks
             // the fold.
-            let input: ShadeInput | null = null;
-            if (anyShade) {
-              const point = ray.at(t);
-              for (let i = 0; i < K; i++) {
-                const s = surfaces[i];
-                if (!s.shade) continue;
-                input = foldShadeInput(
-                  input,
-                  contributor.equal(float(i)),
-                  s.shade(t, point),
-                );
-              }
+            const point = ray.at(t);
+            const first = surfaces.findIndex((s) => s.shade);
+            // Start from the first shaded surface (its values are the fold's
+            // `acc === null` result) and select the rest by contributor.
+            let shaded = surfaces[first].shade!(t, point);
+            for (let i = first + 1; i < K; i++) {
+              const s = surfaces[i];
+              if (!s.shade) continue;
+              shaded = foldShadeValues(
+                shaded,
+                contributor.equal(float(i)),
+                s.shade(t, point),
+              );
             }
-            return opts.onRoot?.(t, input) ?? bool(false);
+            return opts.onRoot?.(t, shaded) ?? bool(false);
           },
           { maxSteps },
         );

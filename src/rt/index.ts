@@ -11,11 +11,11 @@
  *                  (shader functions — called per sample, not inlined)
  *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
  *   shade.ts     — the shared stock lighting pipeline (lights() +
- *                  PhysicalLightingModel via overrideNodes), per-surface
- *                  branch-safe shade.fold(), and the split hit pipeline:
- *                  surfacePointNormal (point + normal) → shadeHit (one
- *                  lighting emission) → compositeHit (color + depth) →
- *                  finalizeFragment (premultiplied → straight alpha)
+ *                  PhysicalLightingModel via overrideNodes), the branch-safe
+ *                  selectMaterial() side pick, and the split hit pipeline:
+ *                  normal orientation → shadeHit (one lighting emission) →
+ *                  compositeHit (color + depth) → finalizeFragment
+ *                  (premultiplied → straight alpha)
  *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled,
  *                  shade}], opts) — nsign-sum union (ADR-0001), clip → DFS →
  *                  per-surface dispatch + refinement → onRoot
@@ -81,21 +81,15 @@ export {
   compositeHit,
   finalizeFragment,
   makeCompositor,
-  makeSurfaceShade,
+  selectMaterial,
   shadeHit,
-  surfacePointNormal,
 } from "./shade";
 export type {
   Compositor,
   DirLight,
-  HitGeometry,
   HitLighting,
   LightingMaterial,
-  ShadeGradient,
-  ShadeInput,
-  ShadeMaterial,
   StockLighting,
-  SurfaceShade,
 } from "./shade";
 export { MaterialParams } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
