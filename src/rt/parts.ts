@@ -121,29 +121,19 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
   let shades: SurfaceShade[] | null = null;
 
   const ray = (): BoxLocalRay => (rayParts ??= buildRay());
-  const getCompositor = (): Compositor => {
-    ray(); // shading needs the view direction
-    return (compositor ??= makeCompositor(
-      rayParts!.nViewDir,
-      sceneLights,
-      ambient,
-    ));
-  };
+  const getCompositor = (): Compositor =>
+    (compositor ??= makeCompositor(sceneLights, ambient));
   const getShades = (): SurfaceShade[] => {
     ray();
     return (shades ??= surfaces.map((s, i) =>
-      makeSurfaceShade(
-        s.material,
-        evaluators[i].evalGrad,
-        rayParts!.nViewDir,
-        rayParts!.localToWorldDir,
-      ),
+      makeSurfaceShade(s.material, evaluators[i].evalGrad, rayParts!.nViewDir),
     ));
   };
 
   const intersectAll = (r: NormalizedRay, opts: IntersectOptions = {}) => {
     const comp = getCompositor();
     const surfaceShades = getShades();
+    const viewDir = rayParts!.nViewDir;
 
     intersector.intersect(
       r,
@@ -157,7 +147,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
       })),
       {
         ...opts,
-        onRoot: (t, input) => comp.apply(r.at(t), input!),
+        onRoot: (t, input) => comp.apply(r.at(t), input!, viewDir),
       },
     );
   };

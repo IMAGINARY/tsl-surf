@@ -114,8 +114,9 @@ a second build aliases the first).
 `backBaseColor/backMetalness/backRoughness/backAlpha` (back). Sides are
 gradient-oriented:
 front = the side whose outward normal is ∇F; `shade.fold` tests
-`sign(worldGrad · viewDir)` on the PRE-flip gradient (`faceForwardNormal`
-still orients the lighting normal; only the material pick uses the sign) and
+`sign(gradient · viewDir)` on the PRE-flip box-local gradient
+(`faceForwardNormal` still orients the lighting normal; only the material
+pick uses the sign) and
 `select`s the corresponding set into the lighting override vars — one PBR
 evaluation per hit, not two contexts. The hit's alpha is `select`ed the same
 way and feeds the premultiplied compositing weight (`w = α_hit · (1−A_acc)`),
@@ -378,9 +379,11 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   front-to-back, per-surface `shade.fold`s are `select()`ed by the
   contributor into one input, and `onRoot` runs the single lighting
   evaluation per hit (premultiplied
-  compositing, normals and view direction mapped to world space via
-  `modelWorldMatrix.toMat3()`); a hit's stop flag (true once opacity
-  saturates) ends the search early.
+  compositing; `Compositor.apply` maps the box-local hit geometry box →
+  world → view via `modelWorldMatrix` then `cameraViewMatrix` and derives
+  the view direction from the view-space position, while `shadeHit` itself
+  is strictly view-space); a hit's stop flag (true once opacity saturates)
+  ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

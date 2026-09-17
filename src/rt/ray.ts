@@ -1,25 +1,17 @@
-import {
-  cameraPosition,
-  modelWorldMatrix,
-  modelWorldMatrixInverse,
-  positionLocal,
-  vec4,
-} from "three/tsl";
-import type Node from "three/src/nodes/core/Node.js";
+import { cameraPosition, positionLocal } from "three/tsl";
 import {
   normalizedRay,
   normalizedVec3,
   type NormalizedRay,
   type NormalizedVec3Node,
 } from "./types";
+import { worldPointToLocal } from "./transform";
 
 export interface BoxLocalRay {
   /** The box-local ray with a normalized direction, as the intersector expects. */
   nRay: NormalizedRay;
-  /** World-space direction from the hit point toward the camera (unit). */
+  /** Box-local unit direction from the hit point toward the camera. */
   nViewDir: NormalizedVec3Node;
-  /** Maps box-local direction vectors to world space (rigid transforms only). */
-  localToWorldDir: Node<"mat3">;
 }
 
 /**
@@ -33,9 +25,7 @@ export interface BoxLocalRay {
  * (AGENTS.md invariant 3).
  */
 export function buildRay(): BoxLocalRay {
-  const camLocal = modelWorldMatrixInverse
-    .mul(vec4(cameraPosition, 1.0))
-    .xyz.toVar();
+  const camLocal = worldPointToLocal(cameraPosition).toVar();
 
   // The raw fragment-to-camera direction is handed to the constructor RAW;
   // normalizedRay() owns the .normalize() call, so no cast here. ray(t) =
@@ -43,11 +33,10 @@ export function buildRay(): BoxLocalRay {
   const nRayDir = normalizedVec3(positionLocal.sub(camLocal));
   const nRay = normalizedRay(camLocal, nRayDir);
 
-  // Shading happens in world space: directions map through
-  // mat3(modelWorldMatrix) (rigid box transforms keep directions orthonormal
-  // after normalize()). The constructor owns this .normalize() too.
-  const localToWorldDir = modelWorldMatrix.toMat3();
-  const nViewDir = normalizedVec3(localToWorldDir.mul(nRayDir.negate()));
+  // The view direction is the ray direction negated, so it stays box-local
+  // (shading's box→world→view mapping happens in shade.ts's `shadeHit`).
+  // The constructor owns this .normalize() too.
+  const nViewDir = normalizedVec3(nRayDir.negate());
 
-  return { nRay, nViewDir, localToWorldDir };
+  return { nRay, nViewDir };
 }

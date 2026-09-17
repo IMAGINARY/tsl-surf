@@ -5,6 +5,8 @@
  *
  *   ray.ts       — buildRay(): box-local ray from the camera/position
  *                  built-ins (call inside Fn)
+ *   transform.ts — point/direction transforms between local / world / view
+ *                  (TSL Fn()s)
  *   evaluator.ts — makeEvaluators(): per-surface Fᵢ / ∇Fᵢ as TSL Fn()s
  *                  (shader functions — called per sample, not inlined)
  *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
@@ -56,6 +58,20 @@ export { gets, next, traverseIntervals } from "./intersect/traverse";
 export type { RootFinder, TraverseOpts } from "./intersect/traverse";
 export { buildRay } from "./ray";
 export type { BoxLocalRay } from "./ray";
+export {
+  localPointToView,
+  localPointToWorld,
+  localVectorToView,
+  localVectorToWorld,
+  viewPointToLocal,
+  viewPointToWorld,
+  viewVectorToLocal,
+  viewVectorToWorld,
+  worldPointToLocal,
+  worldPointToView,
+  worldVectorToLocal,
+  worldVectorToView,
+} from "./transform";
 export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";
 export {
@@ -74,7 +90,11 @@ export type {
   DirLight,
   HitGeometry,
   HitLighting,
+  LightingMaterial,
+  ShadeGradient,
   ShadeInput,
+  ShadeMaterial,
+  StockLighting,
   SurfaceShade,
 } from "./shade";
 export { MaterialParams } from "./material";

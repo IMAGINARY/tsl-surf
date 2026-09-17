@@ -25,6 +25,7 @@ import {
 // three/webgpu, missing from @types/three) carries the canonical instances
 // shared with the lighting model.
 import { TSL, PhysicalLightingModel } from "three/webgpu";
+import { localPointToView, localVectorToView } from "./transform";
 import type { AmbientLight, DirectionalLight } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import type { MaterialParams } from "./material";
@@ -56,35 +57,35 @@ export const DEFAULT_LIGHTS: DirLight[] = [
 export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
 
 /**
- * Per-hit PBR lighting from the stock pipeline: the scene's
- * `DirectionalLight`s evaluated by `PhysicalLightingModel`.
- *
- * The stock model runs in **view space** and reads per-fragment globals that
- * the vertex pipeline normally bakes (`normalView`, `positionViewDirection`)
- * plus the material property nodes (`diffuseContribution`,
- * `specularColorBlended`, `roughness`). We supply all of them per-hit via
- * `overrideNodes`, so the ray-traced hit — geometry AND the per-side material
- * — drives the shading instead of the proxy box's vertex varyings.
+ * The stock lighting context's coordinate slots and its single read: the
+ * scene's `DirectionalLight`s evaluated by `PhysicalLightingModel`, with the
+ * per-fragment globals the vertex pipeline normally bakes (`normalView`,
+ * `positionViewDirection`) supplied per-hit via `overrideNodes`. The
+ * coordinate values are view-space (the stock model's frame); the assign
+ * targets live in `LightingMaterial` and the read output is frame-free.
  * `PhysicalLightingModel` is constructed with all optional features off (no
  * clearcoat/sheen/…), so `direct()` reads only the overridden globals;
- * ambient comes from the scene's AmbientLight via the model's indirect term.
- *
- * Light positions/colors are read live from the `DirectionalLight` objects,
- * so gizmo edits are value-level (no shader rebuild).
+ * ambient comes from the scene's `AmbientLight` via the model's indirect
+ * term. Light positions/colors are read live from the `DirectionalLight`
+ * objects, so gizmo edits are value-level (no rebuild).
  *
  * Build ONCE per fragment scope (AGENTS.md invariant 3): the lighting
- * context's internal accumulators (directDiffuse/…) are `.toVar()`s that
- * must be declared a single time, and `lights()` carries renderer-global
- * state — a second build aliases the first.
+ * context's internal accumulators (directDiffuse/…) are `.toVar()`s declared
+ * a single time, and `lights()` carries renderer-global state — a second
+ * build aliases the first.
  */
 export interface HitLighting {
   /** Outgoing light for the current var values — read ONCE per hit. */
   shade: Node<"vec3">;
-  /** Per-hit view-space unit normal — assign before reading `shade`. */
-  normalView: Node<"vec3">;
-  /** Per-hit view-space unit view direction — assign before reading `shade`. */
-  viewDirView: Node<"vec3">;
-  /** Per-hit diffuse albedo — assign before reading `shade`. */
+  /** Per-hit unit surface normal, view space — assign before reading `shade`. */
+  normal: Node<"vec3">;
+  /** Per-hit unit view direction, view space — assign before reading `shade`. */
+  viewDir: Node<"vec3">;
+}
+
+/** Frame-free assign targets of the stock material property nodes. */
+export interface LightingMaterial {
+  /** Per-hit diffuse albedo — assign before reading `HitLighting.shade`. */
   diffuse: Node<"vec3">;
   /** Per-hit specular reflectance (F0) — assign before reading `shade`. */
   specular: Node<"vec3">;
@@ -92,14 +93,20 @@ export interface HitLighting {
   roughness: Node<"float">;
 }
 
+/** `buildLightsNode` result: one stock lighting context and its material slots. */
+export interface StockLighting {
+  lighting: HitLighting;
+  material: LightingMaterial;
+}
+
 export function buildLightsNode(
   sceneLights: DirectionalLight[],
   ambient?: AmbientLight,
-): HitLighting {
+): StockLighting {
   // Mutable per-hit inputs, assigned before each `shade` read. Geometry in
   // view space, material values as straight quantities — the caller selects
   // front vs back per hit.
-  const normalViewVar = vec3(0, 0, 1).toVar();
+  const normalVar = vec3(0, 0, 1).toVar();
   const viewDirVar = vec3(0, 0, 1).toVar();
   const diffuseVar = vec3(0).toVar();
   const specularVar = vec3(0).toVar();
@@ -118,7 +125,7 @@ export function buildLightsNode(
   // current var values. Cast: OverrideContextNode isn't typed as vec3.
   const shade = overrideNodes(
     [
-      [normalView, normalViewVar],
+      [normalView, normalVar],
       [positionViewDirection, viewDirVar],
       [diffuseContribution, diffuseVar],
       [specularColorBlended, specularVar],
@@ -128,12 +135,16 @@ export function buildLightsNode(
   ) as unknown as Node<"vec3">;
 
   return {
-    shade,
-    normalView: normalViewVar,
-    viewDirView: viewDirVar,
-    diffuse: diffuseVar,
-    specular: specularVar,
-    roughness: roughnessVar,
+    lighting: {
+      shade,
+      normal: normalVar,
+      viewDir: viewDirVar,
+    },
+    material: {
+      diffuse: diffuseVar,
+      specular: specularVar,
+      roughness: roughnessVar,
+    },
   };
 }
 
@@ -141,7 +152,8 @@ export function buildLightsNode(
  * Surface normal from the expression gradient, oriented to face the viewer so
  * that whichever side of the surface a ray strikes is lit consistently.
  *
- * `gradient` may be box-local or world space — only its direction matters.
+ * `gradient` and `viewDir` must be in the same frame (any one — only their
+ * directions matter); the returned unit normal is in that same frame.
  */
 function faceForwardNormal(
   gradient: Vec3Node,
@@ -153,18 +165,18 @@ function faceForwardNormal(
   return n.mul(s);
 }
 
+/** The coordinate part of a surface's hit contribution, box-local. */
+export interface ShadeGradient {
+  /** Unit gradient at the hit (pre-face-flip), box-local. */
+  gradient: Vec3Node;
+}
+
 /**
- * Everything one surface contributes to shading a hit, as pure value math —
- * safe to emit inside a control-flow branch (the intersector's per-surface
- * dispatch). The single stock lighting read happens AFTER the dispatch in
- * `composite`, because the lighting context cannot be evaluated twice per
- * fragment: re-reading `shade` re-emits its internal accumulator resets, so
- * a branch-local first read would leave later branches reading post-reset
- * (zero) accumulators → black surface (verified in generated WGSL).
+ * The frame-free material part of a surface's hit contribution. Colors,
+ * roughness and opacity do not change with the geometric coordinate system,
+ * so they are kept apart from `ShadeGradient`.
  */
-export interface ShadeInput {
-  /** World-space unit gradient at the hit (pre-face-flip). */
-  worldGrad: Vec3Node;
+export interface ShadeMaterial {
   /** The hit's side-selected diffuse albedo. */
   diffuse: Node<"vec3">;
   /** The hit's side-selected specular reflectance (F0). */
@@ -175,52 +187,76 @@ export interface ShadeInput {
   alpha: Node<"float">;
 }
 
+/**
+ * Everything one surface contributes to shading a hit, as pure value math —
+ * safe to emit inside a control-flow branch (the intersector's per-surface
+ * dispatch). The single stock lighting read happens AFTER the dispatch, in
+ * `Compositor.apply`, because the lighting context cannot be evaluated twice
+ * per fragment: re-reading `shade` re-emits its internal accumulator resets,
+ * so a branch-local first read would leave later branches reading post-reset
+ * (zero) accumulators → black surface (verified in generated WGSL).
+ *
+ * Composite of the coordinate part (`geometry`, box-local — same frame as the
+ * `fold` point) and the frame-free `material` part.
+ */
+export interface ShadeInput {
+  geometry: ShadeGradient;
+  material: ShadeMaterial;
+}
+
 export interface SurfaceShade {
   /**
    * Compute this surface's shading inputs at `point` (box-local). Pure value
    * math: one evalGrad call + the front/back material select. Branch-safe.
+   * Returns `ShadeInput` in box-local space (same frame as `point`).
    */
   fold(point: Vec3Node): ShadeInput;
 }
 
 /**
- * Per-surface shade factory: binds the surface's material and gradient
- * evaluator to the shared shading geometry (view direction, box→world
- * direction map). Front/back sides are gradient-oriented: front = the side
- * whose outward normal is ∇F; the side test runs on the PRE-flip gradient
- * (`faceForwardNormal` still orients the lighting normal; only the material
- * pick uses the sign).
+ * Per-surface shade factory: binds the surface's material and box-local
+ * gradient evaluator to the shared box-local view direction. Front/back sides
+ * are gradient-oriented: front = the side whose outward normal is ∇F; the
+ * side test runs on the PRE-flip gradient (`faceForwardNormal` still orients
+ * the lighting normal; only the material pick uses the sign).
+ *
+ * Frames: `evalGrad` and `viewDir` are box-local, and `fold` takes/returns
+ * box-local values. The side test's sign is invariant under the rigid box
+ * transform, so the gradient is never world-mapped here.
  */
 export function makeSurfaceShade(
   material: MaterialParams,
   evalGrad: (point: Vec3Node) => Vec3Node,
   viewDir: NormalizedVec3Node,
-  localToWorldDir: Node<"mat3">,
 ): SurfaceShade {
   return {
     fold(point) {
-      const worldGrad = localToWorldDir
-        .mul(evalGrad(point))
-        .normalize() as Vec3Node;
-      const isFront = worldGrad.dot(viewDir).greaterThanEqual(0);
+      const gradient = evalGrad(point).normalize() as Vec3Node;
+      const isFront = gradient.dot(viewDir).greaterThanEqual(0);
       return {
-        worldGrad,
-        diffuse: select(
-          isFront,
-          material.diffuseColor,
-          material.backDiffuseColor,
-        ) as Node<"vec3">,
-        specular: select(isFront, material.f0, material.backF0) as Node<"vec3">,
-        roughness: select(
-          isFront,
-          material.roughness,
-          material.backRoughness,
-        ) as Node<"float">,
-        alpha: select(
-          isFront,
-          material.alpha,
-          material.backAlpha,
-        ) as Node<"float">,
+        geometry: { gradient },
+        material: {
+          diffuse: select(
+            isFront,
+            material.diffuseColor,
+            material.backDiffuseColor,
+          ) as Node<"vec3">,
+          specular: select(
+            isFront,
+            material.f0,
+            material.backF0,
+          ) as Node<"vec3">,
+          roughness: select(
+            isFront,
+            material.roughness,
+            material.backRoughness,
+          ) as Node<"float">,
+          alpha: select(
+            isFront,
+            material.alpha,
+            material.backAlpha,
+          ) as Node<"float">,
+        },
       };
     },
   };
@@ -244,6 +280,9 @@ export interface Compositor {
    * accumulated opacity has saturated (≥ 1 − ε) — opaque materials saturate
    * on the first hit, translucent ones early-out mid-DFS.
    *
+   * Frames: `point`, `input` (coordinate part) and `viewDir` are box-local —
+   * the intersector's ray.at(t) and the box-local direction to the camera.
+   *
    * Reads `lighting.shade` — the stock lighting context — exactly ONCE.
    * Each read re-emits the context's accumulator resets and sums the current
    * override-var values, so one call per hit is exactly one lighting
@@ -251,42 +290,58 @@ export interface Compositor {
    * branch-scoped read leaves later branches reading stale accumulators
    * (black surface — verified in generated WGSL).
    */
-  apply(point: Vec3Node, input: ShadeInput): Node<"bool">;
+  apply(
+    point: Vec3Node,
+    input: ShadeInput,
+    viewDir: NormalizedVec3Node,
+  ): Node<"bool">;
 }
 
 /**
  * The surface point and its face-forwarded unit normal at a hit — the
- * geometry half of shading, independent of lighting. `point` is box-local
- * (ray.at(t)); `worldNormal` is oriented toward the viewer so whichever side
- * a ray strikes is lit consistently.
+ * geometry half of shading, independent of lighting. Space-generic: `point`
+ * and `normal` are in ONE common frame chosen by the producer (box-local in
+ * the standard pipeline, where `point` is ray.at(t)). `normal` is oriented
+ * toward the viewer so whichever side a ray strikes is lit consistently.
  */
 export interface HitGeometry {
   point: Vec3Node;
-  worldNormal: Node<"vec3">;
+  normal: Node<"vec3">;
 }
 
 /**
  * Point + normal for one hit. Pure value math (no `.toVar()`): safe to call
  * inside a control-flow branch.
+ *
+ * Frames: `point`, `gradient.gradient` and `viewDir` must be in the same
+ * frame X; the returned `HitGeometry` is in X.
  */
 export function surfacePointNormal(
   point: Vec3Node,
-  input: ShadeInput,
+  gradient: ShadeGradient,
   viewDir: NormalizedVec3Node,
 ): HitGeometry {
   return {
     point,
-    worldNormal: faceForwardNormal(input.worldGrad, viewDir),
+    normal: faceForwardNormal(gradient.gradient, viewDir),
   };
 }
 
 /**
- * ONE stock-lighting evaluation from the hit geometry, the lights (already
- * bound in `lighting`) and the side-selected material params. The stock
- * model runs in view space, so this converts the world-space normal and
- * derives the view direction from the hit's view-space position, assigns the
- * `overrideNodes` vars, then reads `lighting.shade`; returns the hit's RGBA
- * (shaded rgb + the hit's side-selected alpha).
+ * ONE stock-lighting evaluation from the view-space hit geometry, the lights
+ * (already bound in `lighting`) and the side-selected material params.
+ *
+ * Frames (the stock model runs in view space):
+ * - `lighting` must be in view space — the assigned `normal`/`viewDir` are
+ *   read by `PhysicalLightingModel` as view-space quantities.
+ * - `geometry` must be in view space too: `point` is the view-space position
+ *   (the view camera sits at the origin, so the view direction is
+ *   `-normalize(point)`). The box → view map happens in `Compositor.apply`,
+ *   outside this function.
+ * - `lightingMaterial`/`material` are frame-free.
+ *
+ * Assigns the `overrideNodes` vars, then reads `lighting.shade`; returns the
+ * hit's RGBA (shaded rgb + the hit's side-selected alpha).
  *
  * The read re-emits the context's accumulator resets and sums the current
  * var values, so call this exactly ONCE per hit and OUTSIDE any per-surface
@@ -295,20 +350,16 @@ export function surfacePointNormal(
 export function shadeHit(
   lighting: HitLighting,
   geometry: HitGeometry,
-  input: ShadeInput,
+  lightingMaterial: LightingMaterial,
+  material: ShadeMaterial,
 ): Node<"vec4"> {
-  const viewPos = cameraViewMatrix.mul(
-    modelWorldMatrix.mul(vec4(geometry.point, 1.0)),
-  );
-  lighting.normalView.assign(
-    cameraViewMatrix.transformDirection(geometry.worldNormal).normalize(),
-  );
-  lighting.viewDirView.assign(viewPos.xyz.negate().normalize());
-  lighting.diffuse.assign(input.diffuse);
-  lighting.specular.assign(input.specular);
-  lighting.roughness.assign(input.roughness);
+  lighting.normal.assign(geometry.normal);
+  lighting.viewDir.assign(geometry.point.negate().normalize());
+  lightingMaterial.diffuse.assign(material.diffuse);
+  lightingMaterial.specular.assign(material.specular);
+  lightingMaterial.roughness.assign(material.roughness);
   const shaded = lighting.shade.toVar() as Node<"vec3">;
-  return vec4(shaded, input.alpha) as Node<"vec4">;
+  return vec4(shaded, material.alpha) as Node<"vec4">;
 }
 
 /**
@@ -318,11 +369,14 @@ export function shadeHit(
  * update. Returns the stop flag: true once accumulated opacity saturates
  * (≥ 1 − ε), so opaque materials end the traversal at the first root and
  * translucent ones early-out mid-DFS.
+ *
+ * Frames: `hitDepth` and `hitClipDepth` are clip space (the caller maps the
+ * box-local hit point via `P·V·M`); `color`/`hitColor` are frame-free.
  */
 export function compositeHit(
   color: Node<"vec4">,
   hitDepth: Node<"float">,
-  point: Vec3Node,
+  hitClipDepth: Node<"float">,
   hitColor: Node<"vec4">,
 ): Node<"bool"> {
   // premultiplied over-compositing, front-to-back: the hit contributes
@@ -331,12 +385,7 @@ export function compositeHit(
   color.rgb.addAssign(hitColor.rgb.mul(w));
   color.a.addAssign(w);
 
-  // clip-space depth of this hit: P · V · M · point
-  const clipPos = cameraProjectionMatrix
-    .mul(cameraViewMatrix)
-    .mul(modelWorldMatrix)
-    .mul(vec4(point, 1.0));
-  hitDepth.assign(hitDepth.min(clipPos.z.div(clipPos.w)));
+  hitDepth.assign(hitDepth.min(hitClipDepth));
 
   // stop flag: accumulated opacity saturated (≥ 1 - ε)
   const epsilon = 1.0 - 1e-2;
@@ -363,12 +412,20 @@ export function finalizeFragment(
   return vec4(outRGB, outA) as Node<"vec4">;
 }
 
+/**
+ * Build the shared compositor: the premultiplied accumulator, the nearest-hit
+ * depth, and the one stock lighting context. The lights are the scene's
+ * world-space objects. `apply` takes box-local point/input/viewDir, maps the
+ * hit geometry box → view inline, and computes the hit's clip-space depth.
+ */
 export function makeCompositor(
-  viewDir: NormalizedVec3Node,
   sceneLights: DirectionalLight[],
   ambient?: AmbientLight,
 ): Compositor {
-  const lighting = buildLightsNode(sceneLights, ambient);
+  const { lighting, material: lightingMaterial } = buildLightsNode(
+    sceneLights,
+    ambient,
+  );
 
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
   // fragment depth of the nearest hit so far (1.0 = far plane / no hit);
@@ -382,10 +439,26 @@ export function makeCompositor(
     // point/normal → lighting → compositing, in that order. The single stock
     // lighting read lives in `shadeHit`; this method runs dispatch-free (the
     // intersector's `onRoot`), so exactly one evaluation happens per hit.
-    apply(point, input) {
-      const geometry = surfacePointNormal(point, input, viewDir);
-      const hitColor = shadeHit(lighting, geometry, input);
-      return compositeHit(color, hitDepth, geometry.point, hitColor);
+    apply(point, input, viewDir) {
+      const geometry = surfacePointNormal(point, input.geometry, viewDir);
+      const viewPoint = localPointToView(geometry.point);
+      const viewNormal = localVectorToView(geometry.normal).normalize();
+      const hitColor = shadeHit(
+        lighting,
+        { point: viewPoint, normal: viewNormal },
+        lightingMaterial,
+        input.material,
+      );
+      const clipPos = cameraProjectionMatrix
+        .mul(cameraViewMatrix)
+        .mul(modelWorldMatrix)
+        .mul(vec4(point, 1.0));
+      return compositeHit(
+        color,
+        hitDepth,
+        clipPos.z.div(clipPos.w),
+        hitColor,
+      );
     },
   };
 }

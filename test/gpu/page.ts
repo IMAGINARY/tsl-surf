@@ -120,11 +120,13 @@ async function main() {
           p: (t: TSLNode) => evalFns[i](ray.at(t)),
           enabled: uniform(true),
           shade: () => ({
-            worldGrad: ray.at(float(0)),
-            diffuse: ray.at(float(0)),
-            specular: ray.at(float(0)),
-            roughness: float(0.5),
-            alpha: float(i),
+            geometry: { gradient: ray.at(float(0)) },
+            material: {
+              diffuse: ray.at(float(0)),
+              specular: ray.at(float(0)),
+              roughness: float(0.5),
+              alpha: float(i),
+            },
           }),
         })),
         {
@@ -137,7 +139,7 @@ async function main() {
               outBuf.element(slot.add(1)).assign(p.x);
               outBuf.element(slot.add(2)).assign(p.y);
               outBuf.element(slot.add(3)).assign(p.z);
-              outBuf.element(slot.add(4)).assign(input!.alpha);
+              outBuf.element(slot.add(4)).assign(input!.material.alpha);
               count.assign(count.add(1));
               outBuf.element(base).assign(count);
             });

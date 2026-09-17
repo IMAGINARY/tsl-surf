@@ -95,11 +95,35 @@ function foldShadeInput(
 ): ShadeInput {
   if (acc === null) return input;
   return {
-    worldGrad: select(pick, input.worldGrad, acc.worldGrad) as Vec3Node,
-    diffuse: select(pick, input.diffuse, acc.diffuse) as Node<"vec3">,
-    specular: select(pick, input.specular, acc.specular) as Node<"vec3">,
-    roughness: select(pick, input.roughness, acc.roughness) as Node<"float">,
-    alpha: select(pick, input.alpha, acc.alpha) as Node<"float">,
+    geometry: {
+      gradient: select(
+        pick,
+        input.geometry.gradient,
+        acc.geometry.gradient,
+      ) as Vec3Node,
+    },
+    material: {
+      diffuse: select(
+        pick,
+        input.material.diffuse,
+        acc.material.diffuse,
+      ) as Node<"vec3">,
+      specular: select(
+        pick,
+        input.material.specular,
+        acc.material.specular,
+      ) as Node<"vec3">,
+      roughness: select(
+        pick,
+        input.material.roughness,
+        acc.material.roughness,
+      ) as Node<"float">,
+      alpha: select(
+        pick,
+        input.material.alpha,
+        acc.material.alpha,
+      ) as Node<"float">,
+    },
   };
 }
 
