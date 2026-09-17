@@ -11,14 +11,18 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **intersection finder** — the module that, given a ray and the scalar field
   F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
   discriminant → Bernstein sign count → bisection → heap-index DFS
-  (`src/rt/`). The only consumer is the TSL shader path.
+  (`src/rt/`). The only consumer is the TSL shader path. It is root-finding
+  only — shading lives in the caller (`buildRtParts.onRoot`).
   Interface: `makeIntersector({tolerance, maxIterations}) → intersector`;
-  `intersector.intersect(ray, surfaces, {bounds?, onRoot?})` — front-to-back;
-  `onRoot(t, input)` consumes each accepted root and returns a stop flag
-  (truthy ends traversal).
+  `intersector.intersect(ray, surfaces, {bounds, maxSteps, onRoot})` —
+  front-to-back (all options mandatory; `defaultMaxSteps` supplies the tuned
+  cap, `bounds.l/u` may be omitted to leave the sphere clip in charge);
+  `onRoot(t, contributor)` receives each accepted root and the contributing
+  surface index (`int`), and returns a stop flag (truthy ends traversal).
 - **shading** — per-hit normal orientation, PBR lighting, and front-to-back
   premultiplied over-compositing with opacity-saturation early-out
-  (`src/rt/shade.ts`, wired via `onRoot`).
+  (`src/rt/shade.ts`), driven by the caller's contributor dispatch
+  (`buildRtParts.onRoot`, `src/rt/parts.ts`).
 - **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
   material renders on. It is the rasterization mask and the transform handle:
   the ray tracer runs in box-local space, so transforming the box transforms

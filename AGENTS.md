@@ -49,9 +49,9 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 2. **No dynamic array indexing in the shader.** Coefficients live in unrolled
    JS arrays of nodes, not GPU-indexed arrays. This is deliberate (portability
    across WGSL/GLSL). The same applies to the K surfaces: the nsign-sum, the
-   contributor dispatch, and the per-surface input fold are all unrolled over
-   K in JS (select() chains), never indexed buffers. Do not "simplify" into
-   indexed buffers or per-branch dispatches.
+   contributor dispatch, and the per-surface shade dispatch are all unrolled
+   over K in JS, never indexed buffers. Do not "simplify" into indexed
+   buffers or a dynamic dispatch.
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
    compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
@@ -85,29 +85,49 @@ three material vars are `select()`ed per hit between the front and back sets
 off (no clearcoat/sheen/…), so `direct()` reads only the overridden globals;
 ambient comes from the scene `AmbientLight` via the indirect term.
 
-**One lighting evaluation per fragment, and the per-surface input fold is
-value-level (select() chains), never branch-scoped.** The stock lighting
-context cannot be evaluated twice per fragment: re-reading `shade` re-emits
-its internal accumulator resets, and the second read's `outgoingLight` sums
-post-reset (zero) accumulators → black surface (verified in generated WGSL).
-Likewise, reading `shade` inside a per-surface dispatch branch
-(`If(contributor == i)`) scopes its first emission inside branch 0 and
-leaves later branches stale. The traversal (`src/rt/intersect/traverse.ts`)
-therefore splits hit processing: the `If(contributor == i)` dispatch does
-ONLY the refinement (the refiners are TSL Fns — function-local state,
-structurally branch-safe) and each surface's `shade(t, point)` callback —
-PURE value math (gradient + front/back material select) evaluated
-UNCONDITIONALLY per surface and `select()`ed by the contributor — hands the
-folded values to the dispatch-free `onRoot(t, shaded)` hook
-(`src/rt/intersect.ts`), which performs the single `compositor.apply` read
-per hit. Do NOT call `evalGrad`/`compileProgram`
-inside an `If` branch and assign the result to an outer var: the TSL
+**One lighting evaluation per fragment; the per-surface shade inputs are
+resolved by a contributor-dispatched `If/ElseIf` chain, never inside the
+lighting branch.** The stock lighting context cannot be evaluated twice per
+fragment: re-reading `shade` re-emits its internal accumulator resets, and the
+second read's `outgoingLight` sums post-reset (zero) accumulators → black
+surface (verified in generated WGSL). Likewise, reading `shade` inside a
+per-surface dispatch branch (`If(contributor == i)`) scopes its first emission
+inside branch 0 and leaves later branches stale. The traversal
+(`src/rt/intersect/traverse.ts`) therefore splits hit processing: the refine
+dispatch does ONLY the refinement (the refiners are TSL Fns — function-local
+state, structurally branch-safe), then reports `(t, contributor)` — the
+contributing surface's index as an `int` — to the caller. The intersector is
+root-finding only. `buildRtParts.intersectAll` (parts.ts) owns the contributor
+dispatch: its `onRoot(t, contributor)` builds `If(contributor == i)/ElseIf`
+(each surface's struct-returning shade `Fn` runs ONLY inside its own branch,
+assigning the shared shade vars), then calls `compositor.apply` OUTSIDE that
+chain — the single stock lighting read per hit. Do NOT use TSL `Switch`/`Case`
+for this: verified on GPU that its Case bodies do not apply their side-effecting
+assignments here — `If`/`ElseIf` is the proven primitive. Do NOT call inline
+`compileProgram` inside a branch and assign the result to an outer var: the TSL
 builder's var stack is not branch-scoped, so the defs `.toVar()`s the
-expression reads either leak (initialized on the path where the branch
-took) or misorder against the branch's control flow — the fold goes dark
-(exactly the multi-surface lighting regression this fixes). And do NOT
-build a second `buildLightsNode` (`lights()` carries renderer-global state;
-a second build aliases the first).
+expression reads either leak (initialized on the path where the branch took) or
+misorder against the branch's control flow. `Fn`-wrapped evaluators are safe
+(function-local state — `evalGrad` is a `Fn`), which is why the shade dispatch
+may call them per branch; the single stock lighting read, by contrast, must
+stay OUTSIDE that dispatch. And do NOT build a second `buildLightsNode`
+(`lights()` carries renderer-global state; a second build aliases the first).
+
+**Every node shared across the per-surface shade dispatch boundary must be
+materialized as a var at the common ancestor.** TSL emits a node's `.toVar()`
+at whichever use builds first. The shade dispatch builds each surface's shade
+Fn inside its own `If/ElseIf` branch, so a shared expression referenced both
+inside those branches and outside them gets its var assignment emitted inside
+one branch; every other branch then reads that var uninitialized. The failure
+is K-dependent (whichever branch builds first wins), so it shows up on a
+different surface index as K changes — easy to mistake for a material problem.
+The two shared inputs are the hit point and the box-local view direction:
+`buildRtParts.onRoot` does `const point = r.at(t).toVar()` and `intersectAll`
+does `const viewDir = ray().nViewDir.toVar()`, both at the common ancestor
+_before_ the dispatch, and passes those vars into the shade Fns and
+`compositor.apply`. Symptom when missed: the affected surface's normal collapses
+(`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new shared
+per-fragment quantity the same way.
 
 **Front/back materials.** `MaterialParams` carries two sets —
 `baseColor/metalness/roughness/alpha` (front) and
@@ -354,12 +374,12 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last-positive
   contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
   the contributing surface
-  through an unrolled `If(contributor == i)` dispatch, then folds the
-  per-surface `shade(t, point)` values (pure value math, evaluated
-  unconditionally per surface — never branch-scoped, see the lighting
-  invariant above) by `select()`ing on the contributor and hands the folded
-  values to the dispatch-free `onRoot(t, shaded)` hook, which consumes
-  the hit. Overlapping/tangent roots at
+  through an unrolled `If(contributor == i)` dispatch, then reports
+  `(t, contributor)` (the surface index as an `int`) to
+  `buildRtParts.onRoot`, which dispatches the contributor's struct-returning
+  shade `Fn` and keeps the single lighting read outside that chain — see the
+  lighting invariant above.
+  Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU
   adapter: end-to-end root-finding is
@@ -372,12 +392,13 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
 - `surface-node.ts` is orchestration only: it builds the parts via
   `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`
   (`rt/ray.ts`), `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as
-  shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), per-surface
-  shade values + the shared `Compositor` (`rt/shade.ts`), and
+  shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface
+  shade Fns + contributor dispatch (`rt/parts.ts`) with the shared
+  `Compositor` (`rt/shade.ts`), and
   `makeIntersector` (`rt/intersect.ts`)) and calls
   `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
-  front-to-back, per-surface shade values are `select()`ed by the
-  contributor into one set, and `onRoot` runs the single lighting
+  front-to-back, `onRoot` dispatches the contributor's shade
+  values, and runs the single lighting
   evaluation per hit (premultiplied
   compositing; `Compositor.apply` maps the box-local hit geometry box →
   world → view via `modelWorldMatrix` then `cameraViewMatrix` and derives

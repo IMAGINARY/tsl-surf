@@ -1,4 +1,4 @@
-import { If, bool, float, select } from "three/tsl";
+import { If, float, select } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 import { clipToUnitSphere } from "./clip";
@@ -6,7 +6,7 @@ import { makeSignCounter } from "./intersect/isolate";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay, NormalizedVec3Node, Vec3Node } from "./types";
+import type { NormalizedRay } from "./types";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
@@ -25,14 +25,12 @@ export interface SurfaceIntersectionDesc {
 }
 
 /**
- * One surface at search time: p(t) = Fᵢ(ray(t)) plus the per-hit shade
- * input. The dispatch branch calls the surface's `shade(t, point)` — PURE
- * value math (no `.toVar()`, no control flow) — and the result is folded
- * across surfaces with `select()`, value-level (the dispatch is a
- * JS-unrolled `If(contributor == i)` chain whose emissions must stay
- * side-effect free: `compileProgram`/`Fn` calls inside a branch can lose
- * their defs vars or misorder vs. the branch's control flow — the TSL
- * builder's var stack is not branch-scoped).
+ * One surface at search time: p(t) = Fᵢ(ray(t)). The intersector is
+ * root-finding only — it classifies each interval, refines the contributor's
+ * root, and reports `(t, contributor)` to the caller's `onRoot`. Shading and
+ * material resolution are the caller's concern (see `buildRtParts`, which
+ * builds the per-surface dispatch and keeps the single lighting read outside
+ * it).
  */
 export interface IntersectSurface {
   desc: SurfaceIntersectionDesc;
@@ -44,55 +42,42 @@ export interface IntersectSurface {
    * never rebuilds the shader.
    */
   enabled: Node<"bool">;
-  /**
-   * The surface's shade values at the bisected root t and hit point ray(t):
-   * the unit gradient (box-local geometry) plus the side-selected material.
-   * Pure value math only — branch-safe, evaluated unconditionally and
-   * select()ed across surfaces by the contributor. Omit for surfaces the
-   * caller does not shade (compute-only searches): the dispatch then skips
-   * the fold entirely.
-   */
-  shade?: (t: TSLNode, point: Vec3Node) => {
-    gradient: NormalizedVec3Node;
-    diffuse: Node<"vec3">;
-    specular: Node<"vec3">;
-    roughness: Node<"float">;
-    alpha: Node<"float">;
-  };
 }
 
 export interface IntersectOptions {
   /**
-   * Extra clamp on the sphere-clipped interval: effective interval is
+   * Clamp on the sphere-clipped interval: effective interval is
    * `[max(clipL, l), min(clipU, u)]`. Omitting a side leaves the sphere clip
    * in charge (an unbounded upper end is simply `u` absent — no infinity
    * literal enters the shader).
    */
-  bounds?: { l?: TSLNode; u?: TSLNode };
-  /** DFS step cap; defaults to min((ΣNᵢ + 8·(K−1)) · 8, 160). The summed
-   *  count classifies the union like a degree-ΣNᵢ object (ADR-0001), and
-   *  disjoint surfaces need extra DFS nodes to isolate their separate
-   *  clusters, so the cap grows with K. */
-  maxSteps?: number;
+  bounds: { l?: TSLNode; u?: TSLNode };
+  /** DFS step cap — use `defaultMaxSteps(totalDegree, K)` for the tuned
+   *  default. The summed count classifies the union like a degree-ΣNᵢ object
+   *  (ADR-0001), and disjoint surfaces need extra DFS nodes to isolate their
+   *  separate clusters, so the cap grows with K. */
+  maxSteps: number;
   /**
-   * Runs once per accepted root with the refined t and the folded shade
-   * values (the contributing surface's, picked value-level via select()) —
-   * outside every dispatch branch. This is where dispatch-free hit
-   * processing lives (the single lighting evaluation + compositing). The
-   * returned stop flag ends the traversal when true (e.g. accumulated
-   * opacity saturated). Consulted only when at least one surface carries a
-   * `shade` callback.
+   * Runs once per accepted root with the refined t and the contributing
+   * surface's index (`int`). The caller resolves that surface's shade values,
+   * runs the single stock lighting read, and composites — with the lighting
+   * read outside any per-surface dispatch. The returned stop flag ends the
+   * traversal when true (e.g. accumulated opacity saturated).
    */
-  onRoot?: (
-    t: TSLNode,
-    shaded: {
-      gradient: NormalizedVec3Node;
-      diffuse: Node<"vec3">;
-      specular: Node<"vec3">;
-      roughness: Node<"float">;
-      alpha: Node<"float">;
-    },
-  ) => Node<"bool">;
+  onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">;
+}
+
+/**
+ * Tuned default DFS step cap: `min((ΣNᵢ + 8·(K−1)) · 8, 160)`.
+ *
+ * `IntersectOptions.maxSteps` is required, so callers that want the default
+ * opt in here (the app's `intersectAll` and the GPU tests). The summed count
+ * classifies the union like a degree-ΣNᵢ object (ADR-0001), and disjoint
+ * surfaces need extra DFS nodes to isolate their separate clusters, so the cap
+ * grows with K.
+ */
+export function defaultMaxSteps(totalDegree: number, K: number): number {
+  return Math.min((totalDegree + (K - 1) * 8) * 8, 160);
 }
 
 export interface IntersectorConfig {
@@ -100,42 +85,6 @@ export interface IntersectorConfig {
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
   maxIterations: number;
-}
-
-/** select()-based fold of the per-surface shade values: pure value math, no
- *  control flow, no dynamic indexing (invariant 2). `acc === null` only on the
- *  first contributing surface. */
-function foldShadeValues(
-  acc: {
-    gradient: NormalizedVec3Node;
-    diffuse: Node<"vec3">;
-    specular: Node<"vec3">;
-    roughness: Node<"float">;
-    alpha: Node<"float">;
-  } | null,
-  pick: Node<"bool">,
-  input: {
-    gradient: NormalizedVec3Node;
-    diffuse: Node<"vec3">;
-    specular: Node<"vec3">;
-    roughness: Node<"float">;
-    alpha: Node<"float">;
-  },
-): {
-  gradient: NormalizedVec3Node;
-  diffuse: Node<"vec3">;
-  specular: Node<"vec3">;
-  roughness: Node<"float">;
-  alpha: Node<"float">;
-} {
-  if (acc === null) return input;
-  return {
-    gradient: select(pick, input.gradient, acc.gradient) as NormalizedVec3Node,
-    diffuse: select(pick, input.diffuse, acc.diffuse) as Node<"vec3">,
-    specular: select(pick, input.specular, acc.specular) as Node<"vec3">,
-    roughness: select(pick, input.roughness, acc.roughness) as Node<"float">,
-    alpha: select(pick, input.alpha, acc.alpha) as Node<"float">,
-  };
 }
 
 /**
@@ -149,10 +98,9 @@ function foldShadeValues(
  * interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last surface index
  * with a positive count (both unrolled in JS over K). `cnt == 0` prunes,
  * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
- * dispatch — the contributing surface's refiner produces the root — and
- * `onRoot(t, input)` consumes it (dispatch-free): the per-surface shade
- * inputs (pure value math, evaluated unconditionally) are select()ed by the
- * contributor and handed over folded. The sum
+ * dispatch — the contributing surface's refiner produces the root — then
+ * `onRoot(t, contributor)` reports it (contributor is the surface index as
+ * `int`) for the caller to shade + composite. The sum
  * carries non-contributing surfaces: a surface with boundRootsᵢ == 0 on an
  * interval is never re-searched in that subtree. Sub-tolerance overlapping
  * roots resolve in reverse surface order (last contributor wins — accepted
@@ -166,14 +114,14 @@ function foldShadeValues(
 export interface Intersector {
   /**
    * Search every surface's p(·) on the sphere-clipped interval (additionally
-   * clamped by `opts.bounds` when given), front-to-back (nearest root
-   * first). `surfaces[i].desc` must match the interpolation signature the
-   * caller classified the surface with.
+   * clamped by `opts.bounds`), front-to-back (nearest root first), reporting
+   * each accepted root to `opts.onRoot`. `surfaces[i].desc` must match the
+   * interpolation signature the caller classified the surface with.
    */
   intersect(
     ray: NormalizedRay,
     surfaces: readonly IntersectSurface[],
-    opts?: IntersectOptions,
+    opts: IntersectOptions,
   ): void;
 }
 
@@ -181,12 +129,9 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
   const { tolerance, maxIterations } = cfg;
 
   return {
-    intersect(ray, surfaces, opts = {}) {
+    intersect(ray, surfaces, opts) {
       const K = surfaces.length;
       if (K === 0) return;
-      const totalDegree = surfaces.reduce((acc, s) => acc + s.desc.degree, 0);
-      const maxSteps =
-        opts.maxSteps ?? Math.min((totalDegree + (K - 1) * 8) * 8, 160);
 
       // Per-surface root finders (concept-named in traverse.ts):
       // boundRoots = the Bernstein sign count gated by the value-level
@@ -203,45 +148,16 @@ export function makeIntersector(cfg: IntersectorConfig): Intersector {
         refine: makeBisector(s.p, tolerance, maxIterations),
       }));
 
-      const anyShade = surfaces.some((s) => s.shade);
-
       const { l, u, valid } = clipToUnitSphere(ray);
       // clamp the sphere interval to the caller's bounds (absent side = clip
       // value, so an omitted bound never widens the search)
-      const lEff = opts.bounds?.l ? l.max(opts.bounds.l) : l;
-      const uEff = opts.bounds?.u ? u.min(opts.bounds.u) : u;
+      const lEff = opts.bounds.l ? l.max(opts.bounds.l) : l;
+      const uEff = opts.bounds.u ? u.min(opts.bounds.u) : u;
 
       If(valid, () => {
-        traverseIntervals(
-          lEff,
-          uEff,
-          finders,
-          (t, contributor) => {
-            if (!anyShade) return bool(false);
-            // The shade fold is NOT branch-scoped: each surface's shade() is
-            // pure value math (AGENTS.md: branch-safe), evaluated
-            // unconditionally and select()ed by the contributor — a
-            // branch-scoped evalGrad/compileProgram call loses its defs vars
-            // (the TSL builder's var stack is not branch-scoped) and breaks
-            // the fold.
-            const point = ray.at(t);
-            const first = surfaces.findIndex((s) => s.shade);
-            // Start from the first shaded surface (its values are the fold's
-            // `acc === null` result) and select the rest by contributor.
-            let shaded = surfaces[first].shade!(t, point);
-            for (let i = first + 1; i < K; i++) {
-              const s = surfaces[i];
-              if (!s.shade) continue;
-              shaded = foldShadeValues(
-                shaded,
-                contributor.equal(float(i)),
-                s.shade(t, point),
-              );
-            }
-            return opts.onRoot?.(t, shaded) ?? bool(false);
-          },
-          { maxSteps },
-        );
+        traverseIntervals(lEff, uEff, finders, opts.onRoot, {
+          maxSteps: opts.maxSteps,
+        });
       });
     },
   };

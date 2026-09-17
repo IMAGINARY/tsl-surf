@@ -199,12 +199,22 @@ export function selectMaterial(
       material.roughness,
       material.backRoughness,
     ) as Node<"float">,
-    alpha: select(
-      isFront,
-      material.alpha,
-      material.backAlpha,
-    ) as Node<"float">,
+    alpha: select(isFront, material.alpha, material.backAlpha) as Node<"float">,
   };
+}
+
+/**
+ * Per-hit values resolved by the caller's contributor dispatch: the unit
+ * box-local gradient plus the side-selected material. Consumed by
+ * `Compositor.apply` and handed over as the `onRoot` bundle. `alpha` is the
+ * hit's side-selected opacity (feeds the premultiplied compositing weight).
+ */
+export interface ShadeValues {
+  gradient: NormalizedVec3Node;
+  diffuse: Node<"vec3">;
+  specular: Node<"vec3">;
+  roughness: Node<"float">;
+  alpha: Node<"float">;
 }
 
 /**
@@ -237,13 +247,7 @@ export interface Compositor {
    */
   apply(
     point: Vec3Node,
-    shaded: {
-      gradient: NormalizedVec3Node;
-      diffuse: Node<"vec3">;
-      specular: Node<"vec3">;
-      roughness: Node<"float">;
-      alpha: Node<"float">;
-    },
+    shaded: ShadeValues,
     viewDir: NormalizedVec3Node,
   ): Node<"bool">;
 }

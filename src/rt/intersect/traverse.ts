@@ -1,4 +1,4 @@
-import { If, Loop, float, select } from "three/tsl";
+import { If, Loop, float, int, select } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 
@@ -53,11 +53,13 @@ export interface RootFinder {
  * counts `cᵢ = finders[i].boundRoots(a,b)` (JS-unrolled over K, invariant 2),
  * `cnt = Σ cᵢ`, and the last positive contributor. `cnt == 0` prunes,
  * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
- * dispatch — the contributing finder's `refine` produces the root t — and
+ * dispatch — the contributing finder's `refine` produces the root — and
  * `onRoot(t, contributor)` consumes it, returning a stop flag (true ends the
- * traversal, e.g. accumulated opacity saturated). `onRoot` runs OUTSIDE the
- * dispatch branches, so branch-unsafe work (the single stock lighting
- * evaluation) belongs there.
+ * traversal, e.g. accumulated opacity saturated). `contributor` is the
+ * contributing surface's index as an `int`; the intersector is root-finding
+ * only — the caller resolves that surface's shade values and runs the single
+ * stock lighting read outside its own per-surface dispatch. `onRoot` runs
+ * OUTSIDE the refine dispatch branches.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). Keep the `id/s - 1` interval offsets intact — easy to drop.
@@ -66,7 +68,7 @@ export function traverseIntervals(
   l: TSLNode,
   u: TSLNode,
   finders: readonly RootFinder[],
-  onRoot: (t: TSLNode, contributor: TSLNode) => Node<"bool">,
+  onRoot: (t: TSLNode, contributor: Node<"int">) => Node<"bool">,
   opts: TraverseOpts,
 ): void {
   const { maxSteps } = opts;
@@ -81,13 +83,13 @@ export function traverseIntervals(
       const b = l.add(rangeLU.mul(id.add(1.0).div(s).sub(1.0))).toVar();
 
       // Per-finder counts + last positive contributor (unrolled over K).
-      const contributor = float(-1).toVar();
+      const contributor = int(-1).toVar();
       let cnt: TSLNode = float(0);
       for (let i = 0; i < K; i++) {
         const c = finders[i].boundRoots(a, b).toVar();
         cnt = cnt.add(c);
         If(c.greaterThan(0.5), () => {
-          contributor.assign(float(i));
+          contributor.assign(int(i));
         });
       }
 
@@ -98,7 +100,7 @@ export function traverseIntervals(
         // branch-safe.
         const t = float(0).toVar();
         for (let i = 0; i < K; i++) {
-          If(contributor.equal(float(i)), () => {
+          If(contributor.equal(int(i)), () => {
             t.assign(finders[i].refine(a, b));
           });
         }

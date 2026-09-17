@@ -16,14 +16,16 @@
  *                  normal orientation → shadeHit (one lighting emission) →
  *                  compositeHit (color + depth) → finalizeFragment
  *                  (premultiplied → straight alpha)
- *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled,
- *                  shade}], opts) — nsign-sum union (ADR-0001), clip → DFS →
- *                  per-surface dispatch + refinement → onRoot
+ *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled}],
+ *                  {onRoot}) — nsign-sum union (ADR-0001), clip → DFS →
+ *                  per-surface refinement → onRoot(t, contributor). Root
+ *                  finding only; shading/compositing is the caller's job.
  *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
  *                  count), refine.ts (bisection, runtime Loop), traverse.ts
  *                  (binary-heap DFS, runtime Loop)
- *   parts.ts     — buildRtParts(): constructs all of the above and the
- *                  pre-wired intersectAll() pipeline
+ *   parts.ts     — buildRtParts(): constructs all of the above, owns the
+ *                  per-surface shade Fns + contributor dispatch + compositing,
+ *                  and the pre-wired intersectAll() pipeline
  *   material.ts  — MaterialParams (front/back uniform sets)
  *   types.ts     — Vec3Node / NormalizedVec3Node / NormalizedRay brands
  *
@@ -37,12 +39,13 @@
 
 export { buildRtParts } from "./parts";
 export type {
+  IntersectAllOptions,
   RtParts,
   RtPartsConfig,
   RtSurfaceInput,
   RtSurfacePart,
 } from "./parts";
-export { makeIntersector } from "./intersect";
+export { defaultMaxSteps, makeIntersector } from "./intersect";
 export type {
   Intersector,
   IntersectorConfig,
@@ -89,6 +92,7 @@ export type {
   DirLight,
   HitLighting,
   LightingMaterial,
+  ShadeValues,
   StockLighting,
 } from "./shade";
 export { MaterialParams } from "./material";
