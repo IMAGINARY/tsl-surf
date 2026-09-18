@@ -16,10 +16,11 @@
  *                  normal orientation → shadeHit (one lighting emission) →
  *                  compositeHit (color + depth) → finalizeFragment
  *                  (premultiplied → straight alpha)
- *   intersect.ts — intersect(ray, [{desc, p(t), enabled}], bounds, onRoot,
- *                  opts) — nsign-sum union (ADR-0001), clip → DFS →
- *                  per-surface refinement → onRoot(t, contributor). Root
- *                  finding only; shading/compositing is the caller's job.
+ *   intersect.ts — intersect([{desc, p(t), enabled}], bounds, onRoot, opts)
+ *                  — nsign-sum union (ADR-0001), DFS → per-surface
+ *                  refinement → onRoot(t, contributor). Root finding only;
+ *                  the caller resolves the unit-sphere clip (`clip.ts`),
+ *                  gates on `valid`, and owns shading/compositing.
  *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
  *                  count), refine.ts (bisection, runtime Loop), traverse.ts
  *                  (binary-heap DFS, runtime Loop)

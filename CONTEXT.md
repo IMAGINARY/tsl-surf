@@ -13,12 +13,13 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   discriminant → Bernstein sign count → bisection → heap-index DFS
   (`src/rt/`). The only consumer is the TSL shader path. It is root-finding
   only — shading lives in the caller (`buildRtParts.onRoot`).
-  Interface: `intersect(ray, surfaces, bounds, onRoot, {tolerance,
-  maxIterations, maxSteps})` — front-to-back (all arguments mandatory;
-  `defaultMaxSteps` supplies the tuned cap, `bounds.l/u` may be omitted to
-  leave the sphere clip in charge); `onRoot(t, contributor)` receives each
-  accepted root and the contributing surface index (`int`), and returns a
-  stop flag (truthy ends traversal).
+  Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations,
+  maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
+  supplies the tuned cap, `bounds` is the required resolved `{l, u}`
+  interval). The caller resolves the unit-sphere clip and gates the call on
+  its `valid` flag; `onRoot(t, contributor)` receives each accepted root and
+  the contributing surface index (`int`), and returns a stop flag (truthy
+  ends traversal).
 - **shading** — per-hit normal orientation, PBR lighting, and front-to-back
   premultiplied over-compositing with opacity-saturation early-out
   (`src/rt/shade.ts`), driven by the caller's contributor dispatch

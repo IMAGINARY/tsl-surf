@@ -1,4 +1,4 @@
-import { Fn, float } from "three/tsl";
+import { Fn, If, float, and } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
@@ -50,8 +50,9 @@ export interface SurfaceConfig {
  * rt/intersect.ts drives the search, rt/shade.ts owns lighting +
  * compositing); this function wires them into the final vec4:
  *
- *   ray (box-local, from the live camera) → intersectAll (nsign-sum union,
- *   ADR-0001; per-hit fold + ONE held lighting evaluation) → depth write +
+ *   ray (box-local, from the live camera) → clip (unit sphere) → intersectAll
+ *   (nsign-sum union, ADR-0001; per-hit fold + ONE held lighting
+ *   evaluation) → depth write +
  *   premultiplied → straight alpha for the material's normal blending.
  *
  * Degree-dependent work is unrolled in JS per surface inside the
@@ -59,20 +60,17 @@ export interface SurfaceConfig {
  * invariants).
  */
 export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const parts = buildRtParts(cfg);
+  const { ray, clip, compositor, intersectAll } = buildRtParts(cfg);
 
   const surfaceColor = Fn(() => {
-    const { nRay } = parts.ray();
-
-    // ray originates at the camera: skip the t<0 half of the sphere interval
-    // (behind the eye). No upper bound — the sphere clip's u already caps t.
-    // Front-to-back traversal; a hit's stop flag (opacity saturated) ends
-    // the search early.
-    parts.intersectAll(nRay, { bounds: { l: float(0.0) } });
-
-    // fragment color + depth: premultiplied → straight alpha and the nearest
-    // hit's clip-space depth written to the built-in depth output
-    return finalizeFragment(parts.compositor.color, parts.compositor.hitDepth);
+    const { nRay } = ray(); // originates at the camera
+    const { l, u, valid } = clip(nRay);
+    const inFrontOfCamera = u.greaterThan(float(0.0));
+    If(and(valid, inFrontOfCamera), () => {
+      const bounds = { l: l.max(float(0.0)), u };
+      intersectAll(nRay, { bounds });
+    });
+    return finalizeFragment(compositor.color, compositor.hitDepth);
   });
 
   return surfaceColor();

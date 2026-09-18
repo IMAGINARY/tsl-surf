@@ -24,6 +24,7 @@ import { Vector3 } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
+import { clipToUnitSphere } from "../../src/rt/clip";
 import { defaultMaxSteps, intersect } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
 import { normalizedRay, type NormalizedVec3Node } from "../../src/rt/types";
@@ -108,41 +109,46 @@ async function main() {
       // The intersector reports the contributing surface index directly via
       // onRoot(t, contributor); the dispatch-free write records (t, point,
       // surface) per root.
-      intersect(
-        ray,
-        evaluators.map((evalF, i) => ({
-          desc: {
-            degree: surfDefs[i].degree,
-            nodeType: NodeType.equidistant,
+      // The caller resolves the unit-sphere clip and gates the search on its
+      // validity; bounds are the resolved interval (sentinel uniforms keep an
+      // omitted side at the clip value).
+      const { l, u, valid } = clipToUnitSphere(ray);
+      If(valid, () => {
+        intersect(
+          evaluators.map((evalF, i) => ({
+            desc: {
+              degree: surfDefs[i].degree,
+              nodeType: NodeType.equidistant,
+            },
+            p: (t: TSLNode) => evalFns[i](ray.at(t)),
+            enabled: uniform(true),
+          })),
+          { l: l.max(boundL), u: u.min(boundU) },
+          (t, contributor) => {
+            const p = ray.at(t);
+            If(count.lessThan(MAX_ROOTS), () => {
+              const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
+              outBuf.element(slot).assign(t);
+              outBuf.element(slot.add(1)).assign(p.x);
+              outBuf.element(slot.add(2)).assign(p.y);
+              outBuf.element(slot.add(3)).assign(p.z);
+              outBuf.element(slot.add(4)).assign(float(contributor));
+              count.assign(count.add(1));
+              outBuf.element(base).assign(count);
+            });
+            // stop flag: firstOnly ends the traversal after the first root
+            return firstOnly.greaterThan(0.5);
           },
-          p: (t: TSLNode) => evalFns[i](ray.at(t)),
-          enabled: uniform(true),
-        })),
-        { l: boundL, u: boundU },
-        (t, contributor) => {
-          const p = ray.at(t);
-          If(count.lessThan(MAX_ROOTS), () => {
-            const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
-            outBuf.element(slot).assign(t);
-            outBuf.element(slot.add(1)).assign(p.x);
-            outBuf.element(slot.add(2)).assign(p.y);
-            outBuf.element(slot.add(3)).assign(p.z);
-            outBuf.element(slot.add(4)).assign(float(contributor));
-            count.assign(count.add(1));
-            outBuf.element(base).assign(count);
-          });
-          // stop flag: firstOnly ends the traversal after the first root
-          return firstOnly.greaterThan(0.5);
-        },
-        {
-          tolerance,
-          maxIterations: 24,
-          maxSteps: defaultMaxSteps(
-            surfDefs.reduce((a, s) => a + s.degree, 0),
-            surfDefs.length,
-          ),
-        },
-      );
+          {
+            tolerance,
+            maxIterations: 24,
+            maxSteps: defaultMaxSteps(
+              surfDefs.reduce((a, s) => a + s.degree, 0),
+              surfDefs.length,
+            ),
+          },
+        );
+      });
     })().compute(1);
 
     results[c.name] = {};

@@ -83,13 +83,13 @@ export interface RtPartsConfig {
 }
 
 /**
- * `intersectAll` options. The higher-level pipeline is lenient — unlike the
- * strict `IntersectOptions` the intersector demands, `bounds` defaults to the
- * bare sphere clip and `maxSteps` to `defaultMaxSteps(ΣNᵢ, K)`.
+ * `intersectAll` options. `bounds` is the caller-resolved search interval
+ * (the caller owns the unit-sphere clip); `maxSteps` defaults to
+ * `defaultMaxSteps(ΣNᵢ, K)`.
  */
 export interface IntersectAllOptions {
-  /** Clamp on the sphere-clipped interval; omit a side for the clip value. */
-  bounds?: { l?: TSLNode; u?: TSLNode };
+  /** The resolved search interval `[l, u]` (caller owns the sphere clip). */
+  bounds: { l: TSLNode; u: TSLNode };
   /** DFS step cap; defaults to `defaultMaxSteps(totalDegree, K)`. */
   maxSteps?: number;
 }
@@ -134,7 +134,7 @@ export interface RtParts {
    * the contributor dispatch — a branch-scoped read would leave later
    * branches with stale accumulators (see AGENTS.md).
    */
-  intersectAll(ray: NormalizedRay, opts?: IntersectAllOptions): void;
+  intersectAll(ray: NormalizedRay, opts: IntersectAllOptions): void;
 }
 
 export function buildRtParts(cfg: RtPartsConfig): RtParts {
@@ -166,7 +166,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     return { gradient, ...selectMaterial(surfaces[i].material, isFront) };
   };
 
-  const intersectAll = (r: NormalizedRay, opts: IntersectAllOptions = {}) => {
+  const intersectAll = (r: NormalizedRay, opts: IntersectAllOptions) => {
     const comp = getCompositor();
     const K = surfaces.length;
     const totalDegree = surfaces.reduce((acc, s) => acc + s.degree, 0);
@@ -196,13 +196,12 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     );
 
     intersect(
-      r,
       surfaces.map((s, i) => ({
         desc: { degree: s.degree, nodeType: s.nodeType },
         p: (t: TSLNode) => evaluators[i].evalF(r.at(t)),
         enabled: s.enabled,
       })),
-      opts.bounds ?? {},
+      opts.bounds,
       // The intersector reports (t, contributor); the contributor dispatch
       // and the single stock lighting read live here (caller side).
       (t, contributor) => {

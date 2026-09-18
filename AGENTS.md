@@ -362,11 +362,15 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
 - Use `render()` with awaited `renderer.init()`, not the deprecated
   `renderAsync()`.
 - The **intersector** (`src/rt/`) is the single source of
-  truth for the intersection algorithm: unit-sphere clip (`clip.ts`), `nsign`
+  truth for the intersection algorithm: `nsign`
   (`intersect/isolate.ts`), `bisectf` (`intersect/refine.ts`), the
   `gets`/`next` heap helpers and the DFS (`intersect/traverse.ts`), composed
   by `intersect.ts` (`intersect`, unrolled TSL emission, runs inside
-  the caller's `Fn` body, fragment or compute context alike). Multi-surface
+  the caller's `Fn` body, fragment or compute context alike). The
+  unit-sphere clip (`clip.ts`) is resolved by the caller —
+  `buildSurfaceColorNode` via `parts.clip` / the GPU test page — which gates
+  `intersect` on its `valid` flag and passes the resolved `{l, u}` interval.
+  Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
   `{boundRoots, refine}` RootFinder per surface passed to
   `traverseIntervals` (concept names; nsign and bisection are the concrete

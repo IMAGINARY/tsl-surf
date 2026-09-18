@@ -1,12 +1,10 @@
-import { If, float, select } from "three/tsl";
+import { float, select } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
-import { clipToUnitSphere } from "./clip";
 import { makeSignCounter } from "./intersect/isolate";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay } from "./types";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
@@ -45,14 +43,12 @@ export interface IntersectSurface {
 }
 
 /**
- * Clamp on the sphere-clipped interval: effective interval is
- * `[max(clipL, l), min(clipU, u)]`. Omitting a side leaves the sphere clip
- * in charge (an unbounded upper end is simply `u` absent — no infinity
- * literal enters the shader).
+ * The resolved search interval `[l, u]`. The caller owns the unit-sphere
+ * clip and any other clamping; `intersect` searches exactly this interval.
  */
 export interface IntersectBounds {
-  l?: TSLNode;
-  u?: TSLNode;
+  l: TSLNode;
+  u: TSLNode;
 }
 
 export interface IntersectOptions {
@@ -82,9 +78,10 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
 
 /**
  * An intersector over K implicit surfaces, emitted as TSL nodes:
- * unit-sphere clip (clip.ts) → per-interval nsign-sum isolation over the K
- * surfaces → per-surface bisection refinement (intersect/refine.ts) →
- * binary-heap DFS traversal (intersect/traverse.ts).
+ * per-interval nsign-sum isolation over the K surfaces → per-surface
+ * bisection refinement (intersect/refine.ts) → binary-heap DFS traversal
+ * (intersect/traverse.ts). The caller resolves the unit-sphere clip
+ * (clip.ts) and passes the resulting interval as `bounds`.
  *
  * The multi-surface scheme is the nsign-sum of ADR-0001, wired as one
  * `{boundRoots, refine}` RootFinder per surface (traverse.ts): each DFS
@@ -104,8 +101,9 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * the caller's Fn body (AGENTS.md invariant 3) — fragment or compute context
  * alike.
  *
- * Search every surface's p(·) on the sphere-clipped interval (additionally
- * clamped by `bounds`), front-to-back (nearest root first), reporting each
+ * Search every surface's p(·) on the caller-provided interval
+ * `[bounds.l, bounds.u]` (the caller resolves the sphere clip and any
+ * clamping; call only inside `If(valid, …)`), front-to-back, reporting each
  * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
  * signature the caller classified the surface with. `onRoot(t, contributor)`
  * receives the refined t and the contributing surface's index (`int`) — the
@@ -114,7 +112,6 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * flag (true ends the traversal, e.g. accumulated opacity saturated).
  */
 export function intersect(
-  ray: NormalizedRay,
   surfaces: readonly IntersectSurface[],
   bounds: IntersectBounds,
   onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">,
@@ -127,26 +124,15 @@ export function intersect(
   // enable flag (disabled surfaces contribute 0 to the per-interval
   // sum, so they are never the contributor), refine = the bisector Fn.
   // The ray composition p(t) happens once per evaluator.
-  const finders = surfaces.map((s) => ({
-    boundRoots: (a: TSLNode, b: TSLNode): TSLNode =>
-      select(
-        s.enabled,
-        makeSignCounter(s.p, s.desc.degree, s.desc.nodeType)(a, b),
-        float(0),
-      ),
-    refine: makeBisector(s.p, opts.tolerance, opts.maxIterations),
-  }));
+  const finders = surfaces.map((s) => {
+    const countSigns = makeSignCounter(s.p, s.desc.degree, s.desc.nodeType);
+    const boundRoots = (a: TSLNode, b: TSLNode): TSLNode =>
+      select(s.enabled, countSigns(a, b), float(0));
+    const refine = makeBisector(s.p, opts.tolerance, opts.maxIterations);
+    return { boundRoots, refine };
+  });
 
-  const { l, u, valid } = clipToUnitSphere(ray);
-
-  If(valid, () => {
-    // clamp the sphere interval to the caller's bounds (absent side = clip
-    // value, so an omitted bound never widens the search)
-    const lEff = bounds.l ? l.max(bounds.l) : l;
-    const uEff = bounds.u ? u.min(bounds.u) : u;
-
-    traverseIntervals(lEff, uEff, finders, onRoot, {
-      maxSteps: opts.maxSteps,
-    });
+  traverseIntervals(bounds.l, bounds.u, finders, onRoot, {
+    maxSteps: opts.maxSteps,
   });
 }

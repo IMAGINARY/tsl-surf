@@ -18,7 +18,7 @@ export interface BoxLocalRay {
  * Ray in box-local space from camera and box-fragment positions.
  * `cameraPosition` is world space; `modelWorldMatrixInverse` maps it into the
  * box frame. `positionLocal` is the fragment's box-local coordinate on the box
- * surface. The ray starts at the camera, so the intersector's unit-sphere clip
+ * surface. The ray starts at the camera, so the caller's unit-sphere clip
  * (box space) is unchanged regardless of box coverage.
  *
  * Emits `.toVar()` bindings — call from within the caller's Fn body
