@@ -62,7 +62,7 @@ export {
   makeSignCounter,
 } from "./intersect/nsign";
 export { makeBisector } from "./intersect/refine";
-export { gets, next, traverseIntervals } from "./intersect/traverse";
+export { gets, interval, next, traverseIntervals } from "./intersect/traverse";
 export type { RootFinder, TraverseOpts } from "./intersect/traverse";
 export { buildRay } from "./ray";
 export type { BoxLocalRay } from "./ray";

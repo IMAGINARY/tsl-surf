@@ -391,8 +391,13 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +
   buffer readback; cases live in `test/gpu/cases.mjs`, including multi-surface
   cases asserting root order and per-surface attribution). When editing the
-  algorithm, keep the `id/s - 1` interval offsets intact — they are easy to
-  drop and hard to see — and extend `cases.mjs`.
+  algorithm, extend `cases.mjs`.
+
+  **Heap index and interval math are `uint`/integer.** `gets`/`next` are
+  bit-op forms (`countLeadingZeros`/`countTrailingZeros`); `interval` keeps
+  the numerator integer with one exact reciprocal. Limits: heap depth ≤ 31
+  (uint), fraction exact for `s ≤ 2^24` and correctly rounded above.
+
 - `surface-node.ts` is orchestration only: it builds the parts via
   `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`
   (`rt/ray.ts`), `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as
