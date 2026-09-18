@@ -1,4 +1,4 @@
-import { If, Loop, float, int, select } from "three/tsl";
+import { If, Loop, float, int, select, uint } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 
@@ -39,7 +39,7 @@ export interface TraverseOpts {
  * bisection in refine.ts, a TSL Fn — structurally branch-safe).
  */
 export interface RootFinder {
-  boundRoots: (a: TSLNode, b: TSLNode) => TSLNode;
+  boundRoots: (a: TSLNode, b: TSLNode) => Node<"uint">;
   refine: (a: TSLNode, b: TSLNode) => TSLNode;
 }
 
@@ -84,16 +84,16 @@ export function traverseIntervals(
 
       // Per-finder counts + last positive contributor (unrolled over K).
       const contributor = int(-1).toVar();
-      let cnt: TSLNode = float(0);
+      let cnt: Node<"uint"> = uint(0);
       for (let i = 0; i < K; i++) {
         const c = finders[i].boundRoots(a, b).toVar();
         cnt = cnt.add(c);
-        If(c.greaterThan(0.5), () => {
+        If(c.greaterThan(uint(0)), () => {
           contributor.assign(int(i));
         });
       }
 
-      If(cnt.greaterThan(0.5).and(cnt.lessThan(1.5)), () => {
+      const emitRefinedRootAndSetIdToSiblingOrStop = () => {
         // Unrolled dispatch over the K refiners (no dynamic indexing,
         // invariant 2): refine the contributing surface's root. The
         // refiners are TSL Fns — function-local state, structurally
@@ -108,13 +108,14 @@ export function traverseIntervals(
         const stop = onRoot(t, contributor);
         // stop flag set: end traversal; else continue DFS
         id.assign(select(stop, float(0.0), next(id)));
-      })
-        .ElseIf(cnt.lessThan(0.5), () => {
-          id.assign(next(id));
-        })
-        .Else(() => {
-          id.assign(id.mul(2.0)); // subdivide: visit first child
-        });
+      };
+      const setIdToSibling = () => void id.assign(next(id));
+      const setIdToFirstChild = () => void id.assign(id.mul(2.0));
+
+      // Traverse the tree. Refine isolated roots and emit.
+      If(cnt.equal(uint(1)), emitRefinedRootAndSetIdToSiblingOrStop)
+        .ElseIf(cnt.equal(uint(0)), setIdToSibling)
+        .Else(setIdToFirstChild);
     });
   });
 }

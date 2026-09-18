@@ -1,4 +1,4 @@
-import { float, select } from "three/tsl";
+import { select, uint } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 import { makeSignCounter } from "./intersect/nsign";
@@ -131,8 +131,8 @@ export function intersect(
   const finders = surfaces.map((s) => {
     const p = (t: TSLNode) => s.F(ray.at(t));
     const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
-    const boundRoots = (a: TSLNode, b: TSLNode): TSLNode =>
-      select(s.enabled, countSigns(a, b), float(0));
+    const boundRoots = (a: TSLNode, b: TSLNode): Node<"uint"> =>
+      select(s.enabled, countSigns(a, b), uint(0));
     const refine = makeBisector(p, opts.tolerance, opts.maxIterations);
     return { boundRoots, refine };
   });

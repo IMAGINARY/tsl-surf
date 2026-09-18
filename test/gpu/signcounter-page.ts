@@ -55,7 +55,7 @@ async function main() {
 
     const computeNode = Fn(() => {
       const cnt = nsign(a, b);
-      outBuf.element(instanceIndex).assign(cnt);
+      outBuf.element(instanceIndex).assign(float(cnt));
     })().compute(1);
 
     await renderer.computeAsync(computeNode);

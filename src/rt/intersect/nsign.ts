@@ -1,4 +1,5 @@
 import { Fn, abs, add, float, mix, sign } from "three/tsl";
+import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 import {
   buildInterpolation,
@@ -68,30 +69,31 @@ function mulMatVec(
 /**
  * Number of sign changes of a coefficient sequence, as a TSL node:
  * |sign(a) − sign(b)| / 2 per consecutive pair, so a zero coefficient counts
- * as half a change on each side. Build-time unrolled over the sequence into
- * straight-line TSL (AGENTS.md invariant 1); no control flow.
+ * as half a change on each side. The half-integer sum is rounded toward zero
+ * (`trunc`) and returned as a `uint`. Build-time unrolled over the sequence
+ * into straight-line TSL (AGENTS.md invariant 1); no control flow.
  */
-export function countSignChanges(poly: TSLNode[]): TSLNode {
+export function countSignChanges(poly: TSLNode[]): Node<"uint"> {
   let cnt: TSLNode = float(0.0);
   for (let k = 1; k < poly.length; k++) {
     cnt = cnt.add(abs(sign(poly[k]).sub(sign(poly[k - 1]))).mul(0.5));
   }
-  return cnt;
+  return cnt.trunc().toUint();
 }
 
 /**
  * Sign-change count of the Bernstein coefficients of the interpolant of `f`
- * on `[a,b]`: `countSignChanges(bernsteinCoefficients(f, interp, a, b))`.
- * The connector between the two primitives — both are pure build-time
- * node-graph builders, so this runs wherever the samples are built (inside a
- * Fn body).
+ * on `[a,b]`: `countSignChanges(bernsteinCoefficients(f, interp, a, b))` —
+ * a truncated `uint`. The connector between the two primitives — both are
+ * pure build-time node-graph builders, so this runs wherever the samples are
+ * built (inside a Fn body).
  */
 export function countBernsteinSignChanges(
   f: (t: TSLNode) => TSLNode,
   interp: Interpolation,
   a: TSLNode,
   b: TSLNode,
-): TSLNode {
+): Node<"uint"> {
   return countSignChanges(bernsteinCoefficients(f, interp, a, b));
 }
 
@@ -99,9 +101,9 @@ export function makeSignCounter(
   f: (t: TSLNode) => TSLNode,
   N: number,
   nodeType: NodeType,
-): (a: TSLNode, b: TSLNode) => TSLNode {
+): (a: TSLNode, b: TSLNode) => Node<"uint"> {
   const interp = buildInterpolation(N, nodeType);
-  return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode =>
+  return Fn(([a, b]: [TSLNode, TSLNode]): Node<"uint"> =>
     countBernsteinSignChanges(f, interp, a, b),
   );
 }
