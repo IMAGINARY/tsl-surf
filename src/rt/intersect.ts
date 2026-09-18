@@ -11,8 +11,8 @@ import type { NormalizedRay, Vec3Node } from "./types";
  * One surface's build-time intersection signature: the degree-dependent
  * interpolation data. The nodes li and the Bernstein matrix B are built
  * from (degree, nodeType) inside `makeSignCounter` via `buildInterpolation`.
- * Everything derived from it (node sampling, B-matrix
- * multiply, Bernstein sign count) is unrolled in JavaScript per surface into
+ * Everything derived from it (node sampling, B-matrix multiply, Bernstein
+ * sign count) is unrolled in JavaScript per surface into
  * straight-line TSL (AGENTS.md invariant 1) — no dynamic array indexing, no
  * runtime loops bounded by Nᵢ (invariant 2).
  */

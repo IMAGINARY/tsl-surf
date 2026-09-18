@@ -94,3 +94,28 @@ export function bernsteinInterpolationMatrix(nodes: number[]): number[][] {
   );
   return invert(A);
 }
+
+/**
+ * Build-time interpolation descriptor for one surface: the degree N, the N+1
+ * interpolation nodes on [0,1], and the (N+1)×(N+1) Bernstein matrix B that
+ * maps sampled values to Bernstein coefficients. `buildInterpolation` creates
+ * all three together, so their sizes can never disagree (the shader-side
+ * `bernsteinCoefficients` samples exactly these nodes and multiplies by this
+ * B).
+ */
+export interface Interpolation {
+  readonly degree: number;
+  readonly nodeType: NodeType;
+  readonly nodes: readonly number[];
+  readonly B: readonly number[][];
+}
+
+/** Nodes + Bernstein matrix for `degree` in the given node family. */
+export function buildInterpolation(
+  degree: number,
+  nodeType: NodeType,
+): Interpolation {
+  const nodes = generateNodes(nodeType, degree);
+  const B = bernsteinInterpolationMatrix(nodes);
+  return { degree, nodeType, nodes, B };
+}

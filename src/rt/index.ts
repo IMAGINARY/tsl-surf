@@ -21,9 +21,11 @@
  *                  refinement → onRoot(t, contributor). Root finding only;
  *                  the caller resolves the unit-sphere clip (`clip.ts`),
  *                  gates on `valid`, and owns shading/compositing.
- *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
- *                  count), refine.ts (bisection, runtime Loop), traverse.ts
- *                  (binary-heap DFS, runtime Loop)
+ *   intersect/   — the algorithm internals: bernstein.ts (sample + B ·
+ *                  samples), sign-count.ts (sign changes), isolate.ts
+ *                  (composes the two into the sign-count Fn), refine.ts
+ *                  (bisection, runtime Loop), traverse.ts (binary-heap DFS,
+ *                  runtime Loop)
  *   parts.ts     — buildRtParts(): constructs all of the above, owns the
  *                  per-surface shade Fns + contributor dispatch + compositing,
  *                  and the pre-wired intersectAll() pipeline
@@ -55,7 +57,12 @@ export type {
 } from "./intersect";
 export { clipToUnitSphere } from "./clip";
 export type { ClipResult } from "./clip";
-export { makeSignCounter } from "./intersect/isolate";
+export {
+  countBernsteinSignChanges,
+  makeSignCounter,
+} from "./intersect/isolate";
+export { bernsteinCoefficients } from "./intersect/bernstein";
+export { countSignChanges } from "./intersect/sign-count";
 export { makeBisector } from "./intersect/refine";
 export { gets, next, traverseIntervals } from "./intersect/traverse";
 export type { RootFinder, TraverseOpts } from "./intersect/traverse";

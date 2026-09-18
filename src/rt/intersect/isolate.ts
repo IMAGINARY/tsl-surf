@@ -1,59 +1,57 @@
-import { Fn, abs, float, sign } from "three/tsl";
+import { Fn } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
 import {
-  generateNodes,
-  bernsteinInterpolationMatrix,
+  buildInterpolation,
   NodeType,
+  type Interpolation,
 } from "../../algorithm/interpolation";
+import { bernsteinCoefficients } from "./bernstein";
+import { countSignChanges } from "./sign-count";
 
 /**
  * Root isolation via the Bernstein sign count.
  *
- * `makeSignCounter(Fray, N, nodeType)` returns `nsign(a, b)` as a TSL `Fn`
- * (a real WGSL function): the number of sign changes of F(ray(·)) on (a,b),
- * estimated by sampling F at the N+1 interpolation nodes, mapping the
- * samples through the Bernstein interpolation matrix B, and counting sign
- * changes of the resulting coefficients. The nodes and matrix are built
- * here from N and the node type (a per-surface build-time cost, same class
- * as the caller's rebuild). Exact for polynomials of degree ≤ N; a
- * heuristic classifier otherwise (bisection still refines on the true F).
+ * `countBernsteinSignChanges(f, interp, a, b)` composes the two primitives:
+ * `bernsteinCoefficients` samples f on [a,b] and maps the samples through the
+ * interpolation matrix B to the Bernstein coefficients, and `countSignChanges`
+ * counts the sign changes of those coefficients.
+ *
+ * `makeSignCounter(f, N, nodeType)` wraps that in a TSL `Fn` (a real WGSL
+ * function) returning the sign-change count of f on (a,b). The interpolation
+ * descriptor (nodes + matrix B) is built here from N and the node type (a
+ * per-surface build-time cost, same class as the caller's rebuild). Exact for
+ * polynomials of degree ≤ N; a heuristic classifier otherwise (bisection still
+ * refines on the true f).
  *
  * Everything N-dependent is unrolled in JS into straight-line TSL inside
  * the Fn body (AGENTS.md invariant 1); pure value math, no control flow —
  * and as a Fn the count is a function CALL per DFS interval, not an inlined
  * re-emission, so the intersector's nsign-sum calls stay compact in WGSL.
  */
+
+/**
+ * Sign-change count of the Bernstein coefficients of the interpolant of `f`
+ * on `[a,b]`: `countSignChanges(bernsteinCoefficients(f, interp, a, b))`.
+ * The connector between the two primitives — both are pure build-time
+ * node-graph builders, so this runs wherever the samples are built (inside a
+ * Fn body).
+ */
+export function countBernsteinSignChanges(
+  f: (t: TSLNode) => TSLNode,
+  interp: Interpolation,
+  a: TSLNode,
+  b: TSLNode,
+): TSLNode {
+  return countSignChanges(bernsteinCoefficients(f, interp, a, b));
+}
+
 export function makeSignCounter(
-  Fray: (t: TSLNode) => TSLNode,
+  f: (t: TSLNode) => TSLNode,
   N: number,
   nodeType: NodeType,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
-  const nodes = generateNodes(nodeType, N);
-  const B = bernsteinInterpolationMatrix(nodes);
-  return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
-    const range = b.sub(a);
-    const samples: TSLNode[] = [];
-    for (let k = 0; k <= N; k++) {
-      samples.push(Fray(a.add(range.mul(nodes[k]))));
-    }
-    // poly = B * samples  (Bernstein coefficients on [a,b])
-    const poly: TSLNode[] = [];
-    for (let i = 0; i <= N; i++) {
-      let acc: TSLNode | null = null;
-      for (let j = 0; j <= N; j++) {
-        const c = B[i][j];
-        if (c === 0) continue;
-        const term = samples[j].mul(c);
-        acc = acc === null ? term : acc.add(term);
-      }
-      poly.push(acc === null ? float(0.0) : acc);
-    }
-    // count sign changes: |sign(a) - sign(b)| / 2 per consecutive pair
-    // (zero coefficient counts as half a change on each side)
-    let cnt: TSLNode = float(0.0);
-    for (let k = 1; k <= N; k++) {
-      cnt = cnt.add(abs(sign(poly[k]).sub(sign(poly[k - 1]))).mul(0.5));
-    }
-    return cnt;
-  });
+  const interp = buildInterpolation(N, nodeType);
+  return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode =>
+    countBernsteinSignChanges(f, interp, a, b),
+  );
 }
