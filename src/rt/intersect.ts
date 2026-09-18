@@ -1,7 +1,7 @@
 import { float, select } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
-import { makeSignCounter } from "./intersect/isolate";
+import { makeSignCounter } from "./intersect/nsign";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";

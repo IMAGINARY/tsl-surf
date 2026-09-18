@@ -363,7 +363,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `renderAsync()`.
 - The **intersector** (`src/rt/`) is the single source of
   truth for the intersection algorithm: `nsign`
-  (`intersect/isolate.ts`), `bisectf` (`intersect/refine.ts`), the
+  (`intersect/nsign.ts`), `bisectf` (`intersect/refine.ts`), the
   `gets`/`next` heap helpers and the DFS (`intersect/traverse.ts`), composed
   by `intersect.ts` (`intersect`, unrolled TSL emission, runs inside
   the caller's `Fn` body, fragment or compute context alike). The

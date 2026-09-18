@@ -35,7 +35,7 @@ export interface TraverseOpts {
 /**
  * One surface's root-finding pair, concept-named: `boundRoots` bounds the
  * number of roots on an interval (implemented by the Bernstein sign count
- * in isolate.ts), `refine` converges a bracketed root (implemented by
+ * in nsign.ts), `refine` converges a bracketed root (implemented by
  * bisection in refine.ts, a TSL Fn — structurally branch-safe).
  */
 export interface RootFinder {
