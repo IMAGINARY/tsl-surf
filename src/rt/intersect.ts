@@ -5,6 +5,7 @@ import { makeSignCounter } from "./intersect/isolate";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
+import type { NormalizedRay, Vec3Node } from "./types";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
@@ -23,17 +24,18 @@ export interface SurfaceIntersectionDesc {
 }
 
 /**
- * One surface at search time: p(t) = Fᵢ(ray(t)). The intersector is
- * root-finding only — it classifies each interval, refines the contributor's
- * root, and reports `(t, contributor)` to the caller's `onRoot`. Shading and
- * material resolution are the caller's concern (see `buildRtParts`, which
- * builds the per-surface dispatch and keeps the single lighting read outside
- * it).
+ * One surface at search time: the box-local evaluator Fᵢ and its
+ * interpolation signature. The intersector composes p(t) = Fᵢ(ray(t)) from
+ * the ray it is given. It is root-finding only — it classifies each interval,
+ * refines the contributor's root, and reports `(t, contributor)` to the
+ * caller's `onRoot`. Shading and material resolution are the caller's concern
+ * (see `buildRtParts`, which builds the per-surface dispatch and keeps the
+ * single lighting read outside it).
  */
 export interface IntersectSurface {
   desc: SurfaceIntersectionDesc;
-  /** p(t) = the surface evaluator at ray(t) — typically an evalF Fn call. */
-  p: (t: TSLNode) => TSLNode;
+  /** Fᵢ(point) in box-local space — `intersect` composes it with the ray. */
+  F: (point: Vec3Node) => TSLNode;
   /**
    * Value-level enable flag: false skips the surface (its nsign contributes
    * 0 to the per-interval sum, so it is never the contributor). Toggling
@@ -101,7 +103,7 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * the caller's Fn body (AGENTS.md invariant 3) — fragment or compute context
  * alike.
  *
- * Search every surface's p(·) on the caller-provided interval
+ * Search every surface's Fᵢ(ray(·)) on the caller-provided interval
  * `[bounds.l, bounds.u]` (the caller resolves the sphere clip and any
  * clamping; call only inside `If(valid, …)`), front-to-back, reporting each
  * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
@@ -112,6 +114,7 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * flag (true ends the traversal, e.g. accumulated opacity saturated).
  */
 export function intersect(
+  ray: NormalizedRay,
   surfaces: readonly IntersectSurface[],
   bounds: IntersectBounds,
   onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">,
@@ -123,12 +126,14 @@ export function intersect(
   // boundRoots = the Bernstein sign count gated by the value-level
   // enable flag (disabled surfaces contribute 0 to the per-interval
   // sum, so they are never the contributor), refine = the bisector Fn.
-  // The ray composition p(t) happens once per evaluator.
+  // The ray composition p(t) = Fᵢ(ray(t)) happens once per evaluator and is
+  // shared by both consumers.
   const finders = surfaces.map((s) => {
-    const countSigns = makeSignCounter(s.p, s.desc.degree, s.desc.nodeType);
+    const p = (t: TSLNode) => s.F(ray.at(t));
+    const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
     const boundRoots = (a: TSLNode, b: TSLNode): TSLNode =>
       select(s.enabled, countSigns(a, b), float(0));
-    const refine = makeBisector(s.p, opts.tolerance, opts.maxIterations);
+    const refine = makeBisector(p, opts.tolerance, opts.maxIterations);
     return { boundRoots, refine };
   });
 

@@ -196,9 +196,10 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     );
 
     intersect(
+      r,
       surfaces.map((s, i) => ({
         desc: { degree: s.degree, nodeType: s.nodeType },
-        p: (t: TSLNode) => evaluators[i].evalF(r.at(t)),
+        F: evaluators[i].evalF,
         enabled: s.enabled,
       })),
       opts.bounds,

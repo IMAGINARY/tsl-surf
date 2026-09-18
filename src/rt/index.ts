@@ -16,7 +16,7 @@
  *                  normal orientation → shadeHit (one lighting emission) →
  *                  compositeHit (color + depth) → finalizeFragment
  *                  (premultiplied → straight alpha)
- *   intersect.ts — intersect([{desc, p(t), enabled}], bounds, onRoot, opts)
+ *   intersect.ts — intersect(ray, [{desc, F, enabled}], bounds, onRoot, opts)
  *                  — nsign-sum union (ADR-0001), DFS → per-surface
  *                  refinement → onRoot(t, contributor). Root finding only;
  *                  the caller resolves the unit-sphere clip (`clip.ts`),

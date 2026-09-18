@@ -115,12 +115,13 @@ async function main() {
       const { l, u, valid } = clipToUnitSphere(ray);
       If(valid, () => {
         intersect(
+          ray,
           evaluators.map((evalF, i) => ({
             desc: {
               degree: surfDefs[i].degree,
               nodeType: NodeType.equidistant,
             },
-            p: (t: TSLNode) => evalFns[i](ray.at(t)),
+            F: evalFns[i],
             enabled: uniform(true),
           })),
           { l: l.max(boundL), u: u.min(boundU) },
