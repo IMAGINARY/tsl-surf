@@ -397,6 +397,8 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   bit-op forms (`countLeadingZeros`/`countTrailingZeros`); `interval` keeps
   the numerator integer with one exact reciprocal. Limits: heap depth ≤ 31
   (uint), fraction exact for `s ≤ 2^24` and correctly rounded above.
+  Regression-tested in isolation on the GPU (`test/gpu/traverse.html`, full
+  uint range); `cases.mjs`'s "close root pair" case forces depth > 15.
 
 - `surface-node.ts` is orchestration only: it builds the parts via
   `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`

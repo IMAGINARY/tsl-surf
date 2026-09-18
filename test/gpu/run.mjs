@@ -11,6 +11,7 @@ import puppeteer from "puppeteer";
 import { CASES } from "./cases.mjs";
 import { BISECTOR_CASES } from "./bisector-cases.mjs";
 import { SIGNCOUNTER_CASES } from "./signcounter-cases.mjs";
+import { GETS_CASES, INTERVAL_CASES, NEXT_CASES } from "./traverse-cases.mjs";
 
 let failed = 0;
 function check(name, cond) {
@@ -20,6 +21,23 @@ function check(name, cond) {
   } else {
     console.log("ok  :", name);
   }
+}
+
+/**
+ * Aggregate variant of check(): one line per group, failures listed in full.
+ * Used by the traverse limit tests, where a single group holds hundreds of
+ * cases and a per-case log would flood the output.
+ */
+function checkGroup(name, entries) {
+  const bad = entries.filter((e) => !e.ok);
+  if (bad.length === 0) {
+    console.log(`ok  : ${name} (${entries.length} case(s))`);
+    return;
+  }
+  for (const e of bad) {
+    console.error(`FAIL: ${name}: ${e.name} — ${e.detail}`);
+  }
+  failed += bad.length;
 }
 
 const server = await createServer({
@@ -158,6 +176,57 @@ try {
         Math.abs(got - c.want) < 0.5,
       );
     }
+    console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
+    process.exitCode = failed === 0 ? 0 : 1;
+  }
+
+  // --- heap-index helpers + interval in isolation (test/gpu/traverse.html) ---
+  await page.goto(`http://localhost:${port}/test/gpu/traverse.html`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.status !== undefined,
+    { timeout: 120_000 },
+  );
+  const tstatus = await page.evaluate(
+    () => document.documentElement.dataset.status,
+  );
+  if (tstatus !== "rendered") {
+    console.error("traverse page status:", tstatus);
+    process.exitCode = 1;
+  } else {
+    const tres = await page.evaluate(() => window.__traverseResults);
+    checkGroup(
+      "traverse: gets",
+      GETS_CASES.map((c) => ({
+        name: c.name,
+        ok: tres?.gets?.[c.name] === c.want,
+        detail: `want ${c.want}, got ${tres?.gets?.[c.name]}`,
+      })),
+    );
+    checkGroup(
+      "traverse: next",
+      NEXT_CASES.map((c) => ({
+        name: c.name,
+        ok: tres?.next?.[c.name] === c.want,
+        detail: `want ${c.want}, got ${tres?.next?.[c.name]}`,
+      })),
+    );
+    checkGroup(
+      "traverse: interval",
+      INTERVAL_CASES.map((c) => {
+        const got = tres?.interval?.[c.name];
+        const ok =
+          got !== undefined &&
+          Math.abs(got[0] - c.wantA) <= c.tol &&
+          Math.abs(got[1] - c.wantB) <= c.tol;
+        return {
+          name: c.name,
+          ok,
+          detail: `want [${c.wantA}, ${c.wantB}], got [${got?.[0]}, ${got?.[1]}]`,
+        };
+      }),
+    );
     console.log(failed === 0 ? "\nALL PASS (GPU)" : `\n${failed} FAILED`);
     process.exitCode = failed === 0 ? 0 : 1;
   }
