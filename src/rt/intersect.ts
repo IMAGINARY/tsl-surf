@@ -44,27 +44,27 @@ export interface IntersectSurface {
   enabled: Node<"bool">;
 }
 
+/**
+ * Clamp on the sphere-clipped interval: effective interval is
+ * `[max(clipL, l), min(clipU, u)]`. Omitting a side leaves the sphere clip
+ * in charge (an unbounded upper end is simply `u` absent — no infinity
+ * literal enters the shader).
+ */
+export interface IntersectBounds {
+  l?: TSLNode;
+  u?: TSLNode;
+}
+
 export interface IntersectOptions {
-  /**
-   * Clamp on the sphere-clipped interval: effective interval is
-   * `[max(clipL, l), min(clipU, u)]`. Omitting a side leaves the sphere clip
-   * in charge (an unbounded upper end is simply `u` absent — no infinity
-   * literal enters the shader).
-   */
-  bounds: { l?: TSLNode; u?: TSLNode };
+  /** Bisection early-stop tolerance (runtime float uniform, value-level). */
+  tolerance: TSLNode;
+  /** Bisection iteration cap (build-time JS number — structural). */
+  maxIterations: number;
   /** DFS step cap — use `defaultMaxSteps(totalDegree, K)` for the tuned
    *  default. The summed count classifies the union like a degree-ΣNᵢ object
    *  (ADR-0001), and disjoint surfaces need extra DFS nodes to isolate their
    *  separate clusters, so the cap grows with K. */
   maxSteps: number;
-  /**
-   * Runs once per accepted root with the refined t and the contributing
-   * surface's index (`int`). The caller resolves that surface's shade values,
-   * runs the single stock lighting read, and composites — with the lighting
-   * read outside any per-surface dispatch. The returned stop flag ends the
-   * traversal when true (e.g. accumulated opacity saturated).
-   */
-  onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">;
 }
 
 /**
@@ -78,13 +78,6 @@ export interface IntersectOptions {
  */
 export function defaultMaxSteps(totalDegree: number, K: number): number {
   return Math.min((totalDegree + (K - 1) * 8) * 8, 160);
-}
-
-export interface IntersectorConfig {
-  /** Bisection early-stop tolerance (runtime float uniform, value-level). */
-  tolerance: TSLNode;
-  /** Bisection iteration cap (build-time JS number — structural). */
-  maxIterations: number;
 }
 
 /**
@@ -110,55 +103,50 @@ export interface IntersectorConfig {
  * refinement. Emits `If`/`Loop` control flow: call `intersect` from within
  * the caller's Fn body (AGENTS.md invariant 3) — fragment or compute context
  * alike.
+ *
+ * Search every surface's p(·) on the sphere-clipped interval (additionally
+ * clamped by `bounds`), front-to-back (nearest root first), reporting each
+ * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
+ * signature the caller classified the surface with. `onRoot(t, contributor)`
+ * receives the refined t and the contributing surface's index (`int`) — the
+ * caller resolves that surface's shade values, runs the single stock lighting
+ * read outside any per-surface dispatch, and composites, returning the stop
+ * flag (true ends the traversal, e.g. accumulated opacity saturated).
  */
-export interface Intersector {
-  /**
-   * Search every surface's p(·) on the sphere-clipped interval (additionally
-   * clamped by `opts.bounds`), front-to-back (nearest root first), reporting
-   * each accepted root to `opts.onRoot`. `surfaces[i].desc` must match the
-   * interpolation signature the caller classified the surface with.
-   */
-  intersect(
-    ray: NormalizedRay,
-    surfaces: readonly IntersectSurface[],
-    opts: IntersectOptions,
-  ): void;
-}
+export function intersect(
+  ray: NormalizedRay,
+  surfaces: readonly IntersectSurface[],
+  bounds: IntersectBounds,
+  onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">,
+  opts: IntersectOptions,
+): void {
+  if (surfaces.length === 0) return;
 
-export function makeIntersector(cfg: IntersectorConfig): Intersector {
-  const { tolerance, maxIterations } = cfg;
+  // Per-surface root finders (concept-named in traverse.ts):
+  // boundRoots = the Bernstein sign count gated by the value-level
+  // enable flag (disabled surfaces contribute 0 to the per-interval
+  // sum, so they are never the contributor), refine = the bisector Fn.
+  // The ray composition p(t) happens once per evaluator.
+  const finders = surfaces.map((s) => ({
+    boundRoots: (a: TSLNode, b: TSLNode): TSLNode =>
+      select(
+        s.enabled,
+        makeSignCounter(s.p, s.desc.degree, s.desc.nodeType)(a, b),
+        float(0),
+      ),
+    refine: makeBisector(s.p, opts.tolerance, opts.maxIterations),
+  }));
 
-  return {
-    intersect(ray, surfaces, opts) {
-      const K = surfaces.length;
-      if (K === 0) return;
+  const { l, u, valid } = clipToUnitSphere(ray);
 
-      // Per-surface root finders (concept-named in traverse.ts):
-      // boundRoots = the Bernstein sign count gated by the value-level
-      // enable flag (disabled surfaces contribute 0 to the per-interval
-      // sum, so they are never the contributor), refine = the bisector Fn.
-      // The ray composition p(t) happens once per evaluator.
-      const finders = surfaces.map((s) => ({
-        boundRoots: (a: TSLNode, b: TSLNode): TSLNode =>
-          select(
-            s.enabled,
-            makeSignCounter(s.p, s.desc.degree, s.desc.nodeType)(a, b),
-            float(0),
-          ),
-        refine: makeBisector(s.p, tolerance, maxIterations),
-      }));
+  If(valid, () => {
+    // clamp the sphere interval to the caller's bounds (absent side = clip
+    // value, so an omitted bound never widens the search)
+    const lEff = bounds.l ? l.max(bounds.l) : l;
+    const uEff = bounds.u ? u.min(bounds.u) : u;
 
-      const { l, u, valid } = clipToUnitSphere(ray);
-      // clamp the sphere interval to the caller's bounds (absent side = clip
-      // value, so an omitted bound never widens the search)
-      const lEff = opts.bounds.l ? l.max(opts.bounds.l) : l;
-      const uEff = opts.bounds.u ? u.min(opts.bounds.u) : u;
-
-      If(valid, () => {
-        traverseIntervals(lEff, uEff, finders, opts.onRoot, {
-          maxSteps: opts.maxSteps,
-        });
-      });
-    },
-  };
+    traverseIntervals(lEff, uEff, finders, onRoot, {
+      maxSteps: opts.maxSteps,
+    });
+  });
 }

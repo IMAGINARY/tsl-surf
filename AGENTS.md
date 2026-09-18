@@ -365,7 +365,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   truth for the intersection algorithm: unit-sphere clip (`clip.ts`), `nsign`
   (`intersect/isolate.ts`), `bisectf` (`intersect/refine.ts`), the
   `gets`/`next` heap helpers and the DFS (`intersect/traverse.ts`), composed
-  by `intersect.ts` (`makeIntersector`, unrolled TSL emission, runs inside
+  by `intersect.ts` (`intersect`, unrolled TSL emission, runs inside
   the caller's `Fn` body, fragment or compute context alike). Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
   `{boundRoots, refine}` RootFinder per surface passed to
@@ -395,7 +395,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface
   shade Fns + contributor dispatch (`rt/parts.ts`) with the shared
   `Compositor` (`rt/shade.ts`), and
-  `makeIntersector` (`rt/intersect.ts`)) and calls
+  `intersect` (`rt/intersect.ts`)) and calls
   `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
   front-to-back, `onRoot` dispatches the contributor's shade
   values, and runs the single lighting

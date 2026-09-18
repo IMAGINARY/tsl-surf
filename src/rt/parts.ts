@@ -13,11 +13,7 @@ import {
   type Compositor,
   type ShadeValues,
 } from "./shade";
-import {
-  defaultMaxSteps,
-  makeIntersector,
-  type Intersector,
-} from "./intersect";
+import { defaultMaxSteps, intersect } from "./intersect";
 import type { MaterialParams } from "./material";
 import type { NodeType } from "../algorithm/interpolation";
 import {
@@ -112,8 +108,8 @@ export interface RtSurfacePart extends SurfaceEvaluators {}
  * - `compositor` — the shared premultiplied front-to-back accumulator and
  *   the ONE stock lighting evaluation (see shade.ts: a second context or a
  *   branch-scoped `shade` read renders black)
- * - `intersector` — `intersect(ray, [{desc, p(t), enabled}], {onRoot})`,
- *   the nsign-sum union (ADR-0001), roots front-to-back; root-finding only
+ * - `intersect` — the nsign-sum union (ADR-0001) over the surfaces, roots
+ *   front-to-back; root-finding only
  * - `intersectAll(ray, opts)` — the pre-wired standard pipeline: per-surface
  *   struct-returning shade Fns + the contributor dispatch + compositing
  *
@@ -125,7 +121,6 @@ export interface RtParts {
   clip: (ray: NormalizedRay) => ClipResult;
   surfaces: RtSurfacePart[];
   compositor: Compositor;
-  intersector: Intersector;
   /**
    * The standard hit pipeline over all configured surfaces. Per accepted
    * root the traversal refines the contributing surface (branch-local
@@ -148,10 +143,6 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
   const evaluators = surfaces.map((s) =>
     makeEvaluators(s.defs, s.ast, s.gradAst, params, zoom),
   );
-  const intersector = makeIntersector({
-    tolerance: cfg.tolerance,
-    maxIterations: cfg.maxIterations,
-  });
 
   // Lazily materialized on first use — always inside an active Fn body.
   let rayParts: BoxLocalRay | null = null;
@@ -204,61 +195,63 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
       }),
     );
 
-    intersector.intersect(
+    intersect(
       r,
       surfaces.map((s, i) => ({
         desc: { degree: s.degree, nodeType: s.nodeType },
         p: (t: TSLNode) => evaluators[i].evalF(r.at(t)),
         enabled: s.enabled,
       })),
-      {
-        bounds: opts.bounds ?? {},
-        maxSteps: opts.maxSteps ?? defaultMaxSteps(totalDegree, K),
-        // The intersector reports (t, contributor); the contributor dispatch
-        // and the single stock lighting read live here (caller side).
-        onRoot: (t, contributor) => {
-          // Materialize the hit point at the COMMON ANCESTOR of the dispatch
-          // branches (shared node — see the viewDir note above).
-          const point = r.at(t).toVar();
-          // Shared per-hit inputs: assigned inside the contributing surface's
-          // branch, read branch-free afterwards.
-          const gradient = vec3(0).toVar();
-          const diffuse = vec3(0).toVar();
-          const specular = vec3(0).toVar();
-          const roughness = float(0.5).toVar();
-          const alpha = float(0).toVar();
-          // Contributor dispatch, JS-unrolled over K (invariant 2): each
-          // branch runs ONLY that surface's shade Fn. An explicit If/ElseIf
-          // chain is used, not TSL `Switch`/`Case` — verified on GPU that
-          // `Switch`'s Case bodies do not apply their side-effecting
-          // assignments here (`If`/`ElseIf` is the proven primitive).
-          let dispatch: ReturnType<typeof If> | null = null;
-          for (let i = 0; i < K; i++) {
-            const shadeFn = shadeFns[i];
-            const body = () => {
-              const v = shadeFn(point);
-              gradient.assign(member(v, "gradient"));
-              diffuse.assign(member(v, "diffuse"));
-              specular.assign(member(v, "specular"));
-              roughness.assign(member(v, "roughness"));
-              alpha.assign(member(v, "alpha"));
-            };
-            const cond = contributor.equal(int(i));
-            dispatch =
-              dispatch === null ? If(cond, body) : dispatch.ElseIf(cond, body);
-          }
-          // The single stock lighting read stays OUTSIDE the dispatch: a
-          // branch-scoped read would leave later branches with stale
-          // accumulators (see AGENTS.md).
-          const shaded: ShadeValues = {
-            gradient: gradient as unknown as NormalizedVec3Node,
-            diffuse,
-            specular,
-            roughness,
-            alpha,
+      opts.bounds ?? {},
+      // The intersector reports (t, contributor); the contributor dispatch
+      // and the single stock lighting read live here (caller side).
+      (t, contributor) => {
+        // Materialize the hit point at the COMMON ANCESTOR of the dispatch
+        // branches (shared node — see the viewDir note above).
+        const point = r.at(t).toVar();
+        // Shared per-hit inputs: assigned inside the contributing surface's
+        // branch, read branch-free afterwards.
+        const gradient = vec3(0).toVar();
+        const diffuse = vec3(0).toVar();
+        const specular = vec3(0).toVar();
+        const roughness = float(0.5).toVar();
+        const alpha = float(0).toVar();
+        // Contributor dispatch, JS-unrolled over K (invariant 2): each
+        // branch runs ONLY that surface's shade Fn. An explicit If/ElseIf
+        // chain is used, not TSL `Switch`/`Case` — verified on GPU that
+        // `Switch`'s Case bodies do not apply their side-effecting
+        // assignments here (`If`/`ElseIf` is the proven primitive).
+        let dispatch: ReturnType<typeof If> | null = null;
+        for (let i = 0; i < K; i++) {
+          const shadeFn = shadeFns[i];
+          const body = () => {
+            const v = shadeFn(point);
+            gradient.assign(member(v, "gradient"));
+            diffuse.assign(member(v, "diffuse"));
+            specular.assign(member(v, "specular"));
+            roughness.assign(member(v, "roughness"));
+            alpha.assign(member(v, "alpha"));
           };
-          return comp.apply(point, shaded, viewDir);
-        },
+          const cond = contributor.equal(int(i));
+          dispatch =
+            dispatch === null ? If(cond, body) : dispatch.ElseIf(cond, body);
+        }
+        // The single stock lighting read stays OUTSIDE the dispatch: a
+        // branch-scoped read would leave later branches with stale
+        // accumulators (see AGENTS.md).
+        const shaded: ShadeValues = {
+          gradient: gradient as unknown as NormalizedVec3Node,
+          diffuse,
+          specular,
+          roughness,
+          alpha,
+        };
+        return comp.apply(point, shaded, viewDir);
+      },
+      {
+        tolerance: cfg.tolerance,
+        maxIterations: cfg.maxIterations,
+        maxSteps: opts.maxSteps ?? defaultMaxSteps(totalDegree, K),
       },
     );
   };
@@ -270,7 +263,6 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
     get compositor() {
       return getCompositor();
     },
-    intersector,
     intersectAll,
   };
 }

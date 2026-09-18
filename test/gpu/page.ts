@@ -1,6 +1,6 @@
 /**
  * Browser side of the GPU intersector tests: for each case in cases.mjs,
- * build the intersector via the production TSL path (makeIntersector +
+ * build the intersector via the production TSL path (intersect +
  * compileProgram), run it in a compute dispatch, and read the hit buffer
  * back. Results land on window.__results; status on
  * document.documentElement.dataset.status, same hook convention as the app
@@ -24,7 +24,7 @@ import { Vector3 } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
-import { defaultMaxSteps, makeIntersector } from "../../src/rt/intersect";
+import { defaultMaxSteps, intersect } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
 import { normalizedRay, type NormalizedVec3Node } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
@@ -59,7 +59,6 @@ async function main() {
     // Refinement knobs fixed at the app defaults: value-level tolerance
     // uniform + structural iteration cap.
     const tolerance = uniform(1e-5);
-    const intersector = makeIntersector({ tolerance, maxIterations: 24 });
 
     const out = new Float32Array(STRIDE);
     const outAttr = new StorageBufferAttribute(out, 1);
@@ -109,7 +108,7 @@ async function main() {
       // The intersector reports the contributing surface index directly via
       // onRoot(t, contributor); the dispatch-free write records (t, point,
       // surface) per root.
-      intersector.intersect(
+      intersect(
         ray,
         evaluators.map((evalF, i) => ({
           desc: {
@@ -119,27 +118,29 @@ async function main() {
           p: (t: TSLNode) => evalFns[i](ray.at(t)),
           enabled: uniform(true),
         })),
+        { l: boundL, u: boundU },
+        (t, contributor) => {
+          const p = ray.at(t);
+          If(count.lessThan(MAX_ROOTS), () => {
+            const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
+            outBuf.element(slot).assign(t);
+            outBuf.element(slot.add(1)).assign(p.x);
+            outBuf.element(slot.add(2)).assign(p.y);
+            outBuf.element(slot.add(3)).assign(p.z);
+            outBuf.element(slot.add(4)).assign(float(contributor));
+            count.assign(count.add(1));
+            outBuf.element(base).assign(count);
+          });
+          // stop flag: firstOnly ends the traversal after the first root
+          return firstOnly.greaterThan(0.5);
+        },
         {
-          bounds: { l: boundL, u: boundU },
+          tolerance,
+          maxIterations: 24,
           maxSteps: defaultMaxSteps(
             surfDefs.reduce((a, s) => a + s.degree, 0),
             surfDefs.length,
           ),
-          onRoot: (t, contributor) => {
-            const p = ray.at(t);
-            If(count.lessThan(MAX_ROOTS), () => {
-              const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
-              outBuf.element(slot).assign(t);
-              outBuf.element(slot.add(1)).assign(p.x);
-              outBuf.element(slot.add(2)).assign(p.y);
-              outBuf.element(slot.add(3)).assign(p.z);
-              outBuf.element(slot.add(4)).assign(float(contributor));
-              count.assign(count.add(1));
-              outBuf.element(base).assign(count);
-            });
-            // stop flag: firstOnly ends the traversal after the first root
-            return firstOnly.greaterThan(0.5);
-          },
         },
       );
     })().compute(1);

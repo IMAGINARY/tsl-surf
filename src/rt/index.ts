@@ -16,8 +16,8 @@
  *                  normal orientation → shadeHit (one lighting emission) →
  *                  compositeHit (color + depth) → finalizeFragment
  *                  (premultiplied → straight alpha)
- *   intersect.ts — makeIntersector(): intersect(ray, [{desc, p(t), enabled}],
- *                  {onRoot}) — nsign-sum union (ADR-0001), clip → DFS →
+ *   intersect.ts — intersect(ray, [{desc, p(t), enabled}], bounds, onRoot,
+ *                  opts) — nsign-sum union (ADR-0001), clip → DFS →
  *                  per-surface refinement → onRoot(t, contributor). Root
  *                  finding only; shading/compositing is the caller's job.
  *   intersect/   — the algorithm internals: isolate.ts (Bernstein sign
@@ -45,10 +45,9 @@ export type {
   RtSurfaceInput,
   RtSurfacePart,
 } from "./parts";
-export { defaultMaxSteps, makeIntersector } from "./intersect";
+export { defaultMaxSteps, intersect } from "./intersect";
 export type {
-  Intersector,
-  IntersectorConfig,
+  IntersectBounds,
   IntersectOptions,
   IntersectSurface,
   SurfaceIntersectionDesc,
