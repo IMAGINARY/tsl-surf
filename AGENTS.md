@@ -96,7 +96,7 @@ inside branch 0 and leaves later branches stale. The traversal
 (`src/rt/intersect/traverse.ts`) therefore splits hit processing: the refine
 dispatch does ONLY the refinement (the refiners are TSL Fns — function-local
 state, structurally branch-safe), then reports `(t, contributor)` — the
-contributing surface's index as an `int` — to the caller. The intersector is
+contributing surface's index as a `uint` — to the caller. The intersector is
 root-finding only. `buildRtParts.intersectAll` (parts.ts) owns the contributor
 dispatch: its `onRoot(t, contributor)` builds `If(contributor == i)/ElseIf`
 (each surface's struct-returning shade `Fn` runs ONLY inside its own branch,
@@ -379,7 +379,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
   the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then reports
-  `(t, contributor)` (the surface index as an `int`) to
+  `(t, contributor)` (the surface index as a `uint`) to
   `buildRtParts.onRoot`, which dispatches the contributor's struct-returning
   shade `Fn` and keeps the single lighting read outside that chain — see the
   lighting invariant above.

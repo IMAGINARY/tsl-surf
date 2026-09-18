@@ -1,6 +1,6 @@
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { Fn, If, float, int, struct, vec3 } from "three/tsl";
+import { Fn, If, float, struct, uint, vec3 } from "three/tsl";
 import type { AmbientLight, DirectionalLight } from "three";
 import type { DefinitionTSL, TSLNode } from "../expression/compile-tsl";
 import type { GenNode } from "../expression/ast";
@@ -232,7 +232,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
             roughness.assign(member(v, "roughness"));
             alpha.assign(member(v, "alpha"));
           };
-          const cond = contributor.equal(int(i));
+          const cond = contributor.equal(uint(i));
           dispatch =
             dispatch === null ? If(cond, body) : dispatch.ElseIf(cond, body);
         }

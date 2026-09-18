@@ -92,7 +92,7 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
  * dispatch — the contributing surface's refiner produces the root — then
  * `onRoot(t, contributor)` reports it (contributor is the surface index as
- * `int`) for the caller to shade + composite. The sum
+ * `uint`) for the caller to shade + composite. The sum
  * carries non-contributing surfaces: a surface with boundRootsᵢ == 0 on an
  * interval is never re-searched in that subtree. Sub-tolerance overlapping
  * roots resolve in reverse surface order (last contributor wins — accepted
@@ -108,7 +108,7 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * clamping; call only inside `If(valid, …)`), front-to-back, reporting each
  * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
  * signature the caller classified the surface with. `onRoot(t, contributor)`
- * receives the refined t and the contributing surface's index (`int`) — the
+ * receives the refined t and the contributing surface's index (`uint`) — the
  * caller resolves that surface's shade values, runs the single stock lighting
  * read outside any per-surface dispatch, and composites, returning the stop
  * flag (true ends the traversal, e.g. accumulated opacity saturated).
@@ -117,7 +117,7 @@ export function intersect(
   ray: NormalizedRay,
   surfaces: readonly IntersectSurface[],
   bounds: IntersectBounds,
-  onRoot: (t: TSLNode, index: Node<"int">) => Node<"bool">,
+  onRoot: (t: TSLNode, index: Node<"uint">) => Node<"bool">,
   opts: IntersectOptions,
 ): void {
   if (surfaces.length === 0) return;

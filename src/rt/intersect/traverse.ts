@@ -1,4 +1,4 @@
-import { If, Loop, float, int, select, uint } from "three/tsl";
+import { If, Loop, float, select, uint } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 
@@ -56,7 +56,7 @@ export interface RootFinder {
  * dispatch — the contributing finder's `refine` produces the root — and
  * `onRoot(t, contributor)` consumes it, returning a stop flag (true ends the
  * traversal, e.g. accumulated opacity saturated). `contributor` is the
- * contributing surface's index as an `int`; the intersector is root-finding
+ * contributing surface's index as a `uint`; the intersector is root-finding
  * only — the caller resolves that surface's shade values and runs the single
  * stock lighting read outside its own per-surface dispatch. `onRoot` runs
  * OUTSIDE the refine dispatch branches.
@@ -68,7 +68,7 @@ export function traverseIntervals(
   l: TSLNode,
   u: TSLNode,
   finders: readonly RootFinder[],
-  onRoot: (t: TSLNode, contributor: Node<"int">) => Node<"bool">,
+  onRoot: (t: TSLNode, contributor: Node<"uint">) => Node<"bool">,
   opts: TraverseOpts,
 ): void {
   const { maxSteps } = opts;
@@ -83,13 +83,16 @@ export function traverseIntervals(
       const b = l.add(rangeLU.mul(id.add(1.0).div(s).sub(1.0))).toVar();
 
       // Per-finder counts + last positive contributor (unrolled over K).
-      const contributor = int(-1).toVar();
+      // Sentinel = surface count (out of the valid 0..K-1 range); unreachable
+      // at emit: onRoot only runs in the cnt == 1 branch, where a contributor
+      // was assigned.
+      const contributor = uint(K).toVar();
       let cnt: Node<"uint"> = uint(0);
       for (let i = 0; i < K; i++) {
         const c = finders[i].boundRoots(a, b).toVar();
         cnt = cnt.add(c);
         If(c.greaterThan(uint(0)), () => {
-          contributor.assign(int(i));
+          contributor.assign(uint(i));
         });
       }
 
@@ -100,7 +103,7 @@ export function traverseIntervals(
         // branch-safe.
         const t = float(0).toVar();
         for (let i = 0; i < K; i++) {
-          If(contributor.equal(int(i)), () => {
+          If(contributor.equal(uint(i)), () => {
             t.assign(finders[i].refine(a, b));
           });
         }
