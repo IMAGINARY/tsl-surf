@@ -9,7 +9,6 @@ import {
   vec4,
 } from "three/tsl";
 import {
-  lights,
   lightingContext,
   overrideNodes,
   normalView,
@@ -26,7 +25,7 @@ import {
 // shared with the lighting model.
 import { TSL, PhysicalLightingModel } from "three/webgpu";
 import { localPointToView, localVectorToView } from "./transform";
-import type { AmbientLight, DirectionalLight } from "three";
+import type { LightsNode } from "three/webgpu";
 import type Node from "three/src/nodes/core/Node.js";
 import type { SurfaceStandardMaterialProperties } from "./material";
 import type { NormalizedVec3Node, Vec3Node } from "./types";
@@ -39,21 +38,22 @@ const { roughness } = TSL as unknown as { roughness: Node<"float"> };
 
 /**
  * The stock lighting context's coordinate slots and its single read: the
- * scene's `DirectionalLight`s evaluated by `PhysicalLightingModel`, with the
- * per-fragment globals the vertex pipeline normally bakes (`normalView`,
- * `positionViewDirection`) supplied per-hit via `overrideNodes`. The
- * coordinate values are view-space (the stock model's frame); the assign
- * targets live in `LightingMaterial` and the read output is frame-free.
- * `PhysicalLightingModel` is constructed with all optional features off (no
- * clearcoat/sheen/…), so `direct()` reads only the overridden globals;
- * ambient comes from the scene's `AmbientLight` via the model's indirect
- * term. Light positions/colors are read live from the `DirectionalLight`
- * objects, so gizmo edits are value-level (no rebuild).
+ * renderer-managed per-scene `LightsNode` evaluated by `PhysicalLightingModel`,
+ * with the per-fragment globals the vertex pipeline normally bakes
+ * (`normalView`, `positionViewDirection`) supplied per-hit via
+ * `overrideNodes`. The coordinate values are view-space (the stock model's
+ * frame); the assign targets live in `LightingMaterial` and the read output is
+ * frame-free. `PhysicalLightingModel` is constructed with all optional
+ * features off (no clearcoat/sheen/…), so `direct()` reads only the overridden
+ * globals; ambient comes from the scene's `AmbientLight` (a member of the
+ * lights node) via the model's indirect term. Light positions/colors are read
+ * live, so gizmo edits are value-level (no rebuild); the light set is
+ * structural (the shader is rebuilt when lights are added/removed).
  *
  * Build ONCE per fragment scope (AGENTS.md invariant 3): the lighting
  * context's internal accumulators (directDiffuse/…) are `.toVar()`s declared
- * a single time, and `lights()` carries renderer-global state — a second
- * build aliases the first.
+ * a single time, and the shared `LightsNode` carries renderer-global state — a
+ * second build aliases the first.
  */
 export interface HitLighting {
   /** Outgoing light for the current var values — read ONCE per hit. */
@@ -80,10 +80,7 @@ export interface StockLighting {
   material: LightingMaterial;
 }
 
-export function buildLightsNode(
-  sceneLights: DirectionalLight[],
-  ambient?: AmbientLight,
-): StockLighting {
+export function buildLightsNode(lightsNode: LightsNode): StockLighting {
   // Mutable per-hit inputs, assigned before each `shade` read. Geometry in
   // view space, material values as straight quantities — the caller selects
   // front vs back per hit.
@@ -94,12 +91,11 @@ export function buildLightsNode(
   const roughnessVar = float(0.5).toVar();
 
   const model = new PhysicalLightingModel();
-  // Include the ambient light: its AmbientLightNode adds the fill irradiance
-  // (`context.irradiance`) that feeds the model's indirect diffuse term.
-  // Omitting it leaves the ray-traced surface darker than a mesh lit by the
-  // same rig (the mesh's material picks the ambient up from the scene).
-  const rig = ambient ? [...sceneLights, ambient] : sceneLights;
-  const lighting = lightingContext(lights(rig), model);
+  // The lights node already includes the scene's AmbientLight, whose
+  // AmbientLightNode adds the fill irradiance (`context.irradiance`) that
+  // feeds the model's indirect diffuse term. Omitting it would leave the
+  // ray-traced surface darker than a mesh lit by the same rig.
+  const lighting = lightingContext(lightsNode, model);
   // overrideNodes(overrides, flowNode) wraps the lights flow node, mapping
   // each per-vertex global to our mutable per-hit var. The overrides apply
   // while the wrapped node compiles, so each `shade` evaluation reads the
@@ -325,18 +321,13 @@ export function finalizeFragment(
 
 /**
  * Build the shared compositor: the premultiplied accumulator, the nearest-hit
- * depth, and the one stock lighting context. The lights are the scene's
- * world-space objects. `apply` takes box-local point/shaded/viewDir, maps the
- * hit geometry box → view inline, and computes the hit's clip-space depth.
+ * depth, and the one stock lighting context over the renderer-managed
+ * per-scene `LightsNode`. `apply` takes box-local point/shaded/viewDir, maps
+ * the hit geometry box → view inline, and computes the hit's clip-space depth.
  */
-export function makeCompositor(
-  sceneLights: DirectionalLight[],
-  ambient?: AmbientLight,
-): Compositor {
-  const { lighting, material: lightingMaterial } = buildLightsNode(
-    sceneLights,
-    ambient,
-  );
+export function makeCompositor(lightsNode: LightsNode): Compositor {
+  const { lighting, material: lightingMaterial } =
+    buildLightsNode(lightsNode);
 
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
   // fragment depth of the nearest hit so far (1.0 = far plane / no hit);

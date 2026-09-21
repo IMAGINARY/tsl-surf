@@ -15,7 +15,8 @@ short and imperative.
 
 Pipeline: **text → AST → TSL node graph** assembled into one fragment color node
 (`buildSurfaceColorNode` in `src/surface-node.ts`), attached to a
-`MeshBasicNodeMaterial` on a bounding box (`BoxGeometry(2,2,2)`) that proxies
+`ImplicitSurfaceNodeMaterial` (`src/implicit-surface-node-material.ts`) on a bounding box
+(`BoxGeometry(2,2,2)`) that proxies
 the surface. The ray tracer runs per fragment in **box-local space**: the live
 scene camera (a `PerspectiveCamera` driven by `TrackballControls`) is mapped
 through `modelWorldMatrixInverse`, and the ray direction comes from the
@@ -71,9 +72,14 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
 ## Lighting: stock pipeline, driven per-hit via overrideNodes
 
-Lighting uses Three's **stock** pipeline: `lightingContext(lights(sceneLights),
+Lighting uses Three's **stock** pipeline: `lightingContext(lightsNode,
 new PhysicalLightingModel())` in `src/rt/shade.ts` (`buildLightsNode`),
-evaluated per-hit by `Compositor.apply`. The
+evaluated per-hit by `Compositor.apply`. `lightsNode` is the renderer-managed
+per-scene `LightsNode`, read from `this.lightsNode` (selective lighting) or
+`builder.lightsNode` in `ImplicitSurfaceNodeMaterial.setup`
+(`src/implicit-surface-node-material.ts`) and threaded down — the same node
+stock lit materials consume, so the surface follows the scene's lights with
+no explicit light list. The
 stock model runs in **view space** and normally reads per-vertex globals
 (`normalView`, `positionViewDirection`) plus the material property nodes
 (`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
@@ -155,12 +161,13 @@ have no mesh counterpart.
 Two shading-contract invariants (verified pixel-for-pixel against a
 `MeshStandardNodeMaterial` reference sphere):
 
-- **`lights()` rig must include the scene `AmbientLight`** (`cfg.ambient` via
-  `screen.ambient`); else the indirect diffuse term is zero and the surface
-  renders darker than a mesh under the same scene.
-- **The surface material must set `mat.lights = false`.** The default `true`
-  runs a second material-level lighting pass whose AmbientLightNode re-adds
-  irradiance into the shared WGSL global — ambient counted twice.
+- **The lights node must include the scene `AmbientLight`.** The renderer's
+  per-scene `LightsNode` does; else the indirect diffuse term is zero and the
+  surface renders darker than a mesh under the same scene.
+- **The surface material must set `lights = false`** (done in the
+  `ImplicitSurfaceNodeMaterial` constructor). The default `true` runs a second
+  material-level lighting pass whose AmbientLightNode re-adds irradiance into
+  the shared WGSL global — ambient counted twice.
 
 The reference sphere lives behind the "show reference sphere" checkbox (the
 active surface's `material.front` uniforms, same rig; box shifts to
@@ -181,8 +188,11 @@ import from `three/tsl` because app and model share that entry's chunk.
 
 Lights are **real `DirectionalLight`s** owned by `renderer.ts`
 (`screen.lights`), one per `DEFAULT_LIGHTS` entry; direction = `position →
-origin` (target). An `AmbientLight` provides the fill. Positions/colors are
-read live by the shader, so mutating them is value-level (no rebuild). The
+origin` (target). An `AmbientLight` provides the fill. They are ordinary
+scene lights: the ray-traced material reads them through the renderer's
+per-scene `LightsNode` (`builder.lightsNode`), so adding/removing a light is
+structural (shader rebuild) and moving/recoloring one is value-level (no
+rebuild). The
 proxy spheres in `renderer.ts` (`screen.lightMarkers`) share each light's
 position and double as gizmo handles: the `TransformControls` in `main.ts`
 attaches to a clicked marker when "manipulate lights" is on and writes
@@ -359,7 +369,10 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   namespace and not the source module). Also avoid
   `vec3(colorNode)` (no overload for `Node<"color">`); use the `.rgb` swizzle.
   If `@types/three` changes, re-run `npm run typecheck` — these casts may
-  become unnecessary or new gaps may appear.
+  become unnecessary or new gaps may appear. `NodeBuilder.lightsNode` is a
+  similar gap: `ImplicitSurfaceNodeMaterial.setup` reaches it through a
+  `@ts-expect-error` tripwire (the directive becomes unused and the build
+  fails once @types declares the property, forcing the workaround's removal).
 - TSL nodes are immutable graph expressions; state changes go through `.toVar()`
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated

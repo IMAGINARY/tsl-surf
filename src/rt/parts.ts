@@ -1,7 +1,7 @@
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { Fn, If, float, struct, uint, vec3 } from "three/tsl";
-import type { AmbientLight, DirectionalLight } from "three";
+import type { LightsNode } from "three/webgpu";
 import type { DefinitionTSL, TSLNode } from "../expression/compile-tsl";
 import type { GenNode } from "../expression/ast";
 import { buildRay, type BoxLocalRay } from "./ray";
@@ -73,12 +73,10 @@ export interface RtPartsConfig {
   /** Parameter uniforms shared across all surfaces (unified namespace). */
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
-  /** The scene's directional rig, evaluated per-hit by the stock lighting
-   *  model (positions/colors are value-level, read live). */
-  sceneLights: DirectionalLight[];
-  /** The scene's ambient fill, included in the stock rig so the indirect
-   *  diffuse term matches a mesh lit by the same scene. */
-  ambient?: AmbientLight;
+  /** The renderer-managed per-scene lights node (the same node stock lit
+   *  materials consume via `builder.lightsNode`), resolved at material setup
+   *  time. Positions/colors are read live; the light set is structural. */
+  lightsNode: LightsNode;
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
@@ -141,7 +139,7 @@ export interface RtParts {
 }
 
 export function buildRtParts(cfg: RtPartsConfig): RtParts {
-  const { surfaces, params, zoom, sceneLights, ambient } = cfg;
+  const { surfaces, params, zoom, lightsNode } = cfg;
 
   const evaluators = surfaces.map((s) =>
     makeEvaluators(s.defs, s.ast, s.gradAst, params, zoom),
@@ -153,7 +151,7 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
 
   const ray = (): BoxLocalRay => (rayParts ??= buildRay());
   const getCompositor = (): Compositor =>
-    (compositor ??= makeCompositor(sceneLights, ambient));
+    (compositor ??= makeCompositor(lightsNode));
 
   /**
    * Per-surface shade values at a box-local hit point: the unit gradient plus

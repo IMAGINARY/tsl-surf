@@ -3,7 +3,7 @@ import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
-import type { AmbientLight, DirectionalLight } from "three";
+import type { LightsNode } from "three/webgpu";
 import type { NodeType } from "./algorithm/interpolation";
 import {
   buildRtParts,
@@ -39,12 +39,6 @@ export interface SurfaceConfig {
   /** Parameter uniforms shared across all surfaces (unified namespace). */
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
-  /** The scene's directional rig, evaluated per-hit by the stock lighting
-   *  model (positions/colors are value-level, read live). */
-  sceneLights: DirectionalLight[];
-  /** The scene's ambient fill, included in the stock rig so the indirect
-   *  diffuse term matches a mesh lit by the same scene. */
-  ambient?: AmbientLight;
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
@@ -66,8 +60,14 @@ export interface SurfaceConfig {
  * intersector; only the DFS and the bisection are runtime Loops (AGENTS.md
  * invariants).
  */
-export function buildSurfaceColorNode(cfg: SurfaceConfig): Node<"vec4"> {
-  const { ray, clip, compositor, intersectAll } = buildRtParts(cfg);
+export function buildSurfaceColorNode(
+  cfg: SurfaceConfig,
+  lightsNode: LightsNode,
+): Node<"vec4"> {
+  const { ray, clip, compositor, intersectAll } = buildRtParts({
+    ...cfg,
+    lightsNode,
+  });
 
   const surfaceColor = Fn(() => {
     const { nRay } = ray(); // originates at the camera

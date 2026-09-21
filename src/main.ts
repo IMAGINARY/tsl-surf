@@ -1,6 +1,6 @@
 import { uniform, float } from "three/tsl";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { MeshBasicNodeMaterial, BackSide } from "three/webgpu";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
@@ -11,7 +11,7 @@ import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
-import { buildSurfaceColorNode } from "./surface-node";
+import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
 import {
   demoSurfaceSpecs,
   makeSurfaceSpec,
@@ -120,7 +120,7 @@ let nodeType: NodeType = nodesSelect.value as NodeType;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
-let currentMaterial: MeshBasicNodeMaterial | null = null;
+let currentMaterial: ImplicitSurfaceNodeMaterial | null = null;
 
 function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
   const index = surfaceRows.length;
@@ -584,9 +584,9 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    // Build the color node over the whole spec list (the nsign-sum union;
-    // ADR-0001).
-    const surf = buildSurfaceColorNode({
+    // Build the surface material over the whole spec list (the nsign-sum
+    // union; ADR-0001).
+    const mat = new ImplicitSurfaceNodeMaterial({
       surfaces: analyzed.map((a) => ({
         ast: a.ast,
         gradAst: a.gradAst,
@@ -598,28 +598,9 @@ function rebuild(): void {
       })),
       params: paramNodes,
       zoom: zoomU,
-      sceneLights: screen.lights,
-      ambient: screen.ambient,
       tolerance: toleranceU,
       maxIterations,
     });
-
-    const mat = new MeshBasicNodeMaterial();
-    mat.colorNode = surf.rgb;
-    mat.opacityNode = surf.a;
-    // Lighting is fully evaluated inside colorNode (buildLightsNode). Disable
-    // the material-level lighting pass: MeshBasicNodeMaterial defaults
-    // lights=true, which builds the scene lights node a second time and
-    // re-adds the ambient irradiance into the shared lighting globals —
-    // the indirect diffuse term would be counted twice.
-    mat.lights = false;
-    mat.transparent = true;
-    // write hit depth (surface-node assigns the built-in depth output) so
-    // wireframe overlays and future scene objects occlude correctly
-    mat.depthWrite = true;
-    // Render the back side to avoid clipping parts of the surface geometry
-    // when the box intersects with the camera's near plane.
-    mat.side = BackSide;
 
     screen.setMaterial(mat);
     if (currentMaterial) currentMaterial.dispose();
