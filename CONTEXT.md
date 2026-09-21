@@ -15,7 +15,7 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   only — shading lives in the caller (`buildSurfaceColorNode`'s `onRoot`,
   `src/implicit-surface-node-material.ts`).
   Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations,
-  maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
+maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
   supplies the tuned cap, `bounds` is the required resolved `{l, u}`
   interval). The caller resolves the unit-sphere clip and gates the call on
   its `valid` flag; `onRoot(t, contributor)` receives each accepted root and
@@ -32,9 +32,11 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **box space** — the coordinate system of the expression F and the
   unit-sphere clip: the box's local frame. Rays are built per fragment from
   the live scene camera mapped through `modelWorldMatrixInverse`.
-- **light rig** — three world-space directional lights; directions live in
-  persistent `lightDirUniforms` and are editable at runtime via the
-  TransformControls gizmo on the proxy-sphere markers (value change).
+- **light rig** — three world-space scene lights of mixed kinds (a
+  `RectAreaLight` key, a `PointLight` fill, a `DirectionalLight` rim); their
+  transforms are the real Three light objects and are editable at runtime via
+  the TransformControls gizmo on the markers (value change: move any marker,
+  rotate the rect-area slab).
 - **field scale** — the `zoom` uniform: scales F sampling (`F(point/zoom)`),
   i.e. grows/shrinks the surface. Distinct from camera dolly (moves the eye)
   and from box scale (object transform).

@@ -5,18 +5,24 @@ import {
   MeshBasicMaterial,
   BoxGeometry,
   SphereGeometry,
+  ConeGeometry,
   EdgesGeometry,
   WireframeGeometry,
   LineSegments,
   LineBasicMaterial,
   Color,
   Vector2,
+  Vector3,
   DirectionalLight,
+  PointLight,
+  RectAreaLight,
   AmbientLight,
+  DoubleSide,
 } from "three";
-import type { Material } from "three";
+import type { BufferGeometry, Material } from "three";
 import {
   MeshStandardNodeMaterial,
+  RectAreaLightNode,
   WebGPURenderer,
   RenderPipeline,
   type Node,
@@ -24,7 +30,14 @@ import {
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
+import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
 import type { SurfaceStandardMaterialProperties } from "./rt/material";
+
+// WebGPURenderer needs the LTC BRDF approximation tables registered before any
+// RectAreaLightNode is built (the WebGLRenderer does this itself via
+// RectAreaLightUniformsLib; the node path does not). Without it the rect-area
+// light's setupDirectRectArea dereferences a null LTC lib.
+RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
 
 /**
  * AA modes for the screen pipeline chains (`aaChains` below): `off` = raw
@@ -81,10 +94,10 @@ export interface ScreenRenderer {
   setReferenceMaterial(material: SurfaceStandardMaterialProperties): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
-  /** World-space marker spheres of the default light rig (gizmo handles). */
+  /** World-space marker spheres/slabs of the default light rig (gizmo handles). */
   readonly lightMarkers: Mesh[];
-  /** The real directional rig feeding the stock lighting pipeline. */
-  readonly lights: DirectionalLight[];
+  /** The real mixed light rig feeding the stock lighting pipeline. */
+  readonly lights: SceneLight[];
   /** Scene ambient fill (part of the stock lighting rig). */
   readonly ambient: AmbientLight;
   resize(): void;
@@ -98,23 +111,63 @@ export interface ScreenRenderer {
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 const FOV = 90;
 
-/** A directional light defined in world space (direction points toward the light). */
-export interface DirectionalLightProperties {
+/** The light types the default rig may instantiate. */
+export type LightKind = "directional" | "point" | "rectArea";
+
+/** Any light the default rig can own. */
+export type SceneLight = DirectionalLight | PointLight | RectAreaLight;
+
+/** Rig lights sit this far from the origin along their `dir` vector. */
+const LIGHT_DISTANCE = 1.6;
+
+/**
+ * A light defined in world space (direction points toward the light). `dir`
+ * is normalized and scaled to `LIGHT_DISTANCE` for the light's position.
+ * Per-kind extras: point lights read `distance`/`decay`; rect-area lights read
+ * `width`/`height`. `intensity` is the light's own intensity (default 1); the
+ * color tuple is the linear HDR color.
+ */
+export interface LightProperties {
+  kind: LightKind;
   dir: [number, number, number];
   color: [number, number, number];
+  intensity?: number;
+  /** PointLight range (0 = infinite). */
+  distance?: number;
+  /** PointLight falloff exponent (2 = inverse-square). */
+  decay?: number;
+  /** RectAreaLight emitting-rectangle size. */
+  width?: number;
+  height?: number;
 }
 
 /**
  * Default three-point rig, expressed in world space. `createScreenRenderer`
- * turns each entry into a real `DirectionalLight` (direction = position →
- * origin); the gizmo in main.ts moves those lights (value-level change, no
- * rebuild). Plain tuples, not `Vector3`/`Color`: this is a serializable
- * config literal, materialized into Three objects at the renderer boundary.
+ * turns each entry into a real light of its `kind` (direction = position →
+ * origin); the gizmo in main.ts moves them (value-level change, no rebuild).
+ * The key is a soft rect-area light, the fill a point light with inverse-square
+ * falloff, the rim a hard directional. Plain tuples, not `Vector3`/`Color`:
+ * this is a serializable config literal, materialized into Three objects at
+ * the renderer boundary.
  */
-export const DEFAULT_LIGHTS: DirectionalLightProperties[] = [
-  { dir: [-0.55, 0.75, -0.45], color: [1.9, 1.75, 1.5] }, // key (warm, front-upper-left)
-  { dir: [0.7, 0.1, -0.55], color: [0.22, 0.28, 0.45] }, // fill (dim cool)
-  { dir: [0.15, 0.55, 0.9], color: [0.9, 0.95, 1.2] }, // rim (hard, high-behind)
+export const DEFAULT_LIGHTS: LightProperties[] = [
+  {
+    kind: "rectArea",
+    dir: [-0.55, 0.75, -0.45],
+    color: [1.9, 1.75, 1.5],
+    intensity: 3,
+    width: 1.1,
+    height: 1.1,
+  }, // key (warm softbox, front-upper-left)
+  {
+    kind: "point",
+    dir: [0.7, 0.1, -0.55],
+    color: [0.22, 0.28, 0.45],
+    intensity: 3,
+    distance: 0,
+    decay: 2,
+  }, // fill (dim cool, inverse-square)
+  { kind: "directional", dir: [0.15, 0.55, 0.9], color: [0.9, 0.95, 1.2] }, // rim (hard, high-behind)
 ];
 
 export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
@@ -183,29 +236,65 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
-  // Markers for the world-space directional rig (see DEFAULT_LIGHTS above).
-  // Parented to the scene; their normalized position IS the light direction,
-  // so they double as handles for the TransformControls gizmo in main.ts.
-  // Unlit basic material: these are indicators/handles, not lit geometry.
+  // Markers for the world-space rig (see DEFAULT_LIGHTS above). Parented to
+  // the scene; their position (and, for rect-area, orientation) mirrors the
+  // light, so they double as handles for the TransformControls gizmo in
+  // main.ts. Unlit basic material: these are indicators/handles, not lit
+  // geometry.
   scene.add(camera);
 
-  // The real directional rig that feeds the stock lighting pipeline
-  // (lights() + PhysicalLightingModel). One DirectionalLight per default-rig
-  // entry; direction = from light.position toward the origin (target). The
-  // marker at index i sits at the same point as lights[i].position, so the
-  // gizmo moves the marker and the light together. Position/color are
-  // value-level — mutating them never rebuilds the shader.
-  const lights = DEFAULT_LIGHTS.map((light) => {
-    const dl = new DirectionalLight(new Color(...light.color));
+  // The real mixed rig that feeds the stock lighting pipeline (lights() +
+  // PhysicalLightingModel). One light per default-rig entry, of the entry's
+  // `kind`; position = normalized `dir` × LIGHT_DISTANCE, aimed at the origin
+  // (directional/rect-area). The marker at index i sits at the same point (and,
+  // for rect-area, orientation) as lights[i], so the gizmo moves them together.
+  // Position/color/intensity are value-level — mutating them never rebuilds the
+  // shader; the light set and kinds are structural (build-time).
+  const lights: SceneLight[] = DEFAULT_LIGHTS.map((light) => {
+    const color = new Color(...light.color);
+    const intensity = light.intensity ?? 1;
     const l = Math.hypot(...light.dir) || 1;
-    dl.position.set(
-      (light.dir[0] / l) * 1.6,
-      (light.dir[1] / l) * 1.6,
-      (light.dir[2] / l) * 1.6,
+    const position = new Vector3(
+      (light.dir[0] / l) * LIGHT_DISTANCE,
+      (light.dir[1] / l) * LIGHT_DISTANCE,
+      (light.dir[2] / l) * LIGHT_DISTANCE,
     );
-    scene.add(dl);
-    scene.add(dl.target);
-    return dl;
+    switch (light.kind) {
+      case "point": {
+        const pl = new PointLight(
+          color,
+          intensity,
+          light.distance ?? 0,
+          light.decay ?? 2,
+        );
+        pl.position.copy(position);
+        scene.add(pl);
+        return pl;
+      }
+      case "rectArea": {
+        const rl = new RectAreaLight(
+          color,
+          intensity,
+          light.width ?? 1,
+          light.height ?? 1,
+        );
+        rl.position.copy(position);
+        rl.lookAt(0, 0, 0);
+        scene.add(rl);
+        return rl;
+      }
+      default: {
+        const dl = new DirectionalLight(color, intensity);
+        dl.position.copy(position);
+        // Orient so the light's local -Z (its travel direction) points at the
+        // origin, matching the initial `target`; the gizmo's rotate mode later
+        // rewrites `target` from this quaternion (see main.ts).
+        dl.lookAt(0, 0, 0);
+        scene.add(dl);
+        scene.add(dl.target);
+        return dl;
+      }
+    }
   });
 
   // Ambient/hemispheric fill so unlit sides are not pure black. A real light
@@ -216,16 +305,31 @@ export async function createScreenRenderer(
   const markerGeo = new SphereGeometry(0.07, 16, 12);
   const lightMarkers = DEFAULT_LIGHTS.map((light, index) => {
     const [r, g, b] = light.color;
-    const marker = new Mesh(
-      markerGeo,
-      new MeshBasicMaterial({
-        color: new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1)),
-      }),
-    );
-    // share the light's position so the gizmo drives both
+    const material = new MeshBasicMaterial({
+      color: new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1)),
+    });
+    // Rect-area markers are oriented slabs matching the emitting rectangle,
+    // and directional markers are arrow cones whose apex is the travel
+    // direction (-Z); both give the rotate gizmo a visible frame. Point
+    // markers are directionless spheres.
+    let geometry: BufferGeometry = markerGeo;
+    if (light.kind === "rectArea") {
+      geometry = new BoxGeometry(light.width ?? 1, light.height ?? 1, 0.02);
+      material.side = DoubleSide;
+      material.transparent = true;
+      material.opacity = 0.55;
+    } else if (light.kind === "directional") {
+      geometry = new ConeGeometry(0.06, 0.18, 12);
+      geometry.rotateX(-Math.PI / 2); // apex along -Z = travel direction
+    }
+    const marker = new Mesh(geometry, material);
+    // share the light's transform so the gizmo drives both
     marker.position.copy(lights[index].position);
+    if (light.kind !== "point")
+      marker.quaternion.copy(lights[index].quaternion);
     marker.visible = false;
     marker.userData.lightIndex = index;
+    marker.userData.lightKind = light.kind;
     scene.add(marker);
     return marker;
   });

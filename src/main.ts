@@ -4,7 +4,13 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
-import { Raycaster, Vector2, type Mesh } from "three";
+import {
+  Raycaster,
+  Vector2,
+  Vector3,
+  type DirectionalLight,
+  type Mesh,
+} from "three";
 
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -74,6 +80,9 @@ const lightInputs = [0, 1, 2].map(
 const manipulateInput = document.getElementById(
   "manipulate",
 ) as HTMLInputElement;
+const lightTransformModeInput = document.getElementById(
+  "light-transform-mode",
+) as HTMLSelectElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
 const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
@@ -675,10 +684,13 @@ screen.setSSAASampleLevel(Number(ssaaLevelInput.value));
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
-// spheres in renderer.ts). Rotate+translate both allowed; only the marker's
-// normalized position matters — it IS the world-space light direction. The
-// marker shares its position with the matching DirectionalLight, so moving it
-// updates the real rig (value-level change, no rebuild).
+// spheres/cones/slabs in renderer.ts). The marker mirrors its light's
+// transform: position for all kinds; orientation for the rect-area key and the
+// directional rim (their emitting/travel direction is local -Z). Moving or
+// rotating a marker writes the real rig (value-level change, no rebuild). The
+// translate/rotate mode is a UI toggle (a single TransformControls is one mode
+// at a time); rotate works in the marker's local frame, which is the light's
+// frame.
 const tcontrols = new TransformControls(
   screen.camera,
   screen.renderer.domElement,
@@ -687,11 +699,39 @@ const tcontrolsHelper = tcontrols.getHelper();
 screen.scene.add(tcontrolsHelper);
 tcontrols.detach();
 
+function applyLightTransformMode(): void {
+  const mode =
+    lightTransformModeInput.value === "rotate" ? "rotate" : "translate";
+  tcontrols.setMode(mode);
+  tcontrols.setSpace(mode === "rotate" ? "local" : "world");
+  requestRender();
+}
+lightTransformModeInput.addEventListener("change", applyLightTransformMode);
+applyLightTransformMode();
+
+const _travel = new Vector3();
+
 function syncLightFromMarker(marker: Mesh): void {
   const i = marker.userData.lightIndex as number;
-  // DirectionalLight shines from light.position toward target (the origin);
-  // the normalized position IS the light direction.
-  screen.lights[i].position.copy(marker.position);
+  const light = screen.lights[i];
+  if (!light) return;
+  light.position.copy(marker.position);
+  const kind = marker.userData.lightKind as string;
+  // Rect-area lights shine along local -Z, so their orientation is part of the
+  // rig. Point lights are omnidirectional — position alone.
+  if (kind === "rectArea") {
+    light.quaternion.copy(marker.quaternion);
+  } else if (kind === "directional") {
+    // DirectionalLight derives its direction from `position - target` (the
+    // toward-light vector), not its quaternion. The marker's local -Z is the
+    // travel direction, so aim the target one marker-distance along it.
+    const dl = light as DirectionalLight;
+    _travel.set(0, 0, -1).applyQuaternion(marker.quaternion);
+    dl.target.position
+      .copy(marker.position)
+      .addScaledVector(_travel, marker.position.length() || 1);
+    dl.target.updateMatrixWorld();
+  }
 }
 tcontrols.addEventListener("objectChange", () => {
   const obj = tcontrols.object;
@@ -699,8 +739,11 @@ tcontrols.addEventListener("objectChange", () => {
   requestRender();
 });
 tcontrols.addEventListener("dragging-changed", (e) => {
-  // never let the gizmo and the trackball fight over the same drag
-  controls.enabled = !e.value && !manipulateInput.checked;
+  // never let the gizmo and the trackball fight over the same drag: disable
+  // the trackball only while a gizmo handle is being dragged. Outside a drag
+  // the trackball stays live so the camera can be orbited to reach markers
+  // that start off-screen (the rim light sits outside the initial frustum).
+  controls.enabled = !e.value;
   requestRender();
 });
 
@@ -734,13 +777,19 @@ screen.renderer.domElement.addEventListener("pointerdown", (e) => {
 });
 
 function applyManipulateMode(): void {
+  lightTransformModeInput.disabled = !manipulateInput.checked;
+  // TrackballControls stays enabled in manipulate mode so the camera can be
+  // orbited to reach off-screen markers; a gizmo drag disables it for the
+  // duration (see `dragging-changed`).
+  controls.enabled = true;
   if (manipulateInput.checked) {
     // markers are the handles — force them visible while manipulating
-    controls.enabled = false;
     lightInputs.forEach((_, i) => screen.setLightVisible(i, true));
   } else {
     tcontrols.detach();
-    controls.enabled = true;
+    // leave manipulation in translate mode so re-entry starts from the default
+    lightTransformModeInput.value = "translate";
+    applyLightTransformMode();
     lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
   }
   requestRender(); // markers/gizmo visibility changed

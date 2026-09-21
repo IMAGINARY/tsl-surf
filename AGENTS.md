@@ -82,15 +82,20 @@ per-scene `LightsNode`, read from `this.lightsNode` (selective lighting) or
 stock lit materials consume, so the surface follows the scene's lights with
 no explicit light list. The
 stock model runs in **view space** and normally reads per-vertex globals
-(`normalView`, `positionViewDirection`) plus the material property nodes
-(`diffuseContribution`, `specularColorBlended`, `roughness`) — which the vertex
-pipeline bakes and a ray-traced hit cannot use. We inject the per-hit values
-with `overrideNodes`, mapping each global to a mutable per-hit var that
-`apply` assigns before reading `shade` — geometry AND material alike: the
-three material vars are `select()`ed per hit between the front and back sets
-(see below). `PhysicalLightingModel` is constructed with all optional features
-off (no clearcoat/sheen/…), so `direct()` reads only the overridden globals;
-ambient comes from the scene `AmbientLight` via the indirect term.
+(`normalView`, `positionViewDirection`, `positionView`) plus the material
+property nodes (`diffuseContribution`, `specularColorBlended`, `roughness`) —
+which the vertex pipeline bakes and a ray-traced hit cannot use. We inject the
+per-hit values with `overrideNodes`, mapping each global to a mutable per-hit
+var that `apply` assigns before reading `shade` — geometry AND material alike:
+the three material vars are `select()`ed per hit between the front and back sets
+(see below). `positionView` matters for the point and rect-area lights: their
+nodes derive the light vector (`AnalyticLightNode.getLightVector`) and the LTC
+shading point (`directRectArea`'s `P`) from the global `positionView`, so it
+must be the **hit** in view space, not the box-face fragment. Directional lights
+ignore it; the override is harmless for them. `PhysicalLightingModel` is
+constructed with all optional features off (no clearcoat/sheen/…), so `direct()`
+reads only the overridden globals; ambient comes from the scene `AmbientLight`
+via the indirect term.
 
 **One lighting evaluation per fragment; the per-surface shade inputs are
 resolved by a contributor-dispatched `If/ElseIf` chain, never inside the
@@ -188,19 +193,33 @@ namespace on `three/webgpu` (the canonical instance, absent from
 `@types/three` → `as` cast). `normalView`/`positionViewDirection` are safe to
 import from `three/tsl` because app and model share that entry's chunk.
 
-Lights are **real `DirectionalLight`s** owned by `renderer.ts`
-(`screen.lights`), one per `DEFAULT_LIGHTS` entry; direction = `position →
-origin` (target). An `AmbientLight` provides the fill. They are ordinary
+Lights are **real scene lights** owned by `renderer.ts` (`screen.lights`), one
+per `DEFAULT_LIGHTS` entry and of that entry's `kind`: a `RectAreaLight` key, a
+`PointLight` fill, and a `DirectionalLight` rim. Directional/rect-area lights
+aim at the origin (`target` for directional, `lookAt(0,0,0)` for rect-area);
+point lights are omnidirectional. An `AmbientLight` provides the fill.
+`RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init())` must run before any
+rect-area light is built (`renderer.ts` module scope) — the node path, unlike
+`WebGLRenderer`, does not register the LTC tables itself. They are ordinary
 scene lights: the ray-traced material reads them through the renderer's
-per-scene `LightsNode` (`builder.lightsNode`), so adding/removing a light is
-structural (shader rebuild) and moving/recoloring one is value-level (no
-rebuild). The
-proxy spheres in `renderer.ts` (`screen.lightMarkers`) share each light's
-position and double as gizmo handles: the `TransformControls` in `main.ts`
-attaches to a clicked marker when "manipulate lights" is on and writes
-`marker.position` into `light.position` on `objectChange`. The gizmo must
-never fight `TrackballControls`: `dragging-changed` and the toggle manage
-`controls.enabled`.
+per-scene `LightsNode` (`builder.lightsNode`), so adding/removing a light (or
+changing a light's kind) is structural (shader rebuild) and moving/recoloring
+one is value-level (no rebuild). The markers in `renderer.ts`
+(`screen.lightMarkers`) share each light's position — and, for the rect-area
+slab and the directional cone, its orientation (oriented handles, so the rotate
+gizmo has a frame) — and double as gizmo handles: the `TransformControls` in
+`main.ts` attaches to a clicked marker when "manipulate lights" is on and, on
+`objectChange`, writes `marker.position` (all kinds) plus `marker.quaternion`
+into the light. The rect-area light takes the quaternion directly; the
+directional light cannot (three derives its direction from `position − target`,
+ignoring the quaternion), so `syncLightFromMarker` rewrites `light.target`
+along the marker's local -Z (the travel direction). Point markers are
+directionless spheres. The gizmo must never fight `TrackballControls`:
+`dragging-changed` disables the trackball only for the duration of a gizmo
+drag, so outside a drag the camera can still be orbited (needed to reach
+markers outside the initial frustum, e.g. the rim). A single `TransformControls` is one mode at a time, so the UI
+`#light-transform-mode` toggle selects translate vs rotate (rotate uses the
+marker's local frame = the light's frame).
 
 ## Expression language invariants
 

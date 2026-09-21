@@ -12,6 +12,7 @@ import {
   lightingContext,
   overrideNodes,
   normalView,
+  positionView,
   positionViewDirection,
 } from "three/tsl";
 // The material property nodes must be the SAME node instances that
@@ -60,8 +61,15 @@ export interface HitLighting {
   shade: Node<"vec3">;
   /** Per-hit unit surface normal, view space — assign before reading `shade`. */
   normal: Node<"vec3">;
-  /** Per-hit unit view direction, view space — assign before reading `shade`. */
+  /** Per-hit view direction, view space — assign before reading `shade`. */
   viewDir: Node<"vec3">;
+  /**
+   * Per-hit surface position, view space — assign before reading `shade`.
+   * Point/rect-area light nodes derive the light vector (and the LTC shading
+   * point) from the global `positionView`, so this must be the hit, not the
+   * box-face fragment. Unused by directional lights (harmless).
+   */
+  position: Node<"vec3">;
 }
 
 /** Frame-free assign targets of the stock material property nodes. */
@@ -86,6 +94,7 @@ export function buildLightsNode(lightsNode: LightsNode): StockLighting {
   // front vs back per hit.
   const normalVar = vec3(0, 0, 1).toVar();
   const viewDirVar = vec3(0, 0, 1).toVar();
+  const positionVar = vec3(0).toVar();
   const diffuseVar = vec3(0).toVar();
   const specularVar = vec3(0).toVar();
   const roughnessVar = float(0.5).toVar();
@@ -104,6 +113,7 @@ export function buildLightsNode(lightsNode: LightsNode): StockLighting {
     [
       [normalView, normalVar],
       [positionViewDirection, viewDirVar],
+      [positionView, positionVar],
       [diffuseContribution, diffuseVar],
       [specularColorBlended, specularVar],
       [roughness, roughnessVar],
@@ -116,6 +126,7 @@ export function buildLightsNode(lightsNode: LightsNode): StockLighting {
       shade,
       normal: normalVar,
       viewDir: viewDirVar,
+      position: positionVar,
     },
     material: {
       diffuse: diffuseVar,
@@ -262,6 +273,7 @@ export function shadeHit(
 ): Node<"vec4"> {
   lighting.normal.assign(normal);
   lighting.viewDir.assign(point.negate().normalize());
+  lighting.position.assign(point);
   lightingMaterial.diffuse.assign(diffuse);
   lightingMaterial.specular.assign(specular);
   lightingMaterial.roughness.assign(roughness);
@@ -326,8 +338,7 @@ export function finalizeFragment(
  * the hit geometry box → view inline, and computes the hit's clip-space depth.
  */
 export function makeCompositor(lightsNode: LightsNode): Compositor {
-  const { lighting, material: lightingMaterial } =
-    buildLightsNode(lightsNode);
+  const { lighting, material: lightingMaterial } = buildLightsNode(lightsNode);
 
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
   // fragment depth of the nearest hit so far (1.0 = far plane / no hit);
