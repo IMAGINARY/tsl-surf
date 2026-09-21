@@ -85,8 +85,6 @@ export {
 export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";
 export {
-  AMBIENT,
-  DEFAULT_LIGHTS,
   buildLightsNode,
   compositeHit,
   finalizeFragment,
@@ -96,7 +94,6 @@ export {
 } from "./shade";
 export type {
   Compositor,
-  DirLight,
   HitLighting,
   LightingMaterial,
   ShadeValues,

@@ -24,7 +24,6 @@ import {
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
-import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
 import type { SurfaceStandardMaterialProperties } from "./rt/material";
 
 /**
@@ -99,6 +98,27 @@ export interface ScreenRenderer {
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 const FOV = 90;
 
+/** A directional light defined in world space (direction points toward the light). */
+export interface DirectionalLightProperties {
+  dir: [number, number, number];
+  color: [number, number, number];
+}
+
+/**
+ * Default three-point rig, expressed in world space. `createScreenRenderer`
+ * turns each entry into a real `DirectionalLight` (direction = position →
+ * origin); the gizmo in main.ts moves those lights (value-level change, no
+ * rebuild). Plain tuples, not `Vector3`/`Color`: this is a serializable
+ * config literal, materialized into Three objects at the renderer boundary.
+ */
+export const DEFAULT_LIGHTS: DirectionalLightProperties[] = [
+  { dir: [-0.55, 0.75, -0.45], color: [1.9, 1.75, 1.5] }, // key (warm, front-upper-left)
+  { dir: [0.7, 0.1, -0.55], color: [0.22, 0.28, 0.45] }, // fill (dim cool)
+  { dir: [0.15, 0.55, 0.9], color: [0.9, 0.95, 1.2] }, // rim (hard, high-behind)
+];
+
+export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
+
 /**
  * Bounding-box renderer. A unit-ish box (side 2, centered at the origin)
  * proxies the surface: the ray tracer runs per fragment in the box's local
@@ -163,7 +183,7 @@ export async function createScreenRenderer(
   clipEdges.visible = false;
   mesh.add(clipEdges);
 
-  // Markers for the world-space directional rig (see rt/shade.ts).
+  // Markers for the world-space directional rig (see DEFAULT_LIGHTS above).
   // Parented to the scene; their normalized position IS the light direction,
   // so they double as handles for the TransformControls gizmo in main.ts.
   // Unlit basic material: these are indicators/handles, not lit geometry.

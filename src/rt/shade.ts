@@ -37,25 +37,6 @@ const { diffuseContribution, specularColorBlended } = TSL as unknown as {
 };
 const { roughness } = TSL as unknown as { roughness: Node<"float"> };
 
-/** A directional light defined in world space (direction points toward the light). */
-export interface DirLight {
-  dir: [number, number, number];
-  color: [number, number, number];
-}
-
-/**
- * Default three-point rig, expressed in world space. `renderer.ts` turns each
- * entry into a real `DirectionalLight` (direction = position → origin); the
- * gizmo in main.ts moves those lights (value-level change, no rebuild).
- */
-export const DEFAULT_LIGHTS: DirLight[] = [
-  { dir: [-0.55, 0.75, -0.45], color: [1.9, 1.75, 1.5] }, // key (warm, front-upper-left)
-  { dir: [0.7, 0.1, -0.55], color: [0.22, 0.28, 0.45] }, // fill (dim cool)
-  { dir: [0.15, 0.55, 0.9], color: [0.9, 0.95, 1.2] }, // rim (hard, high-behind)
-];
-
-export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
-
 /**
  * The stock lighting context's coordinate slots and its single read: the
  * scene's `DirectionalLight`s evaluated by `PhysicalLightingModel`, with the
