@@ -12,7 +12,8 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
   discriminant → Bernstein sign count → bisection → heap-index DFS
   (`src/rt/`). The only consumer is the TSL shader path. It is root-finding
-  only — shading lives in the caller (`buildRtParts.onRoot`).
+  only — shading lives in the caller (`buildSurfaceColorNode`'s `onRoot`,
+  `src/implicit-surface-node-material.ts`).
   Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations,
   maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
   supplies the tuned cap, `bounds` is the required resolved `{l, u}`
@@ -23,7 +24,7 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **shading** — per-hit normal orientation, PBR lighting, and front-to-back
   premultiplied over-compositing with opacity-saturation early-out
   (`src/rt/shade.ts`), driven by the caller's contributor dispatch
-  (`buildRtParts.onRoot`, `src/rt/parts.ts`).
+  (`buildSurfaceColorNode`'s `onRoot`, `src/implicit-surface-node-material.ts`).
 - **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
   material renders on. It is the rasterization mask and the transform handle:
   the ray tracer runs in box-local space, so transforming the box transforms

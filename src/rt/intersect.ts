@@ -29,8 +29,9 @@ export interface SurfaceIntersectionDesc {
  * the ray it is given. It is root-finding only — it classifies each interval,
  * refines the contributor's root, and reports `(t, contributor)` to the
  * caller's `onRoot`. Shading and material resolution are the caller's concern
- * (see `buildRtParts`, which builds the per-surface dispatch and keeps the
- * single lighting read outside it).
+ * (see `buildSurfaceColorNode` in `implicit-surface-node-material.ts`, which
+ * builds the per-surface dispatch and keeps the single lighting read outside
+ * it).
  */
 export interface IntersectSurface {
   desc: SurfaceIntersectionDesc;
@@ -69,7 +70,7 @@ export interface IntersectOptions {
  * Tuned default DFS step cap: `min((ΣNᵢ + 8·(K−1)) · 8, 160)`.
  *
  * `IntersectOptions.maxSteps` is required, so callers that want the default
- * opt in here (the app's `intersectAll` and the GPU tests). The summed count
+ * opt in here (the app's ray tracer and the GPU tests). The summed count
  * classifies the union like a degree-ΣNᵢ object (ADR-0001), and disjoint
  * surfaces need extra DFS nodes to isolate their separate clusters, so the cap
  * grows with K.

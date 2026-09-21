@@ -14,8 +14,8 @@ short and imperative.
 ## Mental model
 
 Pipeline: **text → AST → TSL node graph** assembled into one fragment color node
-(`buildSurfaceColorNode` in `src/surface-node.ts`), attached to a
-`ImplicitSurfaceNodeMaterial` (`src/implicit-surface-node-material.ts`) on a bounding box
+(`buildSurfaceColorNode` in `src/implicit-surface-node-material.ts`) by
+`ImplicitSurfaceNodeMaterial.setup`, attached to the material on a bounding box
 (`BoxGeometry(2,2,2)`) that proxies
 the surface. The ray tracer runs per fragment in **box-local space**: the live
 scene camera (a `PerspectiveCamera` driven by `TrackballControls`) is mapped
@@ -55,8 +55,9 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    buffers or a dynamic dispatch.
 3. **Control flow only runs inside the `Fn` body.** `If`, `Loop`, `.toVar()`,
    `.assign()` require an active builder stack. They execute when the material
-   compiles, i.e. inside `Fn(() => { ... })` in `surface-node.ts` (which invokes
-   the parts from `buildRtParts`). Never call them at module top level.
+   compiles, i.e. inside `Fn(() => { ... })` in
+   `implicit-surface-node-material.ts` (the ray tracer parts are built inline
+   there). Never call them at module top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
    premultiplied and **front-to-back** (`Compositor.apply` in
    `src/rt/shade.ts`): each hit contributes `α·(1−A_acc)` against the
@@ -103,8 +104,9 @@ inside branch 0 and leaves later branches stale. The traversal
 dispatch does ONLY the refinement (the refiners are TSL Fns — function-local
 state, structurally branch-safe), then reports `(t, contributor)` — the
 contributing surface's index as a `uint` — to the caller. The intersector is
-root-finding only. `buildRtParts.intersectAll` (parts.ts) owns the contributor
-dispatch: its `onRoot(t, contributor)` builds `If(contributor == i)/ElseIf`
+root-finding only. The intersector's caller `buildSurfaceColorNode`
+(`implicit-surface-node-material.ts`) owns the contributor dispatch: its
+`onRoot(t, contributor)` builds `If(contributor == i)/ElseIf`
 (each surface's struct-returning shade `Fn` runs ONLY inside its own branch,
 assigning the shared shade vars), then calls `compositor.apply` OUTSIDE that
 chain — the single stock lighting read per hit. Do NOT use TSL `Switch`/`Case`
@@ -128,10 +130,10 @@ one branch; every other branch then reads that var uninitialized. The failure
 is K-dependent (whichever branch builds first wins), so it shows up on a
 different surface index as K changes — easy to mistake for a material problem.
 The two shared inputs are the hit point and the box-local view direction:
-`buildRtParts.onRoot` does `const point = r.at(t).toVar()` and `intersectAll`
-does `const viewDir = ray().nViewDir.toVar()`, both at the common ancestor
-_before_ the dispatch, and passes those vars into the shade Fns and
-`compositor.apply`. Symptom when missed: the affected surface's normal collapses
+`buildSurfaceColorNode`'s `onRoot` does `const point = nRay.at(t).toVar()` and
+the surrounding `Fn` body does `const viewDir = nViewDir.toVar()`, both at the
+common ancestor _before_ the dispatch, and passes those vars into the shade Fns
+and `compositor.apply`. Symptom when missed: the affected surface's normal collapses
 (`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new shared
 per-fragment quantity the same way.
 
@@ -384,7 +386,8 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   by `intersect.ts` (`intersect`, unrolled TSL emission, runs inside
   the caller's `Fn` body, fragment or compute context alike). The
   unit-sphere clip (`clip.ts`) is resolved by the caller —
-  `buildSurfaceColorNode` via `parts.clip` / the GPU test page — which gates
+  `buildSurfaceColorNode` (`implicit-surface-node-material.ts`) via
+  `clipToUnitSphere` / the GPU test page — which gates
   `intersect` on its `valid` flag and passes the resolved `{l, u}` interval.
   Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
@@ -396,9 +399,9 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then reports
   `(t, contributor)` (the surface index as a `uint`) to
-  `buildRtParts.onRoot`, which dispatches the contributor's struct-returning
-  shade `Fn` and keeps the single lighting read outside that chain — see the
-  lighting invariant above.
+  `buildSurfaceColorNode`'s `onRoot`, which dispatches the contributor's
+  struct-returning shade `Fn` and keeps the single lighting read outside that
+  chain — see the lighting invariant above.
   Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU
@@ -416,22 +419,19 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   Regression-tested in isolation on the GPU (`test/gpu/traverse.html`, full
   uint range); `cases.mjs`'s "close root pair" case forces depth > 15.
 
-- `surface-node.ts` is orchestration only: it builds the parts via
-  `buildRtParts` (`rt/parts.ts` — one factory per artifact: `buildRay`
-  (`rt/ray.ts`), `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as
-  shared TSL `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface
-  shade Fns + contributor dispatch (`rt/parts.ts`) with the shared
-  `Compositor` (`rt/shade.ts`), and
-  `intersect` (`rt/intersect.ts`)) and calls
-  `parts.intersectAll(ray, {bounds})` — the pre-wired pipeline: traversal is
-  front-to-back, `onRoot` dispatches the contributor's shade
-  values, and runs the single lighting
-  evaluation per hit (premultiplied
-  compositing; `Compositor.apply` maps the box-local hit geometry box →
-  world → view via `modelWorldMatrix` then `cameraViewMatrix` and derives
-  the view direction from the view-space position, while `shadeHit` itself
-  is strictly view-space); a hit's stop flag (true once opacity saturates)
-  ends the search early.
+- `implicit-surface-node-material.ts` is orchestration only: its private
+  `buildSurfaceColorNode` builds the parts inline (`buildRay` (`rt/ray.ts`),
+  `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as shared TSL
+  `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface shade Fns +
+  contributor dispatch with the shared `Compositor` (`rt/shade.ts`), and
+  `intersect` (`rt/intersect.ts`)) and drives the pre-wired pipeline directly:
+  traversal is front-to-back, the `intersect` `onRoot` dispatches the
+  contributor's shade values, and runs the single lighting evaluation per hit
+  (premultiplied compositing; `Compositor.apply` maps the box-local hit
+  geometry box → world → view via `modelWorldMatrix` then `cameraViewMatrix`
+  and derives the view direction from the view-space position, while `shadeHit`
+  itself is strictly view-space); a hit's stop flag (true once opacity
+  saturates) ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

@@ -1,7 +1,8 @@
 /**
  * The ray-tracing shader toolkit for the implicit-surface renderer.
  *
- * One factory per shader artifact, assembled by `buildRtParts` (parts.ts):
+ * One factory per shader artifact, assembled by the material's `setup`
+ * (`implicit-surface-node-material.ts`):
  *
  *   ray.ts       — buildRay(): box-local ray from the camera/position
  *                  built-ins (call inside Fn)
@@ -24,9 +25,6 @@
  *   intersect/   — the algorithm internals: nsign.ts (sample + B · samples,
  *                  sign changes, the sign-count Fn), refine.ts (bisection,
  *                  runtime Loop), traverse.ts (binary-heap DFS, runtime Loop)
- *   parts.ts     — buildRtParts(): constructs all of the above, owns the
- *                  per-surface shade Fns + contributor dispatch + compositing,
- *                  and the pre-wired intersectAll() pipeline
  *   material.ts  — SurfaceStandardMaterialProperties (one side's uniform
  *                  properties; a surface's front/back pair is the inline
  *                  `{ front, back }`)
@@ -40,14 +38,6 @@
  * (value-level).
  */
 
-export { buildRtParts } from "./parts";
-export type {
-  IntersectAllOptions,
-  RtParts,
-  RtPartsConfig,
-  RtSurfaceInput,
-  RtSurfacePart,
-} from "./parts";
 export { defaultMaxSteps, intersect } from "./intersect";
 export type {
   IntersectBounds,
