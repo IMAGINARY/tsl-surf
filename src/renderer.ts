@@ -25,7 +25,7 @@ import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
-import type { MaterialParams } from "./rt/material";
+import type { SurfaceStandardMaterialProperties } from "./rt/material";
 
 /**
  * AA modes for the screen pipeline chains (`aaChains` below): `off` = raw
@@ -79,7 +79,7 @@ export interface ScreenRenderer {
    * (color/metalness/roughness nodes swap; value-level — the mesh material
    * is recompiled once per swap by three's node cache, not per edit).
    */
-  setReferenceMaterial(materialParams: MaterialParams): void;
+  setReferenceMaterial(material: SurfaceStandardMaterialProperties): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres of the default light rig (gizmo handles). */
@@ -109,7 +109,7 @@ const FOV = 90;
 export async function createScreenRenderer(
   container: HTMLElement,
   initialMaterial: Material,
-  materialParams: MaterialParams,
+  referenceMaterial: SurfaceStandardMaterialProperties,
 ): Promise<ScreenRenderer> {
   // antialias:false — MSAA only smooths triangle edges, never the ray-traced
   // surface (procedural, computed per fragment), and its 4× sample count
@@ -213,13 +213,13 @@ export async function createScreenRenderer(
   // Reference mesh sphere for shading comparison: radius 1 = the unit-sphere
   // clip, so the ray-traced Ball preset (x^2+y^2+z^2-1 at matching zoom)
   // coincides with it. Lit by the SAME scene rig through the stock pipeline;
-  // its color/metalness/roughness nodes are the raytracer's MaterialParams
-  // uniforms, so material edits drive both in lockstep. Placed beside the
+  // its color/metalness/roughness nodes are the raytracer's front material
+  // properties, so material edits drive both in lockstep. Placed beside the
   // proxy box (main.ts shifts the box left) for side-by-side comparison.
   const refMaterial = new MeshStandardNodeMaterial();
-  refMaterial.colorNode = materialParams.baseColor.rgb;
-  refMaterial.metalnessNode = materialParams.metalness;
-  refMaterial.roughnessNode = materialParams.roughness;
+  refMaterial.colorNode = referenceMaterial.baseColor.rgb;
+  refMaterial.metalnessNode = referenceMaterial.metalness;
+  refMaterial.roughnessNode = referenceMaterial.roughness;
   const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
   reference.position.set(1.4, 0, 0);
   reference.visible = false;
@@ -356,10 +356,10 @@ export async function createScreenRenderer(
     setReferenceVisible(visible: boolean) {
       reference.visible = visible;
     },
-    setReferenceMaterial(materialParams: MaterialParams) {
-      refMaterial.colorNode = materialParams.baseColor.rgb;
-      refMaterial.metalnessNode = materialParams.metalness;
-      refMaterial.roughnessNode = materialParams.roughness;
+    setReferenceMaterial(material: SurfaceStandardMaterialProperties) {
+      refMaterial.colorNode = material.baseColor.rgb;
+      refMaterial.metalnessNode = material.metalness;
+      refMaterial.roughnessNode = material.roughness;
       refMaterial.needsUpdate = true;
     },
     setLightVisible(index: number, visible: boolean) {

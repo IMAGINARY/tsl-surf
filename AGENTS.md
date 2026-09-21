@@ -129,9 +129,11 @@ _before_ the dispatch, and passes those vars into the shade Fns and
 (`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new shared
 per-fragment quantity the same way.
 
-**Front/back materials.** `MaterialParams` carries two sets —
-`baseColor/metalness/roughness/alpha` (front) and
-`backBaseColor/backMetalness/backRoughness/backAlpha` (back). Sides are
+**Front/back materials.** A surface's `material` is an inline pair of
+`SurfaceStandardMaterialProperties` sets — `front` and `back` — each with its
+own `baseColor/metalness/roughness/alpha`. (The class is named after Three's
+`MeshStandardMaterial` and holds only uniform properties, no shading
+internals; other material families would be sibling classes.) Sides are
 gradient-oriented:
 front = the side whose outward normal is ∇F; the per-surface `shade(point)`
 values test `gradient · viewDir` on the PRE-flip box-local gradient
@@ -160,8 +162,9 @@ Two shading-contract invariants (verified pixel-for-pixel against a
   runs a second material-level lighting pass whose AmbientLightNode re-adds
   irradiance into the shared WGSL global — ambient counted twice.
 
-The reference sphere lives behind the "show reference sphere" checkbox (same
-`MaterialParams` uniforms, same rig; box shifts to x=−1.4 while shown). At
+The reference sphere lives behind the "show reference sphere" checkbox (the
+active surface's `material.front` uniforms, same rig; box shifts to
+x=−1.4 while shown). At
 `zoom = 1` the ray-traced sphere coincides with it (scale 0.97 to avoid
 z-fighting with the identical clip sphere) for overlay diffs.
 

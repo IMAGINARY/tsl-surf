@@ -14,7 +14,7 @@ import {
   type ShadeValues,
 } from "./shade";
 import { defaultMaxSteps, intersect } from "./intersect";
-import type { MaterialParams } from "./material";
+import type { SurfaceStandardMaterialProperties } from "./material";
 import type { NodeType } from "../algorithm/interpolation";
 import {
   normalizedVec3,
@@ -55,7 +55,10 @@ export interface RtSurfaceInput {
   /** Sub-expression definitions in source order, including synthesized
    *  `name$d{v}` derivative defs (see differentiateProgram). */
   defs: readonly DefinitionTSL[];
-  material: MaterialParams;
+  material: {
+    readonly front: SurfaceStandardMaterialProperties;
+    readonly back: SurfaceStandardMaterialProperties;
+  };
   /** Value-level enable: false skips the surface. Never a rebuild. */
   enabled: Node<"bool">;
   /** Interpolation degree Nᵢ (exact for polynomials, fallback otherwise). */
@@ -163,7 +166,14 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
   const shadeAt = (i: number, point: Vec3Node, viewDir: NormalizedVec3Node) => {
     const gradient = normalizedVec3(evaluators[i].evalGrad(point));
     const isFront = gradient.dot(viewDir).greaterThanEqual(0) as Node<"bool">;
-    return { gradient, ...selectMaterial(surfaces[i].material, isFront) };
+    return {
+      gradient,
+      ...selectMaterial(
+        surfaces[i].material.front,
+        surfaces[i].material.back,
+        isFront,
+      ),
+    };
   };
 
   const intersectAll = (r: NormalizedRay, opts: IntersectAllOptions) => {

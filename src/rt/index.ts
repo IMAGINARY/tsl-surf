@@ -27,7 +27,9 @@
  *   parts.ts     — buildRtParts(): constructs all of the above, owns the
  *                  per-surface shade Fns + contributor dispatch + compositing,
  *                  and the pre-wired intersectAll() pipeline
- *   material.ts  — MaterialParams (front/back uniform sets)
+ *   material.ts  — SurfaceStandardMaterialProperties (one side's uniform
+ *                  properties; a surface's front/back pair is the inline
+ *                  `{ front, back }`)
  *   types.ts     — Vec3Node / NormalizedVec3Node / NormalizedRay brands
  *
  * Invariants: degree N is a build-time JS constant — everything N-dependent
@@ -100,7 +102,7 @@ export type {
   ShadeValues,
   StockLighting,
 } from "./shade";
-export { MaterialParams } from "./material";
+export { SurfaceStandardMaterialProperties } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
 export type {
   RayFn,

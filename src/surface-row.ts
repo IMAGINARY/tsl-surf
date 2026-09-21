@@ -252,14 +252,14 @@ export class SurfaceRow {
             .padStart(2, "0"),
         )
         .join("");
-    colorInput.value = hex(m.baseColor.value);
-    backColorInput.value = hex(m.backBaseColor.value);
-    alphaInput.value = String(m.alpha.value);
-    metalInput.value = String(m.metalness.value);
-    roughInput.value = String(m.roughness.value);
-    backAlphaInput.value = String(m.backAlpha.value);
-    backMetalInput.value = String(m.backMetalness.value);
-    backRoughInput.value = String(m.backRoughness.value);
+    colorInput.value = hex(m.front.baseColor.value);
+    backColorInput.value = hex(m.back.baseColor.value);
+    alphaInput.value = String(m.front.alpha.value);
+    metalInput.value = String(m.front.metalness.value);
+    roughInput.value = String(m.front.roughness.value);
+    backAlphaInput.value = String(m.back.alpha.value);
+    backMetalInput.value = String(m.back.metalness.value);
+    backRoughInput.value = String(m.back.roughness.value);
     const syncVals = () => {
       alphaVal.textContent = Number(alphaInput.value).toFixed(2);
       metalVal.textContent = Number(metalInput.value).toFixed(2);
@@ -273,24 +273,24 @@ export class SurfaceRow {
     const copyFrontToBack = (prop: keyof typeof this.linkState): void => {
       switch (prop) {
         case "baseColor":
-          m.setBackBaseColor(colorInput.value);
+          m.back.setBaseColor(colorInput.value);
           backColorInput.value = colorInput.value;
           break;
         case "metalness": {
           const v = Number(metalInput.value);
-          m.setBackMetalness(v);
+          m.back.setMetalness(v);
           backMetalInput.value = String(v);
           break;
         }
         case "roughness": {
           const v = Number(roughInput.value);
-          m.setBackRoughness(v);
+          m.back.setRoughness(v);
           backRoughInput.value = String(v);
           break;
         }
         case "alpha": {
           const v = Number(alphaInput.value);
-          m.setBackAlpha(v);
+          m.back.setAlpha(v);
           backAlphaInput.value = String(v);
           break;
         }
@@ -340,19 +340,19 @@ export class SurfaceRow {
         if (backup !== undefined) {
           switch (prop) {
             case "baseColor":
-              m.setBackBaseColor(backup as string);
+              m.back.setBaseColor(backup as string);
               backColorInput.value = backup as string;
               break;
             case "metalness":
-              m.setBackMetalness(backup as number);
+              m.back.setMetalness(backup as number);
               backMetalInput.value = String(backup as number);
               break;
             case "roughness":
-              m.setBackRoughness(backup as number);
+              m.back.setRoughness(backup as number);
               backRoughInput.value = String(backup as number);
               break;
             case "alpha":
-              m.setBackAlpha(backup as number);
+              m.back.setAlpha(backup as number);
               backAlphaInput.value = String(backup as number);
               break;
           }
@@ -377,44 +377,44 @@ export class SurfaceRow {
     });
 
     alphaInput.addEventListener("input", () => {
-      m.setAlpha(Number(alphaInput.value));
+      m.front.setAlpha(Number(alphaInput.value));
       if (this.linkState.alpha) copyFrontToBack("alpha");
       syncVals();
       this.onValue();
     });
     backAlphaInput.addEventListener("input", () => {
-      m.setBackAlpha(Number(backAlphaInput.value));
+      m.back.setAlpha(Number(backAlphaInput.value));
       syncVals();
       this.onValue();
     });
     colorInput.addEventListener("input", () => {
-      m.setBaseColor(colorInput.value);
+      m.front.setBaseColor(colorInput.value);
       if (this.linkState.baseColor) copyFrontToBack("baseColor");
       this.onValue();
     });
     metalInput.addEventListener("input", () => {
-      m.setMetalness(Number(metalInput.value));
+      m.front.setMetalness(Number(metalInput.value));
       if (this.linkState.metalness) copyFrontToBack("metalness");
       syncVals();
       this.onValue();
     });
     roughInput.addEventListener("input", () => {
-      m.setRoughness(Number(roughInput.value));
+      m.front.setRoughness(Number(roughInput.value));
       if (this.linkState.roughness) copyFrontToBack("roughness");
       syncVals();
       this.onValue();
     });
     backColorInput.addEventListener("input", () => {
-      m.setBackBaseColor(backColorInput.value);
+      m.back.setBaseColor(backColorInput.value);
       this.onValue();
     });
     backMetalInput.addEventListener("input", () => {
-      m.setBackMetalness(Number(backMetalInput.value));
+      m.back.setMetalness(Number(backMetalInput.value));
       syncVals();
       this.onValue();
     });
     backRoughInput.addEventListener("input", () => {
-      m.setBackRoughness(Number(backRoughInput.value));
+      m.back.setRoughness(Number(backRoughInput.value));
       syncVals();
       this.onValue();
     });

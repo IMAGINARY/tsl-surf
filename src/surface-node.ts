@@ -5,7 +5,11 @@ import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { AmbientLight, DirectionalLight } from "three";
 import type { NodeType } from "./algorithm/interpolation";
-import { buildRtParts, finalizeFragment, type MaterialParams } from "./rt";
+import {
+  buildRtParts,
+  finalizeFragment,
+  type SurfaceStandardMaterialProperties,
+} from "./rt";
 
 /** One surface of the union: its expression, gradient, defs, degree data,
  *  material, and value-level enable flag. */
@@ -16,7 +20,10 @@ export interface SurfacePart {
    *  May include synthesized `name$d{v}` derivative defs (appended after the
    *  user defs) that `gradAst`'s refs resolve to — see differentiateProgram. */
   defs: readonly DefinitionTSL[];
-  material: MaterialParams;
+  material: {
+    readonly front: SurfaceStandardMaterialProperties;
+    readonly back: SurfaceStandardMaterialProperties;
+  };
   /** Value-level enable: true renders the surface, false skips it (its nsign
    *  contributes 0 to the per-interval sum). Never a rebuild. */
   enabled: Node<"bool">;

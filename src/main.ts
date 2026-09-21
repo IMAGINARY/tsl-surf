@@ -160,7 +160,7 @@ function setActive(index: number): void {
   activeIndex = index;
   surfaceRows.forEach((r, i) => r.setActive(i === index));
   const spec = surfaceSpecs[index];
-  if (spec) screen.setReferenceMaterial(spec.material);
+  if (spec) screen.setReferenceMaterial(spec.material.front);
 }
 
 for (const spec of surfaceSpecs) addSurfaceRow(spec);
@@ -637,7 +637,7 @@ placeholder.colorNode = float(0);
 const screen = await createScreenRenderer(
   view,
   placeholder,
-  surfaceSpecs[activeIndex].material,
+  surfaceSpecs[activeIndex].material.front,
 );
 
 // Default parameter values that a preset would normally apply (main.ts only

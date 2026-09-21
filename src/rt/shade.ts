@@ -28,7 +28,7 @@ import { TSL, PhysicalLightingModel } from "three/webgpu";
 import { localPointToView, localVectorToView } from "./transform";
 import type { AmbientLight, DirectionalLight } from "three";
 import type Node from "three/src/nodes/core/Node.js";
-import type { MaterialParams } from "./material";
+import type { SurfaceStandardMaterialProperties } from "./material";
 import type { NormalizedVec3Node, Vec3Node } from "./types";
 
 const { diffuseContribution, specularColorBlended } = TSL as unknown as {
@@ -179,7 +179,8 @@ function faceForwardNormal(
  * surfaces when the contributor is picked.
  */
 export function selectMaterial(
-  material: MaterialParams,
+  front: SurfaceStandardMaterialProperties,
+  back: SurfaceStandardMaterialProperties,
   isFront: Node<"bool">,
 ): {
   diffuse: Node<"vec3">;
@@ -190,16 +191,16 @@ export function selectMaterial(
   return {
     diffuse: select(
       isFront,
-      material.diffuseColor,
-      material.backDiffuseColor,
+      front.diffuseColor,
+      back.diffuseColor,
     ) as Node<"vec3">,
-    specular: select(isFront, material.f0, material.backF0) as Node<"vec3">,
+    specular: select(isFront, front.f0, back.f0) as Node<"vec3">,
     roughness: select(
       isFront,
-      material.roughness,
-      material.backRoughness,
+      front.roughness,
+      back.roughness,
     ) as Node<"float">,
-    alpha: select(isFront, material.alpha, material.backAlpha) as Node<"float">,
+    alpha: select(isFront, front.alpha, back.alpha) as Node<"float">,
   };
 }
 

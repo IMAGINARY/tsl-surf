@@ -3,25 +3,20 @@ import type Node from "three/src/nodes/core/Node.js";
 import { Color } from "three";
 
 /**
- * Surface material parameters exposed as TSL uniforms plus the derived
- * physically-based quantities (diffuse albedo and F0) consumed by the BSDF.
- *
- * Front and back sides are separate sets (gradient-oriented: front = side
- * whose outward normal is the expression gradient ∇F — see shade.ts), each
- * with its own alpha: the per-hit select picks the side's opacity before the
- * front-to-back premultiplied accumulation. The UI's per-property link
- * toggles keep back uniforms equal to the front values at runtime instead
- * of changing the per-hit select.
+ * One side's standard (metal/rough) surface material properties, exposed as
+ * TSL uniforms plus the derived physically-based quantities (diffuse albedo
+ * and F0) consumed by the BSDF. Mirrors the parameter set of Three's
+ * `MeshStandardMaterial` (hence the name) and holds only properties, no
+ * shading internals — sibling classes would cover other families (phong,
+ * physical, …). Side-agnostic: which side (front/back) this set drives is
+ * known only to the caller that owns it; a surface's `material` is the inline
+ * pair `{ front, back }`.
  */
-export class MaterialParams {
+export class SurfaceStandardMaterialProperties {
   readonly baseColor = uniform(color("#e01e3f"));
   readonly metalness = uniform(0.0);
   readonly roughness = uniform(0.22);
   readonly alpha = uniform(1.0);
-  readonly backAlpha = uniform(1.0);
-  readonly backBaseColor = uniform(color("#f0a420"));
-  readonly backMetalness = uniform(0.0);
-  readonly backRoughness = uniform(0.3);
 
   /** Diffuse albedo: dielectric keeps color, metal has no diffuse. */
   get diffuseColor(): Node<"vec3"> {
@@ -31,16 +26,6 @@ export class MaterialParams {
   /** Specular reflectance at normal incidence: 0.04 for dielectrics, albedo for metals. */
   get f0(): Node<"vec3"> {
     return mix(vec3(0.04), this.baseColor.rgb, this.metalness);
-  }
-
-  /** Back-side diffuse albedo. */
-  get backDiffuseColor(): Node<"vec3"> {
-    return this.backBaseColor.rgb.mul(float(1).sub(this.backMetalness));
-  }
-
-  /** Back-side specular reflectance at normal incidence. */
-  get backF0(): Node<"vec3"> {
-    return mix(vec3(0.04), this.backBaseColor.rgb, this.backMetalness);
   }
 
   setBaseColor(hex: string): void {
@@ -54,17 +39,5 @@ export class MaterialParams {
   }
   setAlpha(v: number): void {
     this.alpha.value = v;
-  }
-  setBackAlpha(v: number): void {
-    this.backAlpha.value = v;
-  }
-  setBackBaseColor(hex: string): void {
-    this.backBaseColor.value = new Color(hex);
-  }
-  setBackMetalness(v: number): void {
-    this.backMetalness.value = v;
-  }
-  setBackRoughness(v: number): void {
-    this.backRoughness.value = Math.max(0.02, v);
   }
 }
