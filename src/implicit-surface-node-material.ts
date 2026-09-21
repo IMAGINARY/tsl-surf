@@ -106,10 +106,32 @@ function member(node: unknown, name: string): TSLNode {
 export class ImplicitSurfaceNodeMaterial extends NodeMaterial {
   constructor(private readonly cfg: SurfaceConfig) {
     super();
-    // Lighting is evaluated per-hit inside the ray tracer's Fn; the
-    // material-level pass would build the scene lights node a second time and
-    // re-add ambient irradiance into the shared lighting globals.
-    this.lights = false;
+    // Lighting is evaluated per-hit inside the ray tracer's Fn (rt/shade.ts);
+    // the material-level pass must stay off. Enabling it makes NodeMaterial
+    // build a second lighting context over the same shared builder.lightsNode:
+    // a second scene-light/ambient evaluation per fragment (AGENTS.md: one
+    // lighting read per fragment). A stateful model (e.g. PhysicalLightingModel)
+    // additionally fails to compile: its named `.toConst` state is emitted in
+    // the ray tracer's nested Fn scope, and the second pass references it at
+    // fragment top level out of scope (unresolved WGSL value).
+    //
+    // Guard `lights` at the assignment site. Installed as an own accessor on
+    // the instance AFTER super() because NodeMaterial's own constructor assigns
+    // `this.lights = false`: a class accessor would fire during super(), and a
+    // prototype accessor cannot reject `true` without also aborting
+    // construction.
+    Object.defineProperty(this, "lights", {
+      get: () => false,
+      set: (value: boolean) => {
+        if (value !== false) {
+          throw new Error(
+            "ImplicitSurfaceNodeMaterial: `lights` must stay false; lighting " +
+              "is evaluated per-hit in the ray tracer's Fn (see rt/shade.ts).",
+          );
+        }
+      },
+      configurable: true,
+    });
     this.transparent = true;
     this.side = BackSide;
     // The ray tracer writes the built-in depth output at the hit point (see
