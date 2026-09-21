@@ -2,7 +2,7 @@ import { NodeMaterial, BackSide } from "three/webgpu";
 import type { LightsNode, NodeBuilder } from "three/webgpu";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { Fn, If, and, float, struct, uint, vec3 } from "three/tsl";
+import { Fn, If, and, float, struct, uint, vec3, vec4 } from "three/tsl";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { NodeType } from "./algorithm/interpolation";
@@ -15,16 +15,18 @@ import {
   makeCompositor,
   makeEvaluators,
   normalizedVec3,
-  selectMaterial,
+  type ChannelSpec,
+  type ChannelValues,
+  type HitShadingInputs,
+  type MaterialPropsOf,
   type NormalizedVec3Node,
-  type ShadeValues,
-  type SurfaceStandardMaterialProperties,
+  type ShadingBackend,
   type Vec3Node,
 } from "./rt";
 
 /** One surface of the union: its expression, gradient, defs, degree data,
  *  material, and value-level enable flag. */
-export interface SurfacePart {
+export interface SurfacePart<B extends ShadingBackend<any>> {
   ast: GenNode;
   gradAst: [GenNode, GenNode, GenNode];
   /** Sub-expression definitions in source order (bodies may ref earlier defs).
@@ -32,8 +34,8 @@ export interface SurfacePart {
    *  user defs) that `gradAst`'s refs resolve to — see differentiateProgram. */
   defs: readonly DefinitionTSL[];
   material: {
-    readonly front: SurfaceStandardMaterialProperties;
-    readonly back: SurfaceStandardMaterialProperties;
+    readonly front: MaterialPropsOf<B>;
+    readonly back: MaterialPropsOf<B>;
   };
   /** Value-level enable: true renders the surface, false skips it (its nsign
    *  contributes 0 to the per-interval sum). Never a rebuild. */
@@ -44,9 +46,9 @@ export interface SurfacePart {
   nodeType: NodeType;
 }
 
-export interface SurfaceConfig {
+export interface SurfaceConfig<B extends ShadingBackend<any>> {
   /** The K surfaces (K is a build-time constant — structural on add/remove). */
-  surfaces: SurfacePart[];
+  surfaces: SurfacePart<B>[];
   /** Parameter uniforms shared across all surfaces (unified namespace). */
   params: Record<string, TSLNode>;
   zoom: UniformNode<"float", number>;
@@ -54,20 +56,9 @@ export interface SurfaceConfig {
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
   maxIterations: number;
+  /** Injected shading backend: owns the lighting model + material specifics. */
+  shading: B;
 }
-
-/**
- * Per-hit shade values as a TSL struct: the per-surface shade Fn result,
- * dispatched by the contributor. `ShadeStruct` is declared once; every
- * surface's Fn returns it. Members are read with `member()`.
- */
-const ShadeStruct = struct({
-  gradient: "vec3",
-  diffuse: "vec3",
-  specular: "vec3",
-  roughness: "float",
-  alpha: "float",
-});
 
 /**
  * Struct member read (`Node.prototype.get`) — untyped in @types/three, so
@@ -77,6 +68,7 @@ function member(node: unknown, name: string): TSLNode {
   return (node as { get(name: string): TSLNode }).get(name);
 }
 
+
 /**
  * The ray-traced implicit-surface material. A dedicated `NodeMaterial`
  * subclass rather than a repurposed `MeshBasicNodeMaterial`: the fragment
@@ -84,8 +76,8 @@ function member(node: unknown, name: string): TSLNode {
  * transparent / back-side / depth-write contract.
  *
  * Lighting is NOT delegated to the stock material-level pass. The ray tracer
- * evaluates the stock `PhysicalLightingModel` per ray hit inside its own `Fn`
- * (see `rt/shade.ts`), so the material-level lighting pass is disabled
+ * evaluates the injected `ShadingBackend` per ray hit inside its own `Fn`
+ * (see `rt/shading/`), so the material-level lighting pass is disabled
  * (`lights = false`). The lights themselves come from the material's own
  * `lightsNode` when set (selective lighting), otherwise the renderer-managed
  * per-scene `LightsNode` (`builder.lightsNode`), read once in `setup` — the
@@ -96,17 +88,19 @@ function member(node: unknown, name: string): TSLNode {
  * (built inline by `buildSurfaceColorNode`) into the final fragment color:
  *
  *   ray (box-local, from the live camera) → clip (unit sphere) → intersect
- *   (nsign-sum union, ADR-0001; per-hit fold + ONE held lighting evaluation)
+ *   (nsign-sum union, ADR-0001; per-hit fold + ONE held shading evaluation)
  *   → depth write + premultiplied → straight alpha for the material's normal
  *   blending.
  *
  * Degree-dependent work is unrolled in JS per surface inside the intersector;
  * only the DFS and the bisection are runtime Loops (AGENTS.md invariants).
  */
-export class ImplicitSurfaceNodeMaterial extends NodeMaterial {
-  constructor(private readonly cfg: SurfaceConfig) {
+export class ImplicitSurfaceNodeMaterial<
+  B extends ShadingBackend<any>,
+> extends NodeMaterial {
+  constructor(private readonly cfg: SurfaceConfig<B>) {
     super();
-    // Lighting is evaluated per-hit inside the ray tracer's Fn (rt/shade.ts);
+    // Lighting is evaluated per-hit inside the ray tracer's Fn (rt/shading/);
     // the material-level pass must stay off. Enabling it makes NodeMaterial
     // build a second lighting context over the same shared builder.lightsNode:
     // a second scene-light/ambient evaluation per fragment (AGENTS.md: one
@@ -126,7 +120,7 @@ export class ImplicitSurfaceNodeMaterial extends NodeMaterial {
         if (value !== false) {
           throw new Error(
             "ImplicitSurfaceNodeMaterial: `lights` must stay false; lighting " +
-              "is evaluated per-hit in the ray tracer's Fn (see rt/shade.ts).",
+              "is evaluated per-hit in the ray tracer's Fn (see rt/shading/).",
           );
         }
       },
@@ -160,7 +154,7 @@ export class ImplicitSurfaceNodeMaterial extends NodeMaterial {
       );
     }
 
-    const surf = buildSurfaceColorNode(this.cfg, lightsNode);
+    const surf = buildSurfaceColorNode(this.cfg, lightsNode, builder);
     // Same shape as the previous MeshBasicNodeMaterial setup: the ray-traced
     // rgb feeds the diffuse color, its alpha feeds opacity. `setupDiffuseColor`
     // reads these before `super.setup` builds them.
@@ -176,26 +170,28 @@ export class ImplicitSurfaceNodeMaterial extends NodeMaterial {
  * The single `Fn` body below is the whole shader-construction sequence:
  * per-surface `evalF`/`evalGrad` Fns (`makeEvaluators`), the box-local ray
  * (`buildRay`), the unit-sphere clip (`clipToUnitSphere`), the shared
- * premultiplied compositor with its ONE stock lighting evaluation
- * (`makeCompositor`), and the nsign-sum union over the K surfaces (`intersect`).
+ * premultiplied compositor with its ONE injected shading evaluation
+ * (`makeCompositor` over `shading.prepare`), and the nsign-sum union over the
+ * K surfaces (`intersect`).
  *
  * Per accepted root the traversal refines the contributing surface
  * (branch-local dispatch), then an unrolled `If(contributor == i)/ElseIf`
- * chain resolves the shade values (only the contributor's struct-returning
- * shade Fn runs), and ONE `compositor.apply` — outside that dispatch — reads
- * the shared lighting context, composites the hit, and returns the
- * opacity-saturation stop flag. The stock lighting context is read exactly
- * once per hit, always outside the contributor dispatch — a branch-scoped
- * read would leave later branches with stale accumulators (see AGENTS.md).
+ * chain resolves the backend's channel values (only the contributor's
+ * struct-returning shade Fn runs), and ONE `compositor.apply` — outside that
+ * dispatch — reads the shared shading, composites the hit, and returns the
+ * opacity-saturation stop flag. The shading context is read exactly once per
+ * hit, always outside the contributor dispatch (see AGENTS.md).
  *
  * Construction is lazy: nothing emits `.toVar()`/`If`/`Loop` until this `Fn`
  * is invoked (AGENTS.md invariant 3).
  */
-function buildSurfaceColorNode(
-  cfg: SurfaceConfig,
+function buildSurfaceColorNode<B extends ShadingBackend<any>>(
+  cfg: SurfaceConfig<B>,
   lightsNode: LightsNode,
+  builder: NodeBuilder,
 ): Node<"vec4"> {
-  const { surfaces, params, zoom } = cfg;
+  const { surfaces, params, zoom, shading } = cfg;
+  const channels = shading.channels;
 
   const evaluators = surfaces.map((s) =>
     makeEvaluators(s.defs, s.ast, s.gradAst, params, zoom),
@@ -203,20 +199,27 @@ function buildSurfaceColorNode(
   const K = surfaces.length;
   const totalDegree = surfaces.reduce((acc, s) => acc + s.degree, 0);
 
+  // The per-hit struct carries the unit gradient plus the backend's material
+  // channels (JS-built from the backend's channel specs — invariant 2: no
+  // dynamic indexing, no hardcoded channel set).
+  const channelFields: Record<string, ChannelSpec["type"]> = {};
+  for (const c of channels) channelFields[c.name] = c.type;
+  const ShadeStruct = struct({ gradient: "vec3", ...channelFields });
+
   /**
    * Per-surface shade values at a box-local hit point: the unit gradient plus
-   * the front/back side-selected material. Wrapped in one struct-returning Fn
-   * per surface (`shadeFns`) and called only for the contributor, inside its
-   * dispatch branch. `viewDir` is the materialized box-local view direction
-   * (its `.toVar()` must live at the common ancestor of the dispatch branches
-   * — see there).
+   * the backend's front/back-selected material channels. Wrapped in one
+   * struct-returning Fn per surface (`shadeFns`) and called only for the
+   * contributor, inside its dispatch branch. `viewDir` is the materialized
+   * box-local view direction (its `.toVar()` must live at the common ancestor
+   * of the dispatch branches — see there).
    */
   const shadeAt = (i: number, point: Vec3Node, viewDir: NormalizedVec3Node) => {
     const gradient = normalizedVec3(evaluators[i].evalGrad(point));
     const isFront = gradient.dot(viewDir).greaterThanEqual(0) as Node<"bool">;
     return {
       gradient,
-      ...selectMaterial(
+      values: shading.select(
         surfaces[i].material.front,
         surfaces[i].material.back,
         isFront,
@@ -227,11 +230,12 @@ function buildSurfaceColorNode(
   const surfaceColor = Fn(() => {
     const { nRay, nViewDir } = buildRay(); // originates at the camera
     const { l, u, valid } = clipToUnitSphere(nRay);
-    const comp = makeCompositor(lightsNode);
+    const prepared = shading.prepare(builder, lightsNode);
+    const comp = makeCompositor(prepared);
     // Materialize the box-local view direction ONCE, at the common ancestor of
     // the per-surface shade dispatch branches. TSL emits a shared node's var at
     // whichever use builds first; if that use is inside a dispatch branch, the
-    // out-of-branch use (faceForwardNormal in compositor.apply) reads an
+    // out-of-branch use (the backend's normal orientation) reads an
     // uninitialized var — the affected surface's normal collapses to zero and
     // it renders ambient-only (K-dependent). Same for `point` in onRoot.
     const viewDir = nViewDir.toVar() as unknown as NormalizedVec3Node;
@@ -245,10 +249,7 @@ function buildSurfaceColorNode(
         const v = shadeAt(i, point, viewDir);
         return ShadeStruct(
           v.gradient,
-          v.diffuse,
-          v.specular,
-          v.roughness,
-          v.alpha,
+          ...channels.map((c) => v.values[c.name]),
         );
       }),
     );
@@ -265,7 +266,7 @@ function buildSurfaceColorNode(
         })),
         bounds,
         // The intersector reports (t, contributor); the contributor dispatch
-        // and the single stock lighting read live here (caller side).
+        // and the single shading read live here (caller side).
         (t, contributor) => {
           // Materialize the hit point at the COMMON ANCESTOR of the dispatch
           // branches (shared node — see the viewDir note above).
@@ -273,10 +274,15 @@ function buildSurfaceColorNode(
           // Shared per-hit inputs: assigned inside the contributing surface's
           // branch, read branch-free afterwards.
           const gradient = vec3(0).toVar();
-          const diffuse = vec3(0).toVar();
-          const specular = vec3(0).toVar();
-          const roughness = float(0.5).toVar();
-          const alpha = float(0).toVar();
+          const channelVars: ChannelValues = {};
+          for (const c of channels) {
+            channelVars[c.name] =
+              c.type === "float"
+                ? float(0).toVar()
+                : c.type === "vec4"
+                  ? vec4(0).toVar()
+                  : vec3(0).toVar();
+          }
           // Contributor dispatch, JS-unrolled over K (invariant 2): each
           // branch runs ONLY that surface's shade Fn. An explicit If/ElseIf
           // chain is used, not TSL `Switch`/`Case` — verified on GPU that
@@ -288,26 +294,22 @@ function buildSurfaceColorNode(
             const body = () => {
               const v = shadeFn(point);
               gradient.assign(member(v, "gradient"));
-              diffuse.assign(member(v, "diffuse"));
-              specular.assign(member(v, "specular"));
-              roughness.assign(member(v, "roughness"));
-              alpha.assign(member(v, "alpha"));
+              for (const c of channels)
+                channelVars[c.name].assign(member(v, c.name));
             };
             const cond = contributor.equal(uint(i));
             dispatch =
               dispatch === null ? If(cond, body) : dispatch.ElseIf(cond, body);
           }
-          // The single stock lighting read stays OUTSIDE the dispatch: a
+          // The single shading read stays OUTSIDE the dispatch: a
           // branch-scoped read would leave later branches with stale
           // accumulators (see AGENTS.md).
-          const shaded: ShadeValues = {
-            gradient: gradient as unknown as NormalizedVec3Node,
-            diffuse,
-            specular,
-            roughness,
-            alpha,
+          const inputs: HitShadingInputs = {
+            point,
+            normal: gradient as unknown as Node<"vec3">,
+            viewDir,
           };
-          return comp.apply(point, shaded, viewDir);
+          return comp.apply(inputs, channelVars);
         },
         {
           tolerance: cfg.tolerance,

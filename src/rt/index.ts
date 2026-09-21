@@ -11,12 +11,14 @@
  *   evaluator.ts — makeEvaluators(): per-surface Fᵢ / ∇Fᵢ as TSL Fn()s
  *                  (shader functions — called per sample, not inlined)
  *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
- *   shade.ts     — the shared stock lighting pipeline (lights() +
- *                  PhysicalLightingModel via overrideNodes), the branch-safe
- *                  selectMaterial() side pick, and the split hit pipeline:
- *                  normal orientation → shadeHit (one lighting emission) →
- *                  compositeHit (color + depth) → finalizeFragment
- *                  (premultiplied → straight alpha)
+ *   shade.ts     — the GENERIC hit pipeline: the premultiplied compositor
+ *                  (compositeHit + finalizeFragment) over an injected
+ *                  `ShadingBackend`. Lighting/material specifics live behind
+ *                  that seam, never in this core.
+ *   shading/     — the injected shading backends and their contract:
+ *                  types.ts (ShadingBackend / PreparedShading / ChannelSpec),
+ *                  physical-override.ts (the original PhysicalLightingModel
+ *                  via overrideNodes). See AGENTS.md.
  *   intersect.ts — intersect(ray, [{desc, F, enabled}], bounds, onRoot, opts)
  *                  — nsign-sum union (ADR-0001), DFS → per-surface
  *                  refinement → onRoot(t, contributor). Root finding only;
@@ -74,21 +76,18 @@ export {
 } from "./transform";
 export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";
-export {
-  buildLightsNode,
-  compositeHit,
-  finalizeFragment,
-  makeCompositor,
-  selectMaterial,
-  shadeHit,
-} from "./shade";
+export { compositeHit, finalizeFragment, makeCompositor } from "./shade";
+export type { Compositor } from "./shade";
+export { PhysicalOverrideBackend } from "./shading/physical-override";
 export type {
-  Compositor,
-  HitLighting,
-  LightingMaterial,
-  ShadeValues,
-  StockLighting,
-} from "./shade";
+  ChannelSpec,
+  ChannelType,
+  ChannelValues,
+  HitShadingInputs,
+  MaterialPropsOf,
+  PreparedShading,
+  ShadingBackend,
+} from "./shading/types";
 export { SurfaceStandardMaterialProperties } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
 export type {

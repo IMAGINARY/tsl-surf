@@ -18,6 +18,7 @@ import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
 import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
+import { PhysicalOverrideBackend } from "./rt";
 import {
   demoSurfaceSpecs,
   makeSurfaceSpec,
@@ -129,7 +130,7 @@ let nodeType: NodeType = nodesSelect.value as NodeType;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
-let currentMaterial: ImplicitSurfaceNodeMaterial | null = null;
+let currentMaterial: ImplicitSurfaceNodeMaterial<PhysicalOverrideBackend> | null = null;
 
 function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
   const index = surfaceRows.length;
@@ -609,6 +610,7 @@ function rebuild(): void {
       zoom: zoomU,
       tolerance: toleranceU,
       maxIterations,
+      shading: new PhysicalOverrideBackend(),
     });
 
     screen.setMaterial(mat);
