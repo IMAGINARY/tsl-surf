@@ -16,8 +16,11 @@
  *                  `ShadingBackend`. Lighting/material specifics live behind
  *                  that seam, never in this core.
  *   shading/     — the injected shading backends and their contract:
- *                  types.ts (ShadingBackend / PreparedShading) and
- *                  standard.ts (stock MeshStandardNodeMaterial). See AGENTS.md.
+ *                  types.ts (ShadingBackend / PreparedShading), one backend
+ *                  per model (standard/basic/lambert/phong/toon/physical),
+ *                  geometry.ts (shared hit-geometry overrides), model.ts
+ *                  (SurfaceModelKind registry) and README.md (channel map).
+ *                  See AGENTS.md.
  *   intersect.ts — intersect(ray, [{desc, F, enabled}], bounds, onRoot, opts)
  *                  — nsign-sum union (ADR-0001), DFS → per-surface
  *                  refinement → onRoot(t, contributor). Root finding only;
@@ -26,9 +29,10 @@
  *   intersect/   — the algorithm internals: nsign.ts (sample + B · samples,
  *                  sign changes, the sign-count Fn), refine.ts (bisection,
  *                  runtime Loop), traverse.ts (binary-heap DFS, runtime Loop)
- *   material.ts  — SurfaceStandardMaterialProperties (one side's uniform
- *                  properties; a surface's front/back pair is the inline
- *                  `{ front, back }`)
+ *   material.ts  — the per-model material property classes
+ *                  (SurfaceMaterialProperties base; Standard/Physical share
+ *                  it). One side's uniform properties; a surface's
+ *                  front/back pair is `SurfaceMaterialPair`.
  *   types.ts     — Vec3Node / NormalizedVec3Node / NormalizedRay brands
  *
  * Invariants: degree N is a build-time JS constant — everything N-dependent
@@ -77,6 +81,11 @@ export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";
 export { compositeHit, finalizeFragment, makeCompositor } from "./shade";
 export type { Compositor } from "./shade";
+export { BasicBackend } from "./shading/basic";
+export { LambertBackend } from "./shading/lambert";
+export { PhongBackend } from "./shading/phong";
+export { ToonBackend } from "./shading/toon";
+export { PhysicalBackend } from "./shading/physical";
 export { StandardBackend } from "./shading/standard";
 export type {
   ChannelValues,
@@ -85,7 +94,25 @@ export type {
   PreparedShading,
   ShadingBackend,
 } from "./shading/types";
-export { SurfaceStandardMaterialProperties } from "./material";
+export {
+  DEFAULT_SURFACE_MODEL,
+  SURFACE_MODEL_KINDS,
+  createMaterialPair,
+  createShadingBackend,
+  isSurfaceModelKind,
+  parseSurfaceModelKind,
+} from "./shading/model";
+export type { SurfaceModelKind } from "./shading/model";
+export {
+  SurfaceBasicMaterialProperties,
+  SurfaceLambertMaterialProperties,
+  SurfaceMaterialProperties,
+  SurfacePhongMaterialProperties,
+  SurfacePhysicalMaterialProperties,
+  SurfaceStandardMaterialProperties,
+  SurfaceToonMaterialProperties,
+} from "./material";
+export type { SurfaceMaterialPair } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
 export type {
   RayFn,

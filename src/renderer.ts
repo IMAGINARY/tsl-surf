@@ -27,11 +27,31 @@ import {
   RenderPipeline,
   type Node,
 } from "three/webgpu";
-import { pass, renderOutput } from "three/tsl";
+import { float, pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
-import type { SurfaceStandardMaterialProperties } from "./rt/material";
+import {
+  SurfaceMaterialProperties,
+  SurfaceStandardMaterialProperties,
+} from "./rt/material";
+
+/**
+ * Bind the reference sphere's stock `MeshStandardNodeMaterial` to a surface's
+ * FRONT material set. Only Standard/Physical expose metalness/roughness; other
+ * models fall back to fixed defaults (the reference sphere is only meaningful
+ * for the Standard model until ticket 05 makes it model-aware).
+ */
+function applyReferenceMaterial(
+  target: MeshStandardNodeMaterial,
+  material: SurfaceMaterialProperties,
+): void {
+  const std =
+    material instanceof SurfaceStandardMaterialProperties ? material : null;
+  target.colorNode = material.baseColor.rgb;
+  target.metalnessNode = std ? std.metalness : float(0);
+  target.roughnessNode = std ? std.roughness : float(0.22);
+}
 
 // WebGPURenderer needs the LTC BRDF approximation tables registered before any
 // RectAreaLightNode is built (the WebGLRenderer does this itself via
@@ -91,7 +111,7 @@ export interface ScreenRenderer {
    * (color/metalness/roughness nodes swap; value-level — the mesh material
    * is recompiled once per swap by three's node cache, not per edit).
    */
-  setReferenceMaterial(material: SurfaceStandardMaterialProperties): void;
+  setReferenceMaterial(material: SurfaceMaterialProperties): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres/slabs of the default light rig (gizmo handles). */
@@ -182,7 +202,7 @@ export const AMBIENT: [number, number, number] = [0.05, 0.055, 0.07];
 export async function createScreenRenderer(
   container: HTMLElement,
   initialMaterial: Material,
-  referenceMaterial: SurfaceStandardMaterialProperties,
+  referenceMaterial: SurfaceMaterialProperties,
 ): Promise<ScreenRenderer> {
   // antialias:false — MSAA only smooths triangle edges, never the ray-traced
   // surface (procedural, computed per fragment), and its 4× sample count
@@ -346,9 +366,7 @@ export async function createScreenRenderer(
   // properties, so material edits drive both in lockstep. Placed beside the
   // proxy box (main.ts shifts the box left) for side-by-side comparison.
   const refMaterial = new MeshStandardNodeMaterial();
-  refMaterial.colorNode = referenceMaterial.baseColor.rgb;
-  refMaterial.metalnessNode = referenceMaterial.metalness;
-  refMaterial.roughnessNode = referenceMaterial.roughness;
+  applyReferenceMaterial(refMaterial, referenceMaterial);
   const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
   reference.position.set(1.4, 0, 0);
   reference.visible = false;
@@ -485,10 +503,8 @@ export async function createScreenRenderer(
     setReferenceVisible(visible: boolean) {
       reference.visible = visible;
     },
-    setReferenceMaterial(material: SurfaceStandardMaterialProperties) {
-      refMaterial.colorNode = material.baseColor.rgb;
-      refMaterial.metalnessNode = material.metalness;
-      refMaterial.roughnessNode = material.roughness;
+    setReferenceMaterial(material: SurfaceMaterialProperties) {
+      applyReferenceMaterial(refMaterial, material);
       refMaterial.needsUpdate = true;
     },
     setLightVisible(index: number, visible: boolean) {

@@ -18,7 +18,13 @@ import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
 import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
-import { StandardBackend } from "./rt";
+import {
+  createMaterialPair,
+  createShadingBackend,
+  parseSurfaceModelKind,
+  type ShadingBackend,
+  type SurfaceMaterialProperties,
+} from "./rt";
 import {
   demoSurfaceSpecs,
   makeSurfaceSpec,
@@ -119,7 +125,19 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 // The surface list: rebuild() consumes all specs. Each spec has a SurfaceRow
 // in the UI (surface-row.ts): expression edits are structural, enable and
 // material edits are value-level.
-const surfaceSpecs: SurfaceSpec[] = demoSurfaceSpecs();
+// Lighting model: structural (fixes the backend, the material property class,
+// and therefore the shader). Read from `?model=<kind>` until ticket 05 adds
+// the UI selector; changing it is a rebuild, while material value edits
+// (setBaseColor etc.) are value-level and never recompile.
+const modelKind = parseSurfaceModelKind(
+  new URLSearchParams(window.location.search).get("model"),
+);
+const shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
+  createShadingBackend(modelKind);
+const makeMaterialPair = () => createMaterialPair(modelKind);
+
+const surfaceSpecs: SurfaceSpec<SurfaceMaterialProperties>[] =
+  demoSurfaceSpecs(makeMaterialPair);
 const surfaceRows: SurfaceRow[] = [];
 // The active row receives preset selections and drives the reference sphere's
 // front material. Clicking/focusing a row's expression activates it.
@@ -130,9 +148,13 @@ let nodeType: NodeType = nodesSelect.value as NodeType;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
-let currentMaterial: ImplicitSurfaceNodeMaterial<StandardBackend> | null = null;
+let currentMaterial: ImplicitSurfaceNodeMaterial<
+  ShadingBackend<SurfaceMaterialProperties>
+> | null = null;
 
-function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
+function addSurfaceRow(
+  spec: SurfaceSpec<SurfaceMaterialProperties>,
+): SurfaceRow {
   const index = surfaceRows.length;
   const row = new SurfaceRow({
     spec,
@@ -151,7 +173,7 @@ function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
       surfaceRows.forEach((r, j) => r.setIndex(j));
       if (surfaceSpecs.length === 0) {
         // Keep at least one row so the UI is never empty; fresh default.
-        const fresh = makeSurfaceSpec("x^2+y^2+z^2-1");
+        const fresh = makeSurfaceSpec("x^2+y^2+z^2-1", makeMaterialPair());
         surfaceSpecs.push(fresh);
         addSurfaceRow(fresh);
       }
@@ -176,7 +198,7 @@ function setActive(index: number): void {
 for (const spec of surfaceSpecs) addSurfaceRow(spec);
 
 addSurfaceBtn.addEventListener("click", () => {
-  const spec = makeSurfaceSpec("x^2+y^2+z^2-1");
+  const spec = makeSurfaceSpec("x^2+y^2+z^2-1", makeMaterialPair());
   surfaceSpecs.push(spec);
   const row = addSurfaceRow(spec);
   setActive(surfaceRows.length - 1);
@@ -610,7 +632,7 @@ function rebuild(): void {
       zoom: zoomU,
       tolerance: toleranceU,
       maxIterations,
-      shading: new StandardBackend(),
+      shading: shadingBackend,
     });
 
     screen.setMaterial(mat);

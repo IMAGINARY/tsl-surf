@@ -1,4 +1,8 @@
 import type { SurfaceSpec } from "./surface-spec";
+import {
+  SurfaceStandardMaterialProperties,
+  type SurfaceMaterialProperties,
+} from "./rt/material";
 
 /**
  * One row of the surface list: expression input + enable checkbox +
@@ -14,7 +18,7 @@ export class SurfaceRow {
   private readonly exprInput: HTMLInputElement;
   private readonly enableInput: HTMLInputElement;
   private readonly deleteBtn: HTMLButtonElement;
-  private readonly spec: SurfaceSpec;
+  private readonly spec: SurfaceSpec<SurfaceMaterialProperties>;
   private readonly approxRow: HTMLElement;
   private readonly onStructural: () => void;
   private readonly onValue: () => void;
@@ -39,7 +43,7 @@ export class SurfaceRow {
   }> = {};
 
   constructor(opts: {
-    spec: SurfaceSpec;
+    spec: SurfaceSpec<SurfaceMaterialProperties>;
     index: number;
     template: HTMLTemplateElement;
     onStructural: () => void;
@@ -242,6 +246,25 @@ export class SurfaceRow {
       alpha: backAlphaInput,
     } as const;
 
+    // Only Standard/Physical expose metalness/roughness. For every other model
+    // hide those controls and skip wiring them (ticket 05 adds the per-model
+    // panel); baseColor/alpha exist on all models.
+    const frontStd =
+      m.front instanceof SurfaceStandardMaterialProperties ? m.front : null;
+    const backStd =
+      m.back instanceof SurfaceStandardMaterialProperties ? m.back : null;
+    if (!frontStd || !backStd) {
+      for (const input of [
+        metalInput,
+        roughInput,
+        backMetalInput,
+        backRoughInput,
+      ]) {
+        const row = input.closest(".row") as HTMLElement | null;
+        if (row) row.style.display = "none";
+      }
+    }
+
     // Init DOM from the spec's current uniform values (defaults or preset).
     const hex = (c: { r: number; g: number; b: number }) =>
       "#" +
@@ -255,11 +278,11 @@ export class SurfaceRow {
     colorInput.value = hex(m.front.baseColor.value);
     backColorInput.value = hex(m.back.baseColor.value);
     alphaInput.value = String(m.front.alpha.value);
-    metalInput.value = String(m.front.metalness.value);
-    roughInput.value = String(m.front.roughness.value);
+    metalInput.value = String(frontStd?.metalness.value ?? 0);
+    roughInput.value = String(frontStd?.roughness.value ?? 0.22);
     backAlphaInput.value = String(m.back.alpha.value);
-    backMetalInput.value = String(m.back.metalness.value);
-    backRoughInput.value = String(m.back.roughness.value);
+    backMetalInput.value = String(backStd?.metalness.value ?? 0);
+    backRoughInput.value = String(backStd?.roughness.value ?? 0.22);
     const syncVals = () => {
       alphaVal.textContent = Number(alphaInput.value).toFixed(2);
       metalVal.textContent = Number(metalInput.value).toFixed(2);
@@ -278,13 +301,13 @@ export class SurfaceRow {
           break;
         case "metalness": {
           const v = Number(metalInput.value);
-          m.back.setMetalness(v);
+          if (backStd) backStd.setMetalness(v);
           backMetalInput.value = String(v);
           break;
         }
         case "roughness": {
           const v = Number(roughInput.value);
-          m.back.setRoughness(v);
+          if (backStd) backStd.setRoughness(v);
           backRoughInput.value = String(v);
           break;
         }
@@ -344,11 +367,11 @@ export class SurfaceRow {
               backColorInput.value = backup as string;
               break;
             case "metalness":
-              m.back.setMetalness(backup as number);
+              backStd?.setMetalness(backup as number);
               backMetalInput.value = String(backup as number);
               break;
             case "roughness":
-              m.back.setRoughness(backup as number);
+              backStd?.setRoughness(backup as number);
               backRoughInput.value = String(backup as number);
               break;
             case "alpha":
@@ -392,31 +415,37 @@ export class SurfaceRow {
       if (this.linkState.baseColor) copyFrontToBack("baseColor");
       this.onValue();
     });
-    metalInput.addEventListener("input", () => {
-      m.front.setMetalness(Number(metalInput.value));
-      if (this.linkState.metalness) copyFrontToBack("metalness");
-      syncVals();
-      this.onValue();
-    });
-    roughInput.addEventListener("input", () => {
-      m.front.setRoughness(Number(roughInput.value));
-      if (this.linkState.roughness) copyFrontToBack("roughness");
-      syncVals();
-      this.onValue();
-    });
+    if (frontStd) {
+      const std = frontStd;
+      metalInput.addEventListener("input", () => {
+        std.setMetalness(Number(metalInput.value));
+        if (this.linkState.metalness) copyFrontToBack("metalness");
+        syncVals();
+        this.onValue();
+      });
+      roughInput.addEventListener("input", () => {
+        std.setRoughness(Number(roughInput.value));
+        if (this.linkState.roughness) copyFrontToBack("roughness");
+        syncVals();
+        this.onValue();
+      });
+    }
     backColorInput.addEventListener("input", () => {
       m.back.setBaseColor(backColorInput.value);
       this.onValue();
     });
-    backMetalInput.addEventListener("input", () => {
-      m.back.setMetalness(Number(backMetalInput.value));
-      syncVals();
-      this.onValue();
-    });
-    backRoughInput.addEventListener("input", () => {
-      m.back.setRoughness(Number(backRoughInput.value));
-      syncVals();
-      this.onValue();
-    });
+    if (backStd) {
+      const std = backStd;
+      backMetalInput.addEventListener("input", () => {
+        std.setMetalness(Number(backMetalInput.value));
+        syncVals();
+        this.onValue();
+      });
+      backRoughInput.addEventListener("input", () => {
+        std.setRoughness(Number(backRoughInput.value));
+        syncVals();
+        this.onValue();
+      });
+    }
   }
 }

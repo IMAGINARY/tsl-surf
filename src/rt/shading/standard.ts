@@ -1,5 +1,5 @@
-import { Fn, overrideNodes, select, vec3, vec4 } from "three/tsl";
-import { MeshStandardNodeMaterial, TSL } from "three/webgpu";
+import { Fn, select, vec3, vec4 } from "three/tsl";
+import { MeshStandardNodeMaterial } from "three/webgpu";
 import type { LightsNode, NodeBuilder } from "three/webgpu";
 import type Node from "three/src/nodes/core/Node.js";
 import { localPointToView, localVectorToView } from "../transform";
@@ -11,31 +11,11 @@ import type {
   PreparedShading,
   ShadingBackend,
 } from "./types";
-
-// Geometry globals must be the SAME node instances the stock material's
-// lighting model reads. The TSL namespace of three/webgpu carries the
-// canonical instances bundled with MeshStandardNodeMaterial; importing from
-// three/tsl yields a different instance and the override silently misses.
-const { normalView, normalViewGeometry, positionView, positionViewDirection } =
-  TSL as unknown as {
-    normalView: Node<"vec3">;
-    normalViewGeometry: Node<"vec3">;
-    positionView: Node<"vec3">;
-    positionViewDirection: Node<"vec3">;
-  };
-
-/** Orient a unit normal toward the viewer (box-local; same frame as viewDir). */
-function faceForwardNormal(
-  gradient: Node<"vec3">,
-  viewDir: Node<"vec3">,
-): Node<"vec3"> {
-  const s = gradient.dot(viewDir).sign();
-  return gradient.mul(s);
-}
+import { faceForwardNormal, overrideHitGeometry } from "./geometry";
 
 /**
- * SPIKE (ticket 02): a `ShadingBackend` that drives a stock
- * `MeshStandardNodeMaterial` inside one self-contained shade `Fn`.
+ * The reference `ShadingBackend`: drives a stock `MeshStandardNodeMaterial`
+ * inside one self-contained shade `Fn`.
  *
  * The `Fn` is given a layout, so Three emits a real WGSL function (not an
  * inlined body) and every node var inside it — including the lighting
@@ -43,16 +23,17 @@ function faceForwardNormal(
  * lighting branch-safe and re-entrant.
  *
  * The hit geometry is injected through `overrideNodes` wrapped around the
- * function *call* (not inside the body): the override context is then active
+ * function *call* (see `overrideHitGeometry`): the override context is active
  * while the function body is built, so the model's `normalView` /
  * `positionView` / `positionViewDirection` reads resolve to module-scope
  * per-hit slots that the body assigns before reading lighting. Wrapping the
  * body from the inside does not work — the body is built in a nested flow
  * where the override no longer applies.
+ *
+ * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
+ * `alpha` (float).
  */
-export class StandardBackend
-  implements ShadingBackend<SurfaceStandardMaterialProperties>
-{
+export class StandardBackend implements ShadingBackend<SurfaceStandardMaterialProperties> {
   prepare(builder: NodeBuilder, _lightsNode: LightsNode): PreparedShading {
     const stock = new MeshStandardNodeMaterial();
     // setupLighting builds the context only when lights are on.
@@ -126,15 +107,11 @@ export class StandardBackend
           roughness: values.roughness as Node<"float">,
           alpha: values.alpha as Node<"float">,
         });
-        return overrideNodes(
-          [
-            [normalView, normalVar],
-            [normalViewGeometry, normalVar],
-            [positionViewDirection, viewDirVar],
-            [positionView, positionVar],
-          ],
-          call,
-        ) as unknown as Node<"vec4">;
+        return overrideHitGeometry(call, {
+          normal: normalVar,
+          viewDir: viewDirVar,
+          position: positionVar,
+        });
       },
     };
   }
