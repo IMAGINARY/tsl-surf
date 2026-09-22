@@ -7,20 +7,16 @@ import {
   vec4,
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import type {
-  ChannelValues,
-  HitShadingInputs,
-  PreparedShading,
-} from "./shading/types";
+import type { Vec3Node } from "./types";
 
 /**
- * The generic hit pipeline state: ONE premultiplied front-to-back accumulator,
- * the nearest-hit depth, and the injected per-hit shading. Construct inside
- * the caller's Fn body (the accumulator vars are single-declaration
- * `.toVar()`s — invariant 3).
+ * The generic hit pipeline state: ONE premultiplied front-to-back accumulator
+ * and the nearest-hit depth. Construct inside the caller's Fn body (the
+ * accumulator vars are single-declaration `.toVar()`s — invariant 3).
  *
- * The lighting itself lives behind the injected `ShadingBackend`; this
- * compositor only maps the hit to clip space and composites the shaded RGBA.
+ * This compositor knows nothing about lighting: the per-hit shading lives
+ * behind the injected `ShadingBackend` (see `rt/shading/`) and is evaluated by
+ * the caller. `composite` only maps the hit to clip space and composites.
  */
 export interface Compositor {
   /** Premultiplied RGBA accumulator (starts transparent black). */
@@ -28,17 +24,15 @@ export interface Compositor {
   /** Nearest hit depth so far in clip space (1.0 = far plane / no hit). */
   hitDepth: Node<"float">;
   /**
-   * Shade one hit through the injected backend, over-composite it
-   * front-to-back into the premultiplied accumulator, and track the nearest
-   * clip-space depth. Returns the traversal stop flag: true once the
-   * accumulated opacity has saturated (≥ 1 − ε).
+   * Composite one shaded hit into the premultiplied accumulator, update the
+   * nearest clip-space depth, and return the traversal stop flag (true once
+   * accumulated opacity saturates, ≥ 1 − ε).
    *
-   * Frames: `inputs.point`, `inputs.normal` and `inputs.viewDir` are
-   * box-local — the intersector's ray.at(t) and the box-local direction to
-   * the camera. The backend owns the box → view mapping and the lighting
-   * read; this method reads the backend's `shadeCore` exactly ONCE per hit.
+   * Called for the contributing surface inside its dispatch branch: the
+   * backend evaluates lighting in a real WGSL function (function-local
+   * state), so a branch-scoped call is safe.
    */
-  apply(inputs: HitShadingInputs, values: ChannelValues): Node<"bool">;
+  composite(point: Vec3Node, hitColor: Node<"vec4">): Node<"bool">;
 }
 
 /**
@@ -92,12 +86,11 @@ export function finalizeFragment(
 }
 
 /**
- * Build the shared compositor: the premultiplied accumulator, the nearest-hit
- * depth, and the injected per-hit shading. `apply` takes the box-local hit
- * geometry and the backend's channel values, calls `shadeCore` once, maps the
- * hit to clip space, and composites.
+ * Build the shared compositor: the premultiplied accumulator and the
+ * nearest-hit depth. `composite` maps a box-local hit point to clip space and
+ * over-composites the caller-provided hit RGBA.
  */
-export function makeCompositor(shading: PreparedShading): Compositor {
+export function makeCompositor(): Compositor {
   const color = vec4(0.0, 0.0, 0.0, 0.0).toVar();
   // fragment depth of the nearest hit so far (1.0 = far plane / no hit);
   // written to the built-in depth output so scene depth (wireframes etc.)
@@ -107,12 +100,11 @@ export function makeCompositor(shading: PreparedShading): Compositor {
   return {
     color,
     hitDepth,
-    apply(inputs, values) {
-      const hitColor = shading.shadeCore(inputs, values);
+    composite(point, hitColor) {
       const clipPos = cameraProjectionMatrix
         .mul(cameraViewMatrix)
         .mul(modelWorldMatrix)
-        .mul(vec4(inputs.point, 1.0));
+        .mul(vec4(point, 1.0));
       return compositeHit(color, hitDepth, clipPos.z.div(clipPos.w), hitColor);
     },
   };

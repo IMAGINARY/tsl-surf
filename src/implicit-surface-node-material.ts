@@ -2,7 +2,7 @@ import { NodeMaterial, BackSide } from "three/webgpu";
 import type { LightsNode, NodeBuilder } from "three/webgpu";
 import type Node from "three/src/nodes/core/Node.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { Fn, If, and, float, struct, uint, vec3, vec4 } from "three/tsl";
+import { Fn, If, and, bool, float, uint } from "three/tsl";
 import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { NodeType } from "./algorithm/interpolation";
@@ -15,9 +15,6 @@ import {
   makeCompositor,
   makeEvaluators,
   normalizedVec3,
-  type ChannelSpec,
-  type ChannelValues,
-  type HitShadingInputs,
   type MaterialPropsOf,
   type NormalizedVec3Node,
   type ShadingBackend,
@@ -61,36 +58,27 @@ export interface SurfaceConfig<B extends ShadingBackend<any>> {
 }
 
 /**
- * Struct member read (`Node.prototype.get`) — untyped in @types/three, so
- * reached through a documented cast (same gap family as the lighting nodes).
- */
-function member(node: unknown, name: string): TSLNode {
-  return (node as { get(name: string): TSLNode }).get(name);
-}
-
-
-/**
  * The ray-traced implicit-surface material. A dedicated `NodeMaterial`
  * subclass rather than a repurposed `MeshBasicNodeMaterial`: the fragment
  * output is entirely procedural (the ray tracer), so the material owns the
  * transparent / back-side / depth-write contract.
  *
- * Lighting is NOT delegated to the stock material-level pass. The ray tracer
- * evaluates the injected `ShadingBackend` per ray hit inside its own `Fn`
- * (see `rt/shading/`), so the material-level lighting pass is disabled
- * (`lights = false`). The lights themselves come from the material's own
- * `lightsNode` when set (selective lighting), otherwise the renderer-managed
- * per-scene `LightsNode` (`builder.lightsNode`), read once in `setup` — the
- * same node stock lit materials consume, so the surface is lit by whatever is
- * in the scene with no explicit light list.
+ * Lighting is NOT delegated to the stock material-level pass. Per ray hit the
+ * ray tracer evaluates the injected `ShadingBackend` (see `rt/shading/`),
+ * whose per-hit shading is a real WGSL function with function-local state.
+ * The material-level pass is disabled (`lights = false`). The lights come from
+ * the material's own `lightsNode` when set (selective lighting), otherwise the
+ * renderer-managed per-scene `LightsNode` (`builder.lightsNode`), read once in
+ * `setup` — the same node stock lit materials consume, so the surface is lit
+ * by whatever is in the scene with no explicit light list.
  *
  * This file is also the assembly point: `setup` wires the ray tracer parts
  * (built inline by `buildSurfaceColorNode`) into the final fragment color:
  *
  *   ray (box-local, from the live camera) → clip (unit sphere) → intersect
- *   (nsign-sum union, ADR-0001; per-hit fold + ONE held shading evaluation)
- *   → depth write + premultiplied → straight alpha for the material's normal
- *   blending.
+ *   (nsign-sum union, ADR-0001; per-hit: contributor dispatch → shade Fn →
+ *   composite) → depth write + premultiplied → straight alpha for the
+ *   material's normal blending.
  *
  * Degree-dependent work is unrolled in JS per surface inside the intersector;
  * only the DFS and the bisection are runtime Loops (AGENTS.md invariants).
@@ -103,11 +91,10 @@ export class ImplicitSurfaceNodeMaterial<
     // Lighting is evaluated per-hit inside the ray tracer's Fn (rt/shading/);
     // the material-level pass must stay off. Enabling it makes NodeMaterial
     // build a second lighting context over the same shared builder.lightsNode:
-    // a second scene-light/ambient evaluation per fragment (AGENTS.md: one
-    // lighting read per fragment). A stateful model (e.g. PhysicalLightingModel)
-    // additionally fails to compile: its named `.toConst` state is emitted in
-    // the ray tracer's nested Fn scope, and the second pass references it at
-    // fragment top level out of scope (unresolved WGSL value).
+    // a second scene-light/ambient evaluation per fragment. A stateful model
+    // (e.g. PhysicalLightingModel) additionally fails to compile: its named
+    // `.toConst` state is emitted in the ray tracer's nested Fn scope, and the
+    // second pass references it at fragment top level out of scope.
     //
     // Guard `lights` at the assignment site. Installed as an own accessor on
     // the instance AFTER super() because NodeMaterial's own constructor assigns
@@ -173,17 +160,15 @@ export class ImplicitSurfaceNodeMaterial<
  * The single `Fn` body below is the whole shader-construction sequence:
  * per-surface `evalF`/`evalGrad` Fns (`makeEvaluators`), the box-local ray
  * (`buildRay`), the unit-sphere clip (`clipToUnitSphere`), the shared
- * premultiplied compositor with its ONE injected shading evaluation
- * (`makeCompositor` over `shading.prepare`), and the nsign-sum union over the
- * K surfaces (`intersect`).
+ * premultiplied compositor (`makeCompositor`), and the nsign-sum union over
+ * the K surfaces (`intersect`).
  *
- * Per accepted root the traversal refines the contributing surface
- * (branch-local dispatch), then an unrolled `If(contributor == i)/ElseIf`
- * chain resolves the backend's channel values (only the contributor's
- * struct-returning shade Fn runs), and ONE `compositor.apply` — outside that
- * dispatch — reads the shared shading, composites the hit, and returns the
- * opacity-saturation stop flag. The shading context is read exactly once per
- * hit, always outside the contributor dispatch (see AGENTS.md).
+ * Per accepted root the traversal refines the contributing surface, then an
+ * unrolled `If(contributor == i)/ElseIf` chain runs ONLY that surface's shade
+ * Fn (gradient + material channels + the backend's per-hit lighting) and
+ * composites the hit — all inside the branch. This is safe because the shade
+ * Fn is a real WGSL function with function-local state (the backend gives it
+ * a layout), so it does not depend on fragment-level accumulator scoping.
  *
  * Construction is lazy: nothing emits `.toVar()`/`If`/`Loop` until this `Fn`
  * is invoked (AGENTS.md invariant 3).
@@ -194,7 +179,6 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
   builder: NodeBuilder,
 ): Node<"vec4"> {
   const { surfaces, params, zoom, shading } = cfg;
-  const channels = shading.channels;
 
   const evaluators = surfaces.map((s) =>
     makeEvaluators(s.defs, s.ast, s.gradAst, params, zoom),
@@ -202,57 +186,36 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
   const K = surfaces.length;
   const totalDegree = surfaces.reduce((acc, s) => acc + s.degree, 0);
 
-  // The per-hit struct carries the unit gradient plus the backend's material
-  // channels (JS-built from the backend's channel specs — invariant 2: no
-  // dynamic indexing, no hardcoded channel set).
-  const channelFields: Record<string, ChannelSpec["type"]> = {};
-  for (const c of channels) channelFields[c.name] = c.type;
-  const ShadeStruct = struct({ gradient: "vec3", ...channelFields });
-
-  /**
-   * Per-surface shade values at a box-local hit point: the unit gradient plus
-   * the backend's front/back-selected material channels. Wrapped in one
-   * struct-returning Fn per surface (`shadeFns`) and called only for the
-   * contributor, inside its dispatch branch. `viewDir` is the materialized
-   * box-local view direction (its `.toVar()` must live at the common ancestor
-   * of the dispatch branches — see there).
-   */
-  const shadeAt = (i: number, point: Vec3Node, viewDir: NormalizedVec3Node) => {
-    const gradient = normalizedVec3(evaluators[i].evalGrad(point));
-    const isFront = gradient.dot(viewDir).greaterThanEqual(0) as Node<"bool">;
-    return {
-      gradient,
-      values: shading.select(
-        surfaces[i].material.front,
-        surfaces[i].material.back,
-        isFront,
-      ),
-    };
-  };
-
   const surfaceColor = Fn(() => {
     const { nRay, nViewDir } = buildRay(); // originates at the camera
     const { l, u, valid } = clipToUnitSphere(nRay);
     const prepared = shading.prepare(builder, lightsNode);
-    const comp = makeCompositor(prepared);
+    const comp = makeCompositor();
     // Materialize the box-local view direction ONCE, at the common ancestor of
-    // the per-surface shade dispatch branches. TSL emits a shared node's var at
-    // whichever use builds first; if that use is inside a dispatch branch, the
-    // out-of-branch use (the backend's normal orientation) reads an
-    // uninitialized var — the affected surface's normal collapses to zero and
-    // it renders ambient-only (K-dependent). Same for `point` in onRoot.
+    // the per-surface shade Fns. TSL emits a shared node's var at whichever use
+    // builds first; a branch-scoped use would leave the other branches reading
+    // an uninitialized var (K-dependent ambient-only surfaces).
     const viewDir = nViewDir.toVar() as unknown as NormalizedVec3Node;
 
-    // One struct-returning shade Fn per surface, built here so it closes over
-    // the materialized `viewDir`. Called ONLY for the contributor, inside its
-    // dispatch branch (Fns are structurally branch-safe: function-local state,
-    // like the bisector).
-    const shadeFns = surfaces.map((_, i) =>
+    // One shade Fn per surface: compute the hit gradient, select the front/back
+    // material channels, and evaluate the backend's per-hit lighting. Returns
+    // the hit's RGBA. Called ONLY for the contributor, inside its dispatch
+    // branch; the backend's lighting is a real WGSL function (function-local
+    // state), so the call is branch-safe.
+    const shadeFns = surfaces.map((s, i) =>
       Fn(([point]: [Vec3Node]) => {
-        const v = shadeAt(i, point, viewDir);
-        return ShadeStruct(
-          v.gradient,
-          ...channels.map((c) => v.values[c.name]),
+        const gradient = normalizedVec3(evaluators[i].evalGrad(point));
+        const isFront = gradient
+          .dot(viewDir)
+          .greaterThanEqual(0) as Node<"bool">;
+        const values = shading.select(
+          s.material.front,
+          s.material.back,
+          isFront,
+        );
+        return prepared.shadeCore(
+          { point, normal: gradient as unknown as Node<"vec3">, viewDir },
+          values,
         );
       }),
     );
@@ -268,51 +231,30 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
           enabled: s.enabled,
         })),
         bounds,
-        // The intersector reports (t, contributor); the contributor dispatch
-        // and the single shading read live here (caller side).
         (t, contributor) => {
           // Materialize the hit point at the COMMON ANCESTOR of the dispatch
           // branches (shared node — see the viewDir note above).
           const point = nRay.at(t).toVar();
-          // Shared per-hit inputs: assigned inside the contributing surface's
-          // branch, read branch-free afterwards.
-          const gradient = vec3(0).toVar();
-          const channelVars: ChannelValues = {};
-          for (const c of channels) {
-            channelVars[c.name] =
-              c.type === "float"
-                ? float(0).toVar()
-                : c.type === "vec4"
-                  ? vec4(0).toVar()
-                  : vec3(0).toVar();
-          }
+          // Stop flag: declared at the common ancestor, assigned inside the
+          // contributor branch (a common-ancestor var, so branch-safe).
+          const stop = bool(false).toVar();
           // Contributor dispatch, JS-unrolled over K (invariant 2): each
-          // branch runs ONLY that surface's shade Fn. An explicit If/ElseIf
-          // chain is used, not TSL `Switch`/`Case` — verified on GPU that
-          // `Switch`'s Case bodies do not apply their side-effecting
-          // assignments here (`If`/`ElseIf` is the proven primitive).
+          // branch runs ONLY that surface's shade Fn and composites the hit.
+          // An explicit If/ElseIf chain is used, not TSL `Switch`/`Case` —
+          // verified on GPU that `Switch`'s Case bodies do not apply their
+          // side-effecting assignments here (`If`/`ElseIf` is the primitive).
           let dispatch: ReturnType<typeof If> | null = null;
           for (let i = 0; i < K; i++) {
             const shadeFn = shadeFns[i];
             const body = () => {
-              const v = shadeFn(point);
-              gradient.assign(member(v, "gradient"));
-              for (const c of channels)
-                channelVars[c.name].assign(member(v, c.name));
+              const hitColor = shadeFn(point);
+              stop.assign(comp.composite(point, hitColor));
             };
             const cond = contributor.equal(uint(i));
             dispatch =
               dispatch === null ? If(cond, body) : dispatch.ElseIf(cond, body);
           }
-          // The single shading read stays OUTSIDE the dispatch: a
-          // branch-scoped read would leave later branches with stale
-          // accumulators (see AGENTS.md).
-          const inputs: HitShadingInputs = {
-            point,
-            normal: gradient as unknown as Node<"vec3">,
-            viewDir,
-          };
-          return comp.apply(inputs, channelVars);
+          return stop;
         },
         {
           tolerance: cfg.tolerance,

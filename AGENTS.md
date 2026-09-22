@@ -59,88 +59,116 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    `implicit-surface-node-material.ts` (the ray tracer parts are built inline
    there). Never call them at module top level.
 4. **Premultiplied vs straight alpha.** Layer compositing inside the DFS is
-   premultiplied and **front-to-back** (`Compositor.apply` in
+   premultiplied and **front-to-back** (`Compositor.composite` in
    `src/rt/shade.ts`): each hit contributes `α·(1−A_acc)` against the
-   accumulated alpha _before_ the hit's own update. `apply` returns the
-   traversal stop flag — true once `A_acc ≥
-1−ε` (saturated), so opaque materials end the search at the first root
-   and translucent ones early-out mid-DFS. The final node converts to straight
-   alpha (`rgb / max(a, ε_float)`) because the material uses normal transparent
-   blending. Preserve this at the boundary.
+   accumulated alpha _before_ the hit's own update. `composite` returns the
+   traversal stop flag — true once `A_acc ≥ 1−ε` (saturated), so opaque
+   materials end the search at the first root and translucent ones early-out
+   mid-DFS. The final node converts to straight alpha (`rgb / max(a, ε_float)`)
+   because the material uses normal transparent blending. Preserve this at the
+   boundary.
 5. **Normal ignores the `1/zoom` chain-rule factor** — it is a uniform scale that
    cancels under normalization. `evalGrad` samples the derivative AST at
    `point/zoom` without rescaling. Fine; do not "fix" it.
 
-## Lighting: stock pipeline, driven per-hit via overrideNodes
+## Lighting: injected shading backend, real WGSL function per hit
 
-Lighting uses Three's **stock** pipeline: `lightingContext(lightsNode,
-new PhysicalLightingModel())` in `src/rt/shade.ts` (`buildLightsNode`),
-evaluated per-hit by `Compositor.apply`. `lightsNode` is the renderer-managed
-per-scene `LightsNode`, read from `this.lightsNode` (selective lighting) or
-`builder.lightsNode` in `ImplicitSurfaceNodeMaterial.setup`
-(`src/implicit-surface-node-material.ts`) and threaded down — the same node
-stock lit materials consume, so the surface follows the scene's lights with
-no explicit light list. The
-stock model runs in **view space** and normally reads per-vertex globals
-(`normalView`, `positionViewDirection`, `positionView`) plus the material
-property nodes (`diffuseContribution`, `specularColorBlended`, `roughness`) —
-which the vertex pipeline bakes and a ray-traced hit cannot use. We inject the
-per-hit values with `overrideNodes`, mapping each global to a mutable per-hit
-var that `apply` assigns before reading `shade` — geometry AND material alike:
-the three material vars are `select()`ed per hit between the front and back sets
-(see below). `positionView` matters for the point and rect-area lights: their
-nodes derive the light vector (`AnalyticLightNode.getLightVector`) and the LTC
-shading point (`directRectArea`'s `P`) from the global `positionView`, so it
-must be the **hit** in view space, not the box-face fragment. Directional lights
-ignore it; the override is harmless for them. `PhysicalLightingModel` is
-constructed with all optional features off (no clearcoat/sheen/…), so `direct()`
-reads only the overridden globals; ambient comes from the scene `AmbientLight`
-via the indirect term.
+Lighting is delegated to an injected **`ShadingBackend`** (`src/rt/shading/`).
+The ray-tracer core (`src/rt/shade.ts`) is compositing only — it must not import
+a lighting model, a material family, or a stock `PropertyNode`. The backend
+owns the model/material specifics: `prepare(builder, lightsNode)` builds the
+per-fragment-scope lighting, and `select(front, back, isFront)` returns the
+per-hit channel values.
 
-**One lighting evaluation per fragment; the per-surface shade inputs are
-resolved by a contributor-dispatched `If/ElseIf` chain, never inside the
-lighting branch.** The stock lighting context cannot be evaluated twice per
-fragment: re-reading `shade` re-emits its internal accumulator resets, and the
-second read's `outgoingLight` sums post-reset (zero) accumulators → black
-surface (verified in generated WGSL). Likewise, reading `shade` inside a
-per-surface dispatch branch (`If(contributor == i)`) scopes its first emission
-inside branch 0 and leaves later branches stale. The traversal
-(`src/rt/intersect/traverse.ts`) therefore splits hit processing: the refine
-dispatch does ONLY the refinement (the refiners are TSL Fns — function-local
-state, structurally branch-safe), then reports `(t, contributor)` — the
-contributing surface's index as a `uint` — to the caller. The intersector is
-root-finding only. The intersector's caller `buildSurfaceColorNode`
-(`implicit-surface-node-material.ts`) owns the contributor dispatch: its
-`onRoot(t, contributor)` builds `If(contributor == i)/ElseIf`
-(each surface's struct-returning shade `Fn` runs ONLY inside its own branch,
-assigning the shared shade vars), then calls `compositor.apply` OUTSIDE that
-chain — the single stock lighting read per hit. Do NOT use TSL `Switch`/`Case`
+`shadeCore(inputs, values)` is the per-hit read. The backend must evaluate it
+inside a **real WGSL function**: `Fn(jsFunc, layout)` (with a layout) makes
+Three emit `fn …` instead of inlining, so every node var inside — including the
+lighting accumulators — is function-local. That is what makes the per-hit
+lighting re-entrant and safe to call inside a per-surface dispatch branch.
+Without a layout the body is inlined and its vars become module-scope
+`var<private>`; a branch-scoped read then leaves later branches stale.
+
+`StandardBackend` (`src/rt/shading/standard.ts`) drives a stock
+`MeshStandardNodeMaterial`:
+
+- Its `setupDiffuseColor`/`setupVariants`/`setupLighting` are called inside the
+  shade Fn; the material is driven by the Fn's arguments
+  (color/metalness/roughness/alpha) and the lighting context is read once per
+  call.
+- The model's geometry globals are replaced with per-hit slots via
+  `overrideNodes` wrapped around the function **call**, not the body — the body
+  is built in a nested flow where an inside-the-body override no longer
+  applies. The slots are module-scope vars the body assigns before reading
+  lighting.
+- Override `normalView`, **`normalViewGeometry`**, `positionViewDirection`,
+  `positionView`. `normalViewGeometry` is read directly by the stock
+  `getRoughness`/`getGeometryRoughness` specular-AA term; missing it makes the
+  model build the real normal accessor and break the vertex-varying plumbing.
+- Geometry globals and property nodes come from the `TSL` namespace on
+  `three/webgpu` (the canonical instances bundled with the stock model), not
+  `three/tsl` or the source modules — otherwise the override silently misses.
+- The material drives its output through `fragmentNode`, not
+  `colorNode`/`opacityNode`: the latter run `setupDiffuseColor`, which assigns
+  the shared `DiffuseColor` global at fragment top level — no declaration
+  exists once it is function-local.
+
+`lightsNode` is the renderer-managed per-scene `LightsNode`, read from
+`this.lightsNode` (selective lighting) or `builder.lightsNode` in
+`ImplicitSurfaceNodeMaterial.setup` and passed to `prepare` — the same node
+stock lit materials consume, so the surface follows the scene's lights with no
+explicit light list. The material-level pass stays off (`lights = false`), else
+a second lighting context is built over the shared `LightsNode` (ambient
+counted twice; a stateful model's `.toConst` state is out of scope in the
+fragment stage). Do NOT build a second lights node (`lights()` carries
+renderer-global state; a second build aliases the first). The proxy box geometry
+has **no `normal` attribute** (`renderer.ts`): a real `normal` attribute makes
+stock materials add the screen-space `getGeometryRoughness` term, whose
+`dFdx`/`dFdy` are undefined inside the non-uniform DFS loop.
+
+The stock model runs in **view space**: `positionView` matters for the point and
+rect-area lights, whose nodes derive the light vector
+(`AnalyticLightNode.getLightVector`) and the LTC shading point (`directRectArea`'s
+`P`) from it, so it must be the **hit** in view space, not the box-face
+fragment. Directional lights ignore it; the override is harmless for them.
+Ambient comes from the scene `AmbientLight` via the indirect term.
+
+**The contributor dispatch runs each surface's shade Fn and composites inside
+the branch.** The traversal (`src/rt/intersect/traverse.ts`) is root-finding
+only: the refine dispatch does ONLY the refinement (the refiners are TSL Fns —
+function-local state, structurally branch-safe), then reports `(t, contributor)`
+— the contributing surface's index as a `uint` — to the caller. The caller
+`buildSurfaceColorNode` (`implicit-surface-node-material.ts`) owns the
+contributor dispatch: its `onRoot(t, contributor)` builds an unrolled
+`If(contributor == i)/ElseIf` chain; each branch computes the hit gradient,
+selects the front/back channels, calls the backend's shade Fn (a real WGSL
+function — function-local state, branch-safe) and composites via
+`compositor.composite`. The stop flag is a common-ancestor `bool` var assigned
+inside the branch and returned after the chain. Do NOT use TSL `Switch`/`Case`
 for this: verified on GPU that its Case bodies do not apply their side-effecting
 assignments here — `If`/`ElseIf` is the proven primitive. Do NOT call inline
 `compileProgram` inside a branch and assign the result to an outer var: the TSL
 builder's var stack is not branch-scoped, so the defs `.toVar()`s the
 expression reads either leak (initialized on the path where the branch took) or
-misorder against the branch's control flow. `Fn`-wrapped evaluators are safe
-(function-local state — `evalGrad` is a `Fn`), which is why the shade dispatch
-may call them per branch; the single stock lighting read, by contrast, must
-stay OUTSIDE that dispatch. And do NOT build a second `buildLightsNode`
-(`lights()` carries renderer-global state; a second build aliases the first).
+misorder against the branch's control flow. `Fn`-wrapped evaluators and the
+backend's layout shade Fn are safe (function-local state). And do NOT build a
+second lights node (`lights()` carries renderer-global state; a second build
+aliases the first).
 
 **Every node shared across the per-surface shade dispatch boundary must be
 materialized as a var at the common ancestor.** TSL emits a node's `.toVar()`
-at whichever use builds first. The shade dispatch builds each surface's shade
-Fn inside its own `If/ElseIf` branch, so a shared expression referenced both
-inside those branches and outside them gets its var assignment emitted inside
-one branch; every other branch then reads that var uninitialized. The failure
-is K-dependent (whichever branch builds first wins), so it shows up on a
-different surface index as K changes — easy to mistake for a material problem.
-The two shared inputs are the hit point and the box-local view direction:
+at whichever use builds first. The shade Fns are built/called inside their own
+`If/ElseIf` branches, so a shared expression referenced both inside those
+branches and outside them gets its var assignment emitted inside one branch;
+every other branch then reads that var uninitialized. The failure is K-dependent
+(whichever branch builds first wins), so it shows up on a different surface
+index as K changes — easy to mistake for a material problem. The two shared
+inputs are the hit point and the box-local view direction:
 `buildSurfaceColorNode`'s `onRoot` does `const point = nRay.at(t).toVar()` and
 the surrounding `Fn` body does `const viewDir = nViewDir.toVar()`, both at the
 common ancestor _before_ the dispatch, and passes those vars into the shade Fns
-and `compositor.apply`. Symptom when missed: the affected surface's normal collapses
-(`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new shared
-per-fragment quantity the same way.
+and `compositor.composite`. Symptom when missed: the affected surface's normal
+collapses (`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new
+shared per-fragment quantity the same way.
 
 **Front/back materials.** A surface's `material` is an inline pair of
 `SurfaceStandardMaterialProperties` sets — `front` and `back` — each with its
@@ -151,9 +179,9 @@ gradient-oriented:
 front = the side whose outward normal is ∇F; the per-surface `shade(point)`
 values test `gradient · viewDir` on the PRE-flip box-local gradient
 (`faceForwardNormal` still orients the lighting normal; only the material
-pick uses the sign) and `selectMaterial` picks the corresponding set into
-the lighting override vars — one PBR
-evaluation per hit, not two contexts. The hit's alpha is `select`ed the same
+pick uses the sign) and the backend's `select(front, back, isFront)` picks the
+corresponding channel set — one PBR evaluation per hit, not two contexts. The
+hit's alpha is `select`ed the same
 way and feeds the premultiplied compositing weight (`w = α_hit · (1−A_acc)`),
 so front and back hits blend with their own opacity. The UI's per-property
 "link" toggles (and the "link all" checkbox) implement the old "same
@@ -184,14 +212,16 @@ z-fighting with the identical clip sphere) for overlay diffs.
 
 **The override keys must be the SAME node instances the model reads.**
 `overrideNodes` matches by node identity (`Node.getShared` →
-`builder.context.overrideNodes.get(this)`). Importing a property node from its
-source module (`three/src/nodes/core/PropertyNode.js`) yields a _different_
-instance than the one bundled into `three/webgpu`'s `PhysicalLightingModel`
-(vite pre-bundle chunk split), so the override silently misses and the global
-stays a zero-initialized WGSL var → black surface. Import them from the `TSL`
-namespace on `three/webgpu` (the canonical instance, absent from
-`@types/three` → `as` cast). `normalView`/`positionViewDirection` are safe to
-import from `three/tsl` because app and model share that entry's chunk.
+`builder.context.overrideNodes.get(this)`). Importing a target from its source
+module (`three/src/nodes/core/PropertyNode.js`, `three/src/nodes/accessors/*.js`)
+yields a _different_ instance than the one bundled into `three/webgpu`'s stock
+material (vite pre-bundle chunk split), so the override silently misses and the
+global stays zero-initialized (black surface) or the real accessor builds and
+breaks the vertex-varying plumbing. Import them from the `TSL` namespace on
+`three/webgpu` (the canonical instance, absent from `@types/three` → `as`
+cast). And wrap the override around the shade Fn **call**, not its body — the
+layout function body is built in a nested flow where an inside-the-body
+override no longer applies.
 
 Lights are **real scene lights** owned by `renderer.ts` (`screen.lights`), one
 per `DEFAULT_LIGHTS` entry and of that entry's `kind`: a `RectAreaLight` key, a
@@ -383,8 +413,9 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
   re-exported from `three/tsl`). Known upstream gaps, worked around with
-  documented casts in `src/rt/shade.ts`: the material property nodes
-  (`diffuseContribution`, `specularColorBlended`) are absent from
+  documented casts in `src/rt/shading/standard.ts`: the geometry globals
+  (`normalView`, `normalViewGeometry`, `positionView`, `positionViewDirection`)
+  and the material property nodes are absent from
   `@types/three`'s `three/webgpu` `TSL` namespace typing — destructured via an
   `as unknown as { … }` cast (see the Lighting section for _why_ the `TSL`
   namespace and not the source module). Also avoid
@@ -418,9 +449,8 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then reports
   `(t, contributor)` (the surface index as a `uint`) to
-  `buildSurfaceColorNode`'s `onRoot`, which dispatches the contributor's
-  struct-returning shade `Fn` and keeps the single lighting read outside that
-  chain — see the lighting invariant above.
+  `buildSurfaceColorNode`'s `onRoot`, which runs the contributor's shade `Fn`
+  and composites inside that branch — see the lighting invariant above.
   Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU
@@ -444,13 +474,10 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface shade Fns +
   contributor dispatch with the shared `Compositor` (`rt/shade.ts`), and
   `intersect` (`rt/intersect.ts`)) and drives the pre-wired pipeline directly:
-  traversal is front-to-back, the `intersect` `onRoot` dispatches the
-  contributor's shade values, and runs the single lighting evaluation per hit
-  (premultiplied compositing; `Compositor.apply` maps the box-local hit
-  geometry box → world → view via `modelWorldMatrix` then `cameraViewMatrix`
-  and derives the view direction from the view-space position, while `shadeHit`
-  itself is strictly view-space); a hit's stop flag (true once opacity
-  saturates) ends the search early.
+  traversal is front-to-back, the `intersect` `onRoot` runs the contributor's
+  shade Fn (the injected backend: `select` + `shadeCore`, the latter a real
+  WGSL function) and composites it in-branch; a hit's stop flag (true once
+  opacity saturates) ends the search early.
 - Camera interaction is `TrackballControls` on the scene `PerspectiveCamera`
   (fov 90°, initial distance 2.2, matching the old pinhole model). Shading
   assumes the box transform is rigid (rotation/translation/uniform scale) so

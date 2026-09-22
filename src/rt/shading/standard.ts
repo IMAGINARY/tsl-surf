@@ -6,7 +6,6 @@ import { localPointToView, localVectorToView } from "../transform";
 import type { SurfaceStandardMaterialProperties } from "../material";
 import type { Vec3Node } from "../types";
 import type {
-  ChannelSpec,
   ChannelValues,
   HitShadingInputs,
   PreparedShading,
@@ -54,13 +53,6 @@ function faceForwardNormal(
 export class StandardBackend
   implements ShadingBackend<SurfaceStandardMaterialProperties>
 {
-  readonly channels: readonly ChannelSpec[] = [
-    { name: "color", type: "vec3" },
-    { name: "metalness", type: "float" },
-    { name: "roughness", type: "float" },
-    { name: "alpha", type: "float" },
-  ];
-
   prepare(builder: NodeBuilder, _lightsNode: LightsNode): PreparedShading {
     const stock = new MeshStandardNodeMaterial();
     // setupLighting builds the context only when lights are on.

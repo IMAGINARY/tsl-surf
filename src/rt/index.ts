@@ -16,9 +16,8 @@
  *                  `ShadingBackend`. Lighting/material specifics live behind
  *                  that seam, never in this core.
  *   shading/     — the injected shading backends and their contract:
- *                  types.ts (ShadingBackend / PreparedShading / ChannelSpec),
- *                  physical-override.ts (the original PhysicalLightingModel
- *                  via overrideNodes). See AGENTS.md.
+ *                  types.ts (ShadingBackend / PreparedShading) and
+ *                  standard.ts (stock MeshStandardNodeMaterial). See AGENTS.md.
  *   intersect.ts — intersect(ray, [{desc, F, enabled}], bounds, onRoot, opts)
  *                  — nsign-sum union (ADR-0001), DFS → per-surface
  *                  refinement → onRoot(t, contributor). Root finding only;
@@ -78,11 +77,8 @@ export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";
 export { compositeHit, finalizeFragment, makeCompositor } from "./shade";
 export type { Compositor } from "./shade";
-export { PhysicalOverrideBackend } from "./shading/physical-override";
 export { StandardBackend } from "./shading/standard";
 export type {
-  ChannelSpec,
-  ChannelType,
   ChannelValues,
   HitShadingInputs,
   MaterialPropsOf,
