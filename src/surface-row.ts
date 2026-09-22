@@ -1,6 +1,10 @@
 import { Color } from "three";
 import type { SurfaceSpec } from "./surface-spec";
-import { NO_PHYSICAL_FEATURES, type PhysicalFeatures } from "./rt";
+import {
+  NO_PHYSICAL_FEATURES,
+  physicalFeatureEnabled,
+  type PhysicalFeatures,
+} from "./rt";
 import {
   SurfacePhongMaterialProperties,
   SurfacePhysicalMaterialProperties,
@@ -454,25 +458,10 @@ export class SurfaceRow {
 
     // A Physical feature field is visible only while its feature is compiled
     // in; toggling a feature is structural (see setPhysicalFeatures) but does
-    // not rebuild the row DOM.
-    const featureOn = (key: MaterialFieldKey): boolean => {
-      switch (key) {
-        case "clearcoat":
-        case "clearcoatRoughness":
-          return this.physicalFeatures.clearcoat;
-        case "sheen":
-        case "sheenRoughness":
-          return this.physicalFeatures.sheen;
-        case "iridescence":
-        case "iridescenceIOR":
-        case "iridescenceThickness":
-          return this.physicalFeatures.iridescence;
-        case "retroreflectivity":
-          return this.physicalFeatures.retroreflection;
-        default:
-          return true;
-      }
-    };
+    // not rebuild the row DOM. The feature→channels grouping is shared with the
+    // backend (physical.ts).
+    const featureOn = (key: MaterialFieldKey): boolean =>
+      physicalFeatureEnabled(key, this.physicalFeatures);
     const visible = (key: MaterialFieldKey): boolean =>
       active[key] && featureOn(key);
     // Show only the selected model's fields (and, for Physical, the enabled

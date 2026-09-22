@@ -1,11 +1,6 @@
 import { MeshPhysicalNodeMaterial } from "three/webgpu";
-import type { SurfacePhysicalMaterialProperties } from "../material";
-import {
-  BaseShadingBackend,
-  setNode,
-  type ShadingChannel,
-  type StockNodeMaterial,
-} from "./base";
+import { SurfacePhysicalMaterialProperties } from "../material";
+import { BaseShadingBackend, type StockNodeMaterial } from "./base";
 
 /**
  * Optional features of the physical lighting model this backend can compile in.
@@ -26,6 +21,34 @@ export const PHYSICAL_FEATURE_NAMES: readonly PhysicalFeatureName[] = [
   "iridescence",
   "retroreflection",
 ];
+
+/**
+ * The material property channels each optional feature adds. A feature is
+ * compiled in by including its channels in the backend's channel list; the UI
+ * feature grouping and the reference-sphere binding share this map.
+ */
+export const FEATURE_CHANNELS: Readonly<
+  Record<PhysicalFeatureName, readonly string[]>
+> = {
+  clearcoat: ["clearcoat", "clearcoatRoughness"],
+  sheen: ["sheen", "sheenRoughness"],
+  iridescence: ["iridescence", "iridescenceIOR", "iridescenceThickness"],
+  retroreflection: ["retroreflectivity"],
+};
+
+/**
+ * Whether a channel (a material property key) is compiled in for a feature set.
+ * Keys that belong to no feature are always enabled.
+ */
+export function physicalFeatureEnabled(
+  key: string,
+  features: PhysicalFeatures,
+): boolean {
+  for (const name of PHYSICAL_FEATURE_NAMES) {
+    if (!features[name] && FEATURE_CHANNELS[name].includes(key)) return false;
+  }
+  return true;
+}
 
 /**
  * `PhysicalLightingModel` features this backend deliberately does NOT implement,
@@ -86,7 +109,8 @@ export function parsePhysicalFeatures(
  * `ShadingBackend` for the physically-based model, driving a stock
  * `MeshPhysicalNodeMaterial`. Construct with a {@link PhysicalFeatures} config
  * to compile optional features in; the default (all off) reduces to Standard's
- * BSDF. See `base.ts` for the shared layout-`Fn` / `overrideNodes` scaffold.
+ * BSDF. See `base.ts` for the shared layout-`Fn` / `overrideNodes` scaffold and
+ * the derived channel list.
  *
  * The stock material falls back to `builder.material` (our
  * `ImplicitSurfaceNodeMaterial`) for its IOR / specular-intensity / specular
@@ -97,10 +121,9 @@ export function parsePhysicalFeatures(
  *
  * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
  * `opacity` (float), `ior` (float), `specularColor` (vec3),
- * `specularIntensity` (float), plus one per enabled feature (`clearcoat`,
- * `clearcoatRoughness`, `sheen` vec3, `sheenRoughness`, `iridescence`,
- * `iridescenceIOR`, `iridescenceThickness`, `retroreflectivity`). The enabled
- * channels are the whole `channels()` set — the shade Fn declares exactly them.
+ * `specularIntensity` (float), plus one per enabled feature (see
+ * {@link FEATURE_CHANNELS}). The enabled channels are the whole channel set —
+ * the shade Fn declares exactly them.
  */
 export class PhysicalBackend extends BaseShadingBackend<SurfacePhysicalMaterialProperties> {
   constructor(
@@ -113,106 +136,11 @@ export class PhysicalBackend extends BaseShadingBackend<SurfacePhysicalMaterialP
     return new MeshPhysicalNodeMaterial();
   }
 
-  protected channels(): readonly ShadingChannel<SurfacePhysicalMaterialProperties>[] {
-    const features = this.features;
-    const channels: ShadingChannel<SurfacePhysicalMaterialProperties>[] = [
-      {
-        name: "metalness",
-        type: "float",
-        source: (p) => p.metalness,
-        assign: setNode("metalnessNode"),
-      },
-      {
-        name: "roughness",
-        type: "float",
-        source: (p) => p.roughness,
-        assign: setNode("roughnessNode"),
-      },
-      {
-        name: "ior",
-        type: "float",
-        source: (p) => p.ior,
-        assign: setNode("iorNode"),
-      },
-      {
-        name: "specularColor",
-        type: "vec3",
-        source: (p) => p.specularColor.rgb,
-        assign: setNode("specularColorNode"),
-      },
-      {
-        name: "specularIntensity",
-        type: "float",
-        source: (p) => p.specularIntensity,
-        assign: setNode("specularIntensityNode"),
-      },
-    ];
-    // Set ONLY the enabled features' node inputs. The stock `use*` getters test
-    // `this.<feature>Node !== null` (a positive numeric property may also enable
-    // it), so leaving them out keeps the model compiled without the feature even
-    // though our per-hit values are always nodes.
-    if (features.clearcoat) {
-      channels.push(
-        {
-          name: "clearcoat",
-          type: "float",
-          source: (p) => p.clearcoat,
-          assign: setNode("clearcoatNode"),
-        },
-        {
-          name: "clearcoatRoughness",
-          type: "float",
-          source: (p) => p.clearcoatRoughness,
-          assign: setNode("clearcoatRoughnessNode"),
-        },
-      );
-    }
-    if (features.sheen) {
-      channels.push(
-        {
-          name: "sheen",
-          type: "vec3",
-          source: (p) => p.sheen.rgb,
-          assign: setNode("sheenNode"),
-        },
-        {
-          name: "sheenRoughness",
-          type: "float",
-          source: (p) => p.sheenRoughness,
-          assign: setNode("sheenRoughnessNode"),
-        },
-      );
-    }
-    if (features.iridescence) {
-      channels.push(
-        {
-          name: "iridescence",
-          type: "float",
-          source: (p) => p.iridescence,
-          assign: setNode("iridescenceNode"),
-        },
-        {
-          name: "iridescenceIOR",
-          type: "float",
-          source: (p) => p.iridescenceIOR,
-          assign: setNode("iridescenceIORNode"),
-        },
-        {
-          name: "iridescenceThickness",
-          type: "float",
-          source: (p) => p.iridescenceThickness,
-          assign: setNode("iridescenceThicknessNode"),
-        },
-      );
-    }
-    if (features.retroreflection) {
-      channels.push({
-        name: "retroreflectivity",
-        type: "float",
-        source: (p) => p.retroreflectivity,
-        assign: setNode("retroreflectivityNode"),
-      });
-    }
-    return channels;
+  protected makeMaterialProps(): SurfacePhysicalMaterialProperties {
+    return new SurfacePhysicalMaterialProperties();
+  }
+
+  protected channelEnabled(key: string): boolean {
+    return physicalFeatureEnabled(key, this.features);
   }
 }

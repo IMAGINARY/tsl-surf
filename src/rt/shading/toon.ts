@@ -1,15 +1,11 @@
 import { MeshToonNodeMaterial } from "three/webgpu";
-import type { SurfaceToonMaterialProperties } from "../material";
-import {
-  BaseShadingBackend,
-  type ShadingChannel,
-  type StockNodeMaterial,
-} from "./base";
+import { SurfaceToonMaterialProperties } from "../material";
+import { BaseShadingBackend, type StockNodeMaterial } from "./base";
 
 /**
  * `ShadingBackend` for the banded Toon model, driving a stock
  * `MeshToonNodeMaterial`. See `base.ts` for the shared layout-`Fn` /
- * `overrideNodes` scaffold and `standard.ts` for the reference backend.
+ * `overrideNodes` scaffold and the derived channel list.
  *
  * Channels: `color` (vec3), `opacity` (float) — no model-specific channels.
  */
@@ -18,7 +14,7 @@ export class ToonBackend extends BaseShadingBackend<SurfaceToonMaterialPropertie
     return new MeshToonNodeMaterial();
   }
 
-  protected channels(): readonly ShadingChannel<SurfaceToonMaterialProperties>[] {
-    return [];
+  protected makeMaterialProps(): SurfaceToonMaterialProperties {
+    return new SurfaceToonMaterialProperties();
   }
 }

@@ -80,6 +80,17 @@ owns the model/material specifics: `prepare(builder, lightsNode)` builds the
 per-fragment-scope lighting, and `select(front, back, isFront)` returns the
 per-hit channel values.
 
+`BaseShadingBackend` (`src/rt/shading/base.ts`) owns the shared scaffold and
+derives a model's per-hit channels from its material property class
+(`deriveChannels`): one channel per property, named after it and driving the
+stock material's `<name>Node` input (a `Color` uniform becomes a `vec3` read via
+`.rgb`). So a material property must be named exactly like its stock `*Node`
+input minus the `Node` suffix (`color` → `colorNode`, `metalness` →
+`metalnessNode`, …) — `color`/`opacity` need no special case (the stock material
+widens a vec3 `colorNode` with `1.0` itself). A subclass supplies only
+`makeStockMaterial()` and `makeMaterialProps()`; Physical gates optional
+channels via `channelEnabled`.
+
 `shadeCore(inputs, values)` is the per-hit read. The backend must evaluate it
 inside a **real WGSL function**: `Fn(jsFunc, layout)` (with a layout) makes
 Three emit `fn …` instead of inlining, so every node var inside — including the

@@ -87,10 +87,12 @@ export { PhongBackend } from "./shading/phong";
 export { ToonBackend } from "./shading/toon";
 export { PhysicalBackend } from "./shading/physical";
 export {
+  FEATURE_CHANNELS,
   NO_PHYSICAL_FEATURES,
   PHYSICAL_FEATURES_INFEASIBLE,
   PHYSICAL_FEATURE_NAMES,
   parsePhysicalFeatures,
+  physicalFeatureEnabled,
 } from "./shading/physical";
 export type { PhysicalFeatureName, PhysicalFeatures } from "./shading/physical";
 export { StandardBackend } from "./shading/standard";

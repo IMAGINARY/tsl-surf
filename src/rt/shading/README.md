@@ -14,14 +14,17 @@ override wraps the function _call_; `lights = false` on the surface material).
 
 All backends derive from `BaseShadingBackend<P>` (`base.ts`), which owns the
 shared scaffold: the per-hit geometry slots and the `overrideNodes` wrapper, the
-one layout-`Fn` shade function, the view-space prologue, the `colorNode` /
-`opacityNode` wiring and the `setupDiffuseColor` → `setupVariants` →
-`setupLighting` sequence, and the `color`/`opacity` front/back `select`. A
-subclass supplies only `makeStockMaterial()` and a `channels()` list of
-`ShadingChannel`s (`name`, `type`, `source`, `assign`); the base derives the
-layout, the per-hit arguments, the node-input assignment, and the rest of
-`select` from it. Enabling a Physical feature is just adding channels, so a
-disabled feature adds no layout input and no code.
+one layout-`Fn` shade function, the view-space prologue, and the
+`setupDiffuseColor` → `setupVariants` → `setupLighting` sequence. A subclass
+supplies only `makeStockMaterial()` and `makeMaterialProps()`;
+`deriveChannels` turns the material property class into the channel list — one
+`ShadingChannel` per property, named after it and driving the stock material's
+`<name>Node` input (a `Color` uniform becomes a `vec3` read via `.rgb`). The
+base derives the layout, the per-hit arguments, the front/back `select`, and the
+node-input assignment from that list, so `color`/`opacity` need no special case
+(the stock material widens a vec3 `colorNode` with `1.0` itself). Enabling a
+Physical feature is just enabling more channels (`channelEnabled`), so a disabled
+feature adds no layout input and no code.
 
 ## Per-model channel mapping
 

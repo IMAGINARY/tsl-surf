@@ -36,17 +36,14 @@ import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
-import {
-  SurfaceMaterialProperties,
-  SurfacePhongMaterialProperties,
-  SurfacePhysicalMaterialProperties,
-  SurfaceStandardMaterialProperties,
-} from "./rt/material";
+import { SurfaceMaterialProperties } from "./rt/material";
 import type { SurfaceModelKind } from "./rt/shading/model";
 import {
   NO_PHYSICAL_FEATURES,
+  physicalFeatureEnabled,
   type PhysicalFeatures,
 } from "./rt/shading/physical";
+import { deriveChannels, type StockNodeMaterial } from "./rt/shading/base";
 
 /** The stock node material families the reference sphere can use. */
 type ReferenceNodeMaterial =
@@ -88,52 +85,25 @@ function createReferenceMaterial(
  * matching backend drives (color, plus metalness/roughness or specular/
  * shininess). For Physical the enabled `features` select the same optional
  * feature node inputs so the comparison stays valid. The sphere is an ordinary
- * lit mesh, so no geometry overrides and no alpha binding (it is not the
- * premultiplied compositor).
+ * Bind the reference sphere's stock material to a surface's FRONT material set.
+ * The stock family must match the selected model (see
+ * {@link createReferenceMaterial}); the node inputs are the channels the
+ * matching backend derives from the same material property class, so material
+ * edits drive both in lockstep. For Physical the enabled `features` select the
+ * same optional feature channels. The sphere is an ordinary lit mesh, so no
+ * geometry overrides.
  */
 function applyReferenceMaterial(
   target: ReferenceNodeMaterial,
   material: SurfaceMaterialProperties,
   features: PhysicalFeatures,
 ): void {
-  target.colorNode = material.color.rgb;
-  if (
-    target instanceof MeshPhongNodeMaterial &&
-    material instanceof SurfacePhongMaterialProperties
-  ) {
-    target.specularNode = material.specular.rgb;
-    target.shininessNode = material.shininess;
-  }
-  if (
-    target instanceof MeshStandardNodeMaterial &&
-    material instanceof SurfaceStandardMaterialProperties
-  ) {
-    target.metalnessNode = material.metalness;
-    target.roughnessNode = material.roughness;
-  }
-  if (
-    target instanceof MeshPhysicalNodeMaterial &&
-    material instanceof SurfacePhysicalMaterialProperties
-  ) {
-    target.iorNode = material.ior;
-    target.specularColorNode = material.specularColor.rgb;
-    target.specularIntensityNode = material.specularIntensity;
-    if (features.clearcoat) {
-      target.clearcoatNode = material.clearcoat;
-      target.clearcoatRoughnessNode = material.clearcoatRoughness;
-    }
-    if (features.sheen) {
-      target.sheenNode = material.sheen.rgb;
-      target.sheenRoughnessNode = material.sheenRoughness;
-    }
-    if (features.iridescence) {
-      target.iridescenceNode = material.iridescence;
-      target.iridescenceIORNode = material.iridescenceIOR;
-      target.iridescenceThicknessNode = material.iridescenceThickness;
-    }
-    if (features.retroreflection) {
-      target.retroreflectivityNode = material.retroreflectivity;
-    }
+  const channels = deriveChannels(
+    () => material,
+    (key) => physicalFeatureEnabled(key, features),
+  );
+  for (const c of channels) {
+    c.assign(target as unknown as StockNodeMaterial, c.source(material));
   }
 }
 

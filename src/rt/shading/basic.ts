@@ -1,15 +1,11 @@
 import { MeshBasicNodeMaterial } from "three/webgpu";
-import type { SurfaceBasicMaterialProperties } from "../material";
-import {
-  BaseShadingBackend,
-  type ShadingChannel,
-  type StockNodeMaterial,
-} from "./base";
+import { SurfaceBasicMaterialProperties } from "../material";
+import { BaseShadingBackend, type StockNodeMaterial } from "./base";
 
 /**
  * `ShadingBackend` for the unlit Basic model, driving a stock
  * `MeshBasicNodeMaterial`. See `base.ts` for the shared layout-`Fn` /
- * `overrideNodes` scaffold and `standard.ts` for the reference backend.
+ * `overrideNodes` scaffold and the derived channel list.
  *
  * Channels: `color` (vec3), `opacity` (float) — no model-specific channels.
  */
@@ -18,7 +14,7 @@ export class BasicBackend extends BaseShadingBackend<SurfaceBasicMaterialPropert
     return new MeshBasicNodeMaterial();
   }
 
-  protected channels(): readonly ShadingChannel<SurfaceBasicMaterialProperties>[] {
-    return [];
+  protected makeMaterialProps(): SurfaceBasicMaterialProperties {
+    return new SurfaceBasicMaterialProperties();
   }
 }
