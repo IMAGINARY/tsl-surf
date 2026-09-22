@@ -95,6 +95,9 @@ export class SurfaceStandardMaterialProperties extends SurfaceMaterialProperties
  * intensity×color pair.
  */
 export class SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties {
+  readonly ior = uniform(1.5);
+  readonly specularColor = uniform(color("#ffffff"));
+  readonly specularIntensity = uniform(1.0);
   readonly clearcoat = uniform(1.0);
   readonly clearcoatRoughness = uniform(0.1);
   readonly sheen = uniform(color("#9aa0a6"));
@@ -127,5 +130,14 @@ export class SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialPr
   }
   setRetroreflectivity(v: number): void {
     this.retroreflectivity.value = v;
+  }
+  setIor(v: number): void {
+    this.ior.value = v;
+  }
+  setSpecularColor(hex: string): void {
+    this.specularColor.value = new Color(hex);
+  }
+  setSpecularIntensity(v: number): void {
+    this.specularIntensity.value = v;
   }
 }

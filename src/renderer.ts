@@ -32,7 +32,7 @@ import {
   RenderPipeline,
   type Node,
 } from "three/webgpu";
-import { float, pass, renderOutput, vec3 } from "three/tsl";
+import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
@@ -115,9 +115,9 @@ function applyReferenceMaterial(
     target instanceof MeshPhysicalNodeMaterial &&
     material instanceof SurfacePhysicalMaterialProperties
   ) {
-    target.iorNode = float(1.5);
-    target.specularColorNode = vec3(1.0);
-    target.specularIntensityNode = float(1.0);
+    target.iorNode = material.ior;
+    target.specularColorNode = material.specularColor.rgb;
+    target.specularIntensityNode = material.specularIntensity;
     if (features.clearcoat) {
       target.clearcoatNode = material.clearcoat;
       target.clearcoatRoughnessNode = material.clearcoatRoughness;
@@ -201,6 +201,12 @@ export interface ScreenRenderer {
    * is recompiled once per swap by three's node cache, not per edit).
    */
   setReferenceMaterial(material: SurfaceMaterialProperties): void;
+  /**
+   * Update the compiled-in physical feature set and re-apply it to the
+   * reference sphere's stock material (structural for the mesh only: it
+   * recompiles the material once).
+   */
+  setReferenceFeatures(features: PhysicalFeatures): void;
   /** Show/hide the marker of light `index` in the default rig. */
   setLightVisible(index: number, visible: boolean): void;
   /** World-space marker spheres/slabs of the default light rig (gizmo handles). */
@@ -459,6 +465,7 @@ export async function createScreenRenderer(
   // side-by-side comparison.
   let refMaterial: ReferenceNodeMaterial =
     createReferenceMaterial(referenceModel);
+  let refMaterialProps: SurfaceMaterialProperties = referenceMaterial;
   applyReferenceMaterial(refMaterial, referenceMaterial, features);
   const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
   reference.position.set(1.4, 0, 0);
@@ -603,7 +610,13 @@ export async function createScreenRenderer(
       refMaterial = next;
     },
     setReferenceMaterial(material: SurfaceMaterialProperties) {
+      refMaterialProps = material;
       applyReferenceMaterial(refMaterial, material, features);
+      refMaterial.needsUpdate = true;
+    },
+    setReferenceFeatures(next: PhysicalFeatures) {
+      features = next;
+      applyReferenceMaterial(refMaterial, refMaterialProps, features);
       refMaterial.needsUpdate = true;
     },
     setLightVisible(index: number, visible: boolean) {

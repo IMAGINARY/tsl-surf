@@ -25,16 +25,17 @@ front/back property set chosen by the gradient sign.
 | Phong    | `MeshPhongNodeMaterial`                                               | `color`, `specular` (vec3), `shininess` (float), `alpha`             | `colorNode`, `shininessNode`, `specularNode`, `opacityNode`                                                                                                                                                                                                                                                                          | `normalView`, `positionViewDirection`                                                              |
 | Toon     | `MeshToonNodeMaterial`                                                | `color`, `alpha`                                                     | `colorNode`, `opacityNode`                                                                                                                                                                                                                                                                                                           | `normalView`                                                                                       |
 | Standard | `MeshStandardNodeMaterial`                                            | `color`, `metalness` (float), `roughness` (float), `alpha`           | `colorNode = vec4(color, 1)`, `metalnessNode`, `roughnessNode`, `opacityNode`                                                                                                                                                                                                                                                        | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView`                        |
-| Physical | `MeshPhysicalNodeMaterial` (optional features per `PhysicalFeatures`) | `color`, `metalness`, `roughness`, `alpha` + one per enabled feature | `colorNode`, `metalnessNode`, `roughnessNode`, `iorNode = 1.5`, `specularColorNode = white`, `specularIntensityNode = 1`, `opacityNode`; enabled features add `clearcoatNode`/`clearcoatRoughnessNode`, `sheenNode`/`sheenRoughnessNode`, `iridescenceNode`/`iridescenceIORNode`/`iridescenceThicknessNode`, `retroreflectivityNode` | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView`, `clearcoatNormalView` |
+| Physical | `MeshPhysicalNodeMaterial` (optional features per `PhysicalFeatures`) | `color`, `metalness`, `roughness`, `alpha`, `ior` (float), `specularColor` (vec3), `specularIntensity` (float) + one per enabled feature | `colorNode`, `metalnessNode`, `roughnessNode`, `iorNode`, `specularColorNode`, `specularIntensityNode`, `opacityNode`; enabled features add `clearcoatNode`/`clearcoatRoughnessNode`, `sheenNode`/`sheenRoughnessNode`, `iridescenceNode`/`iridescenceIORNode`/`iridescenceThicknessNode`, `retroreflectivityNode` | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView`, `clearcoatNormalView` |
 
 In this codebase the overrides are applied uniformly for all models
 (`overrideHitGeometry` in `geometry.ts`): a model simply ignores globals it does
 not read, so only the first column's intent is normative.
 
 Physical with every feature off (clearcoat / sheen / iridescence / anisotropy /
-transmission / dispersion / retroreflection = 0) reduces to Standard's BSDF;
-supplying `ior = 1.5`, `specularColor = white`, `specularIntensity = 1` gives the
-same fixed 0.04 dielectric F0 that Standard's `setupSpecular` uses.
+transmission / dispersion / retroreflection = 0) reduces to Standard's BSDF; the
+`SurfacePhysicalMaterialProperties` defaults (`ior = 1.5`,
+`specularColor = white`, `specularIntensity = 1`) give the same fixed 0.04
+dielectric F0 that Standard's `setupSpecular` uses.
 
 ### Physical optional features
 
@@ -50,8 +51,11 @@ Implemented: **clearcoat** (with `clearcoatNormalView` supplied through
 Infeasible (not faked): **anisotropy** (needs a UV/tangent frame; the proxy box
 has no `tangent` attribute) and **transmission**/**dispersion** (sample the
 framebuffer via `context.backdrop` at a refracted screen position — impossible
-per-hit in a single forward pass). Select via `?features=clearcoat,sheen,…`;
-`parsePhysicalFeatures` warns and ignores the infeasible names.
+per-hit in a single forward pass). The app's Material panel exposes the four
+implemented features as checkboxes (`#physical-features`, shown only for the
+Physical model); a toggle is structural and rebuilds the backend. `?features=`
+seeds the set at load and stays in sync; `parsePhysicalFeatures` warns and
+ignores the infeasible names.
 
 ## Material property classes
 
@@ -64,10 +68,12 @@ per-hit in a single forward pass). Select via `?features=clearcoat,sheen,…`;
 - `SurfaceStandardMaterialProperties`: base + `metalness`, `roughness` (+ derived
   `diffuseColor` / `f0`).
 - `SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties`:
-  adds the optional-feature uniforms (`clearcoat`/`clearcoatRoughness`, `sheen`
-  vec3/`sheenRoughness`, `iridescence`/`iridescenceIOR`/`iridescenceThickness`,
-  `retroreflectivity`). They exist regardless of which features are compiled in;
-  the backend reads only the enabled ones.
+  adds the Physical value uniforms (`ior`, `specularColor` vec3,
+  `specularIntensity`) and the optional-feature uniforms
+  (`clearcoat`/`clearcoatRoughness`, `sheen` vec3/`sheenRoughness`,
+  `iridescence`/`iridescenceIOR`/`iridescenceThickness`, `retroreflectivity`).
+  The feature uniforms exist regardless of which features are compiled in; the
+  backend reads only the enabled ones. All are value-level and per-surface.
 
 ## Selection is structural
 

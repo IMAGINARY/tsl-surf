@@ -186,8 +186,15 @@ clearcoat, sheen, iridescence, retroreflection. Deliberately **not** faked:
 surface has no UV/tangent and the proxy box has no `tangent` attribute) and
 **transmission/dispersion** (`PhysicalLightingModel.start` samples the
 framebuffer via `context.backdrop` at a refracted screen position — impossible
-when shading many hits per fragment in one forward pass). `?features=` selects
-the set; `parsePhysicalFeatures` warns and ignores the infeasible names.
+when shading many hits per fragment in one forward pass). The app's Material
+panel exposes the four implemented features as checkboxes (`#physical-features`,
+only for the Physical model); a toggle is structural (rebuilds the backend +
+shader and re-gates each row's feature fields without rebuilding the row DOM, so
+link state survives). `?features=` seeds the set at load and stays in sync;
+`parsePhysicalFeatures` warns and ignores the infeasible names. `ior`,
+`specularColor` and `specularIntensity` are per-surface value uniforms on
+`SurfacePhysicalMaterialProperties` (defaults 1.5 / white / 1), not
+feature-gated — they replace the previously hardcoded literals.
 
 **Front/back materials.** A surface's `material` is an inline pair of
 `SurfaceStandardMaterialProperties` sets — `front` and `back` — each with its

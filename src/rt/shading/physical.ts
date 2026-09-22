@@ -1,4 +1,4 @@
-import { Fn, float, select, vec3, vec4 } from "three/tsl";
+import { Fn, select, vec3, vec4 } from "three/tsl";
 import { MeshPhysicalNodeMaterial } from "three/webgpu";
 import type { LightsNode, NodeBuilder } from "three/webgpu";
 import type Node from "three/src/nodes/core/Node.js";
@@ -97,6 +97,9 @@ type PhysicalShadeArgs = {
   metalness: Node<"float">;
   roughness: Node<"float">;
   alpha: Node<"float">;
+  ior: Node<"float">;
+  specularColor: Node<"vec3">;
+  specularIntensity: Node<"float">;
   clearcoat: Node<"float">;
   clearcoatRoughness: Node<"float">;
   sheen: Node<"vec3">;
@@ -115,12 +118,14 @@ type PhysicalShadeArgs = {
  *
  * The stock material falls back to `builder.material` (our
  * `ImplicitSurfaceNodeMaterial`) for its IOR / specular-intensity / specular
- * color, which lacks those properties, so all three are supplied as nodes.
- * With `ior = 1.5`, `specularColor = white`, `specularIntensity = 1` the
- * specular response matches Standard's fixed 0.04 dielectric F0.
+ * color, which lacks those properties, so all three are supplied as per-surface
+ * channel nodes. The `SurfacePhysicalMaterialProperties` defaults
+ * (`ior = 1.5`, `specularColor = white`, `specularIntensity = 1`) reproduce
+ * Standard's fixed 0.04 dielectric F0.
  *
  * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
- * `alpha` (float), plus one per enabled feature (`clearcoat`,
+ * `alpha` (float), `ior` (float), `specularColor` (vec3),
+ * `specularIntensity` (float), plus one per enabled feature (`clearcoat`,
  * `clearcoatRoughness`, `sheen` vec3, `sheenRoughness`, `iridescence`,
  * `iridescenceIOR`, `iridescenceThickness`, `retroreflectivity`). `select`
  * returns the whole superset; the Fn only declares the enabled channels.
@@ -155,6 +160,9 @@ export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialPr
     arg("metalness", "float");
     arg("roughness", "float");
     arg("alpha", "float");
+    arg("ior", "float");
+    arg("specularColor", "vec3");
+    arg("specularIntensity", "float");
     if (features.clearcoat) {
       arg("clearcoat", "float");
       arg("clearcoatRoughness", "float");
@@ -185,9 +193,9 @@ export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialPr
       stock.colorNode = vec4(a.color, 1.0);
       stock.metalnessNode = a.metalness;
       stock.roughnessNode = a.roughness;
-      stock.iorNode = float(1.5);
-      stock.specularColorNode = vec3(1.0);
-      stock.specularIntensityNode = float(1.0);
+      stock.iorNode = a.ior;
+      stock.specularColorNode = a.specularColor;
+      stock.specularIntensityNode = a.specularIntensity;
       stock.opacityNode = a.alpha;
 
       // Set ONLY the enabled features' node inputs. The stock `use*` getters
@@ -228,6 +236,9 @@ export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialPr
           metalness: values.metalness,
           roughness: values.roughness,
           alpha: values.alpha,
+          ior: values.ior,
+          specularColor: values.specularColor,
+          specularIntensity: values.specularIntensity,
         };
         if (features.clearcoat) {
           args.clearcoat = values.clearcoat;
@@ -277,6 +288,17 @@ export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialPr
         back.roughness,
       ) as Node<"float">,
       alpha: select(isFront, front.alpha, back.alpha) as Node<"float">,
+      ior: select(isFront, front.ior, back.ior) as Node<"float">,
+      specularColor: select(
+        isFront,
+        front.specularColor.rgb,
+        back.specularColor.rgb,
+      ) as Node<"vec3">,
+      specularIntensity: select(
+        isFront,
+        front.specularIntensity,
+        back.specularIntensity,
+      ) as Node<"float">,
       clearcoat: select(
         isFront,
         front.clearcoat,

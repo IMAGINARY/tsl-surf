@@ -1,7 +1,9 @@
 import { Color } from "three";
 import type { SurfaceSpec } from "./surface-spec";
+import { NO_PHYSICAL_FEATURES, type PhysicalFeatures } from "./rt";
 import {
   SurfacePhongMaterialProperties,
+  SurfacePhysicalMaterialProperties,
   SurfaceStandardMaterialProperties,
   type SurfaceMaterialProperties,
 } from "./rt/material";
@@ -13,7 +15,18 @@ type MaterialFieldKey =
   | "metalness"
   | "roughness"
   | "specularColor"
-  | "shininess";
+  | "shininess"
+  | "ior"
+  | "specularColorPhys"
+  | "specularIntensity"
+  | "clearcoat"
+  | "clearcoatRoughness"
+  | "sheen"
+  | "sheenRoughness"
+  | "iridescence"
+  | "iridescenceIOR"
+  | "iridescenceThickness"
+  | "retroreflectivity";
 
 /** DOM class names for a field's front/back inputs, link button and labels. */
 interface FieldDom {
@@ -67,6 +80,83 @@ const FIELD_DOM: Record<MaterialFieldKey, FieldDom> = {
     frontVal: "m-shininess-val",
     backVal: "m-back-shininess-val",
   },
+  ior: {
+    front: "m-ior",
+    back: "m-back-ior",
+    link: "m-link-ior",
+    frontVal: "m-ior-val",
+    backVal: "m-back-ior-val",
+  },
+  specularColorPhys: {
+    front: "m-phys-specular",
+    back: "m-back-phys-specular",
+    link: "m-link-phys-specular",
+    frontVal: "",
+    backVal: "",
+  },
+  specularIntensity: {
+    front: "m-specular-intensity",
+    back: "m-back-specular-intensity",
+    link: "m-link-specular-intensity",
+    frontVal: "m-specular-intensity-val",
+    backVal: "m-back-specular-intensity-val",
+  },
+  clearcoat: {
+    front: "m-clearcoat",
+    back: "m-back-clearcoat",
+    link: "m-link-clearcoat",
+    frontVal: "m-clearcoat-val",
+    backVal: "m-back-clearcoat-val",
+  },
+  clearcoatRoughness: {
+    front: "m-clearcoat-roughness",
+    back: "m-back-clearcoat-roughness",
+    link: "m-link-clearcoat-roughness",
+    frontVal: "m-clearcoat-roughness-val",
+    backVal: "m-back-clearcoat-roughness-val",
+  },
+  sheen: {
+    front: "m-sheen",
+    back: "m-back-sheen",
+    link: "m-link-sheen",
+    frontVal: "",
+    backVal: "",
+  },
+  sheenRoughness: {
+    front: "m-sheen-roughness",
+    back: "m-back-sheen-roughness",
+    link: "m-link-sheen-roughness",
+    frontVal: "m-sheen-roughness-val",
+    backVal: "m-back-sheen-roughness-val",
+  },
+  iridescence: {
+    front: "m-iridescence",
+    back: "m-back-iridescence",
+    link: "m-link-iridescence",
+    frontVal: "m-iridescence-val",
+    backVal: "m-back-iridescence-val",
+  },
+  iridescenceIOR: {
+    front: "m-iridescence-ior",
+    back: "m-back-iridescence-ior",
+    link: "m-link-iridescence-ior",
+    frontVal: "m-iridescence-ior-val",
+    backVal: "m-back-iridescence-ior-val",
+  },
+  iridescenceThickness: {
+    front: "m-iridescence-thickness",
+    back: "m-back-iridescence-thickness",
+    link: "m-link-iridescence-thickness",
+    frontVal: "m-iridescence-thickness-val",
+    backVal: "m-back-iridescence-thickness-val",
+  },
+  retroreflectivity: {
+    front: "m-retroreflectivity",
+    back: "m-back-retroreflectivity",
+    link: "m-link-retroreflectivity",
+    frontVal: "m-retroreflectivity-val",
+    backVal: "m-back-retroreflectivity-val",
+  },
 };
 
 /** Wire a field's DOM inputs to its front/back material setters. */
@@ -97,8 +187,12 @@ interface FieldOps {
  *
  * The material panel is per-model (ticket 05): the fields shown follow the
  * selected lighting model's property class — baseColor/alpha for every model,
- * metalness/roughness for Standard/Physical, specularColor/shininess for Phong.
- * Every visible field has a front→back link toggle.
+ * metalness/roughness for Standard, specularColor/shininess for Phong, and the
+ * Physical values (ior, specularColor, specularIntensity) plus one group per
+ * compiled-in feature (clearcoat, sheen, iridescence, retroreflection).
+ * Feature groups are gated by the global PhysicalFeatures config
+ * (setPhysicalFeatures — structural, but it does not rebuild the row DOM, so
+ * link state survives); every visible field has a front→back link toggle.
  */
 export class SurfaceRow {
   readonly root: HTMLElement;
@@ -111,6 +205,10 @@ export class SurfaceRow {
   private readonly onValue: () => void;
   private readonly onDelete: () => void;
   private readonly onActivate: () => void;
+  private physicalFeatures: PhysicalFeatures;
+  // Recomputes field visibility + link-all UI when the physical feature set
+  // changes (structural toggle); assigned at the end of wireMaterial.
+  private refreshVisibility: () => void = () => {};
 
   // Per-property link state: when ON, back uniform copies front value and
   // the back input is disabled. Toggling ON saves the current back value;
@@ -122,6 +220,17 @@ export class SurfaceRow {
     roughness: false,
     specularColor: false,
     shininess: false,
+    ior: false,
+    specularColorPhys: false,
+    specularIntensity: false,
+    clearcoat: false,
+    clearcoatRoughness: false,
+    sheen: false,
+    sheenRoughness: false,
+    iridescence: false,
+    iridescenceIOR: false,
+    iridescenceThickness: false,
+    retroreflectivity: false,
   };
   private readonly linkBackup: Partial<Record<MaterialFieldKey, string>> = {};
 
@@ -133,12 +242,14 @@ export class SurfaceRow {
     onValue: () => void;
     onDelete: () => void;
     onActivate: () => void;
+    physicalFeatures?: PhysicalFeatures;
   }) {
     this.spec = opts.spec;
     this.onStructural = opts.onStructural;
     this.onValue = opts.onValue;
     this.onDelete = opts.onDelete;
     this.onActivate = opts.onActivate;
+    this.physicalFeatures = opts.physicalFeatures ?? NO_PHYSICAL_FEATURES;
 
     const frag = opts.template.content.cloneNode(true) as DocumentFragment;
     this.root = frag.querySelector(".surface-row") as HTMLElement;
@@ -229,6 +340,13 @@ export class SurfaceRow {
       if (state[prop]) this.applyLink(prop, true);
   }
 
+  /** Update the compiled-in physical feature set (structural) and re-gate the
+   *  per-surface feature fields without rebuilding the row DOM. */
+  setPhysicalFeatures(features: PhysicalFeatures): void {
+    this.physicalFeatures = features;
+    this.refreshVisibility();
+  }
+
   /** Apply/restore enable checkbox from stored state. */
   setEnabled(enabled: boolean): void {
     this.enableInput.checked = enabled;
@@ -308,6 +426,11 @@ export class SurfaceRow {
       m.front instanceof SurfacePhongMaterialProperties ? m.front : null;
     const backPhong =
       m.back instanceof SurfacePhongMaterialProperties ? m.back : null;
+    const frontPhys =
+      m.front instanceof SurfacePhysicalMaterialProperties ? m.front : null;
+    const backPhys =
+      m.back instanceof SurfacePhysicalMaterialProperties ? m.back : null;
+    const physical = !!(frontPhys && backPhys);
 
     const active: Record<MaterialFieldKey, boolean> = {
       baseColor: true,
@@ -316,14 +439,53 @@ export class SurfaceRow {
       roughness: !!(frontStd && backStd),
       specularColor: !!(frontPhong && backPhong),
       shininess: !!(frontPhong && backPhong),
+      ior: physical,
+      specularColorPhys: physical,
+      specularIntensity: physical,
+      clearcoat: physical,
+      clearcoatRoughness: physical,
+      sheen: physical,
+      sheenRoughness: physical,
+      iridescence: physical,
+      iridescenceIOR: physical,
+      iridescenceThickness: physical,
+      retroreflectivity: physical,
     };
 
-    // Show only the selected model's fields; unrelated rows are hidden.
-    for (const key of Object.keys(active) as MaterialFieldKey[]) {
-      if (active[key]) continue;
-      const rows = frag.querySelectorAll(`.row[data-field="${key}"]`);
-      rows.forEach((r) => ((r as HTMLElement).style.display = "none"));
-    }
+    // A Physical feature field is visible only while its feature is compiled
+    // in; toggling a feature is structural (see setPhysicalFeatures) but does
+    // not rebuild the row DOM.
+    const featureOn = (key: MaterialFieldKey): boolean => {
+      switch (key) {
+        case "clearcoat":
+        case "clearcoatRoughness":
+          return this.physicalFeatures.clearcoat;
+        case "sheen":
+        case "sheenRoughness":
+          return this.physicalFeatures.sheen;
+        case "iridescence":
+        case "iridescenceIOR":
+        case "iridescenceThickness":
+          return this.physicalFeatures.iridescence;
+        case "retroreflectivity":
+          return this.physicalFeatures.retroreflection;
+        default:
+          return true;
+      }
+    };
+    const visible = (key: MaterialFieldKey): boolean =>
+      active[key] && featureOn(key);
+    // Show only the selected model's fields (and, for Physical, the enabled
+    // features); every other row is hidden. Queried from `this.root`, which
+    // survives the DOM move performed when the row is appended.
+    const applyVisibility = (): void => {
+      for (const key of Object.keys(active) as MaterialFieldKey[]) {
+        const rows = this.root.querySelectorAll(`.row[data-field="${key}"]`);
+        const show = visible(key) ? "" : "none";
+        rows.forEach((r) => ((r as HTMLElement).style.display = show));
+      }
+    };
+    applyVisibility();
 
     const hex = (c: Color): string => `#${c.getHexString()}`;
 
@@ -419,19 +581,179 @@ export class SurfaceRow {
         setBack: (v) => bp.setShininess(Number(v)),
       };
     }
+    if (frontPhys && backPhys) {
+      const fp = frontPhys;
+      const bp = backPhys;
+      ops.ior = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.ior.front),
+        back: this.input(frag, FIELD_DOM.ior.back),
+        link: frag.querySelector(`.${FIELD_DOM.ior.link}`) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.ior.frontVal),
+        backVal: this.val(frag, FIELD_DOM.ior.backVal),
+        readFront: () => String(fp.ior.value),
+        readBack: () => String(bp.ior.value),
+        setFront: (v) => fp.setIor(Number(v)),
+        setBack: (v) => bp.setIor(Number(v)),
+      };
+      ops.specularColorPhys = {
+        kind: "color",
+        front: this.input(frag, FIELD_DOM.specularColorPhys.front),
+        back: this.input(frag, FIELD_DOM.specularColorPhys.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.specularColorPhys.link}`,
+        ) as HTMLButtonElement,
+        frontVal: null,
+        backVal: null,
+        readFront: () => hex(fp.specularColor.value),
+        readBack: () => hex(bp.specularColor.value),
+        setFront: (v) => fp.setSpecularColor(v),
+        setBack: (v) => bp.setSpecularColor(v),
+      };
+      ops.specularIntensity = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.specularIntensity.front),
+        back: this.input(frag, FIELD_DOM.specularIntensity.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.specularIntensity.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.specularIntensity.frontVal),
+        backVal: this.val(frag, FIELD_DOM.specularIntensity.backVal),
+        readFront: () => String(fp.specularIntensity.value),
+        readBack: () => String(bp.specularIntensity.value),
+        setFront: (v) => fp.setSpecularIntensity(Number(v)),
+        setBack: (v) => bp.setSpecularIntensity(Number(v)),
+      };
+      ops.clearcoat = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.clearcoat.front),
+        back: this.input(frag, FIELD_DOM.clearcoat.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.clearcoat.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.clearcoat.frontVal),
+        backVal: this.val(frag, FIELD_DOM.clearcoat.backVal),
+        readFront: () => String(fp.clearcoat.value),
+        readBack: () => String(bp.clearcoat.value),
+        setFront: (v) => fp.setClearcoat(Number(v)),
+        setBack: (v) => bp.setClearcoat(Number(v)),
+      };
+      ops.clearcoatRoughness = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.clearcoatRoughness.front),
+        back: this.input(frag, FIELD_DOM.clearcoatRoughness.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.clearcoatRoughness.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.clearcoatRoughness.frontVal),
+        backVal: this.val(frag, FIELD_DOM.clearcoatRoughness.backVal),
+        readFront: () => String(fp.clearcoatRoughness.value),
+        readBack: () => String(bp.clearcoatRoughness.value),
+        setFront: (v) => fp.setClearcoatRoughness(Number(v)),
+        setBack: (v) => bp.setClearcoatRoughness(Number(v)),
+      };
+      ops.sheen = {
+        kind: "color",
+        front: this.input(frag, FIELD_DOM.sheen.front),
+        back: this.input(frag, FIELD_DOM.sheen.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.sheen.link}`,
+        ) as HTMLButtonElement,
+        frontVal: null,
+        backVal: null,
+        readFront: () => hex(fp.sheen.value),
+        readBack: () => hex(bp.sheen.value),
+        setFront: (v) => fp.setSheen(v),
+        setBack: (v) => bp.setSheen(v),
+      };
+      ops.sheenRoughness = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.sheenRoughness.front),
+        back: this.input(frag, FIELD_DOM.sheenRoughness.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.sheenRoughness.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.sheenRoughness.frontVal),
+        backVal: this.val(frag, FIELD_DOM.sheenRoughness.backVal),
+        readFront: () => String(fp.sheenRoughness.value),
+        readBack: () => String(bp.sheenRoughness.value),
+        setFront: (v) => fp.setSheenRoughness(Number(v)),
+        setBack: (v) => bp.setSheenRoughness(Number(v)),
+      };
+      ops.iridescence = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.iridescence.front),
+        back: this.input(frag, FIELD_DOM.iridescence.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.iridescence.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.iridescence.frontVal),
+        backVal: this.val(frag, FIELD_DOM.iridescence.backVal),
+        readFront: () => String(fp.iridescence.value),
+        readBack: () => String(bp.iridescence.value),
+        setFront: (v) => fp.setIridescence(Number(v)),
+        setBack: (v) => bp.setIridescence(Number(v)),
+      };
+      ops.iridescenceIOR = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.iridescenceIOR.front),
+        back: this.input(frag, FIELD_DOM.iridescenceIOR.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.iridescenceIOR.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.iridescenceIOR.frontVal),
+        backVal: this.val(frag, FIELD_DOM.iridescenceIOR.backVal),
+        readFront: () => String(fp.iridescenceIOR.value),
+        readBack: () => String(bp.iridescenceIOR.value),
+        setFront: (v) => fp.setIridescenceIOR(Number(v)),
+        setBack: (v) => bp.setIridescenceIOR(Number(v)),
+      };
+      ops.iridescenceThickness = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.iridescenceThickness.front),
+        back: this.input(frag, FIELD_DOM.iridescenceThickness.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.iridescenceThickness.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.iridescenceThickness.frontVal),
+        backVal: this.val(frag, FIELD_DOM.iridescenceThickness.backVal),
+        readFront: () => String(fp.iridescenceThickness.value),
+        readBack: () => String(bp.iridescenceThickness.value),
+        setFront: (v) => fp.setIridescenceThickness(Number(v)),
+        setBack: (v) => bp.setIridescenceThickness(Number(v)),
+      };
+      ops.retroreflectivity = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.retroreflectivity.front),
+        back: this.input(frag, FIELD_DOM.retroreflectivity.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.retroreflectivity.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.retroreflectivity.frontVal),
+        backVal: this.val(frag, FIELD_DOM.retroreflectivity.backVal),
+        readFront: () => String(fp.retroreflectivity.value),
+        readBack: () => String(bp.retroreflectivity.value),
+        setFront: (v) => fp.setRetroreflectivity(Number(v)),
+        setBack: (v) => bp.setRetroreflectivity(Number(v)),
+      };
+    }
 
-    const activeKeys = (Object.keys(active) as MaterialFieldKey[]).filter(
-      (k) => active[k] && ops[k],
-    );
+    const activeKeys = (): MaterialFieldKey[] =>
+      (Object.keys(active) as MaterialFieldKey[]).filter(
+        (k) => visible(k) && ops[k],
+      );
 
-    // Init DOM from the spec's current uniform values (defaults or preset).
-    for (const key of activeKeys) {
+    // Init every field's DOM from the spec's current uniform values (defaults
+    // or preset), including fields hidden by a currently-disabled feature so
+    // they are correct when enabled later.
+    const allKeys = Object.keys(ops) as MaterialFieldKey[];
+    for (const key of allKeys) {
       const op = ops[key]!;
       op.front.value = op.readFront();
       op.back.value = op.readBack();
     }
     const syncVals = (): void => {
-      for (const key of activeKeys) {
+      for (const key of allKeys) {
         const op = ops[key]!;
         if (op.frontVal)
           op.frontVal.textContent = Number(op.front.value).toFixed(2);
@@ -444,7 +766,7 @@ export class SurfaceRow {
     const linkButtons: Partial<Record<MaterialFieldKey, HTMLButtonElement>> =
       {};
     const backInputs: Partial<Record<MaterialFieldKey, HTMLInputElement>> = {};
-    for (const key of activeKeys) {
+    for (const key of allKeys) {
       linkButtons[key] = ops[key]!.link;
       backInputs[key] = ops[key]!.back;
     }
@@ -468,11 +790,11 @@ export class SurfaceRow {
 
     const linkAllInput = this.input(frag, "m-link-all");
     const syncLinkAllUI = (): void => {
-      const allOn =
-        activeKeys.length > 0 && activeKeys.every((p) => this.linkState[p]);
+      const keys = activeKeys();
+      const allOn = keys.length > 0 && keys.every((p) => this.linkState[p]);
       linkAllInput.checked = allOn;
       // While the global link is on, per-property toggles stay disabled.
-      for (const p of activeKeys) linkButtons[p]!.disabled = allOn;
+      for (const p of keys) linkButtons[p]!.disabled = allOn;
     };
 
     const setLink = (key: MaterialFieldKey, on: boolean): void => {
@@ -495,15 +817,15 @@ export class SurfaceRow {
       this.onValue();
     };
 
-    for (const key of activeKeys)
+    for (const key of allKeys)
       linkButtons[key]!.addEventListener("click", () =>
         setLink(key, !this.linkState[key]),
       );
     linkAllInput.addEventListener("change", () => {
-      for (const key of activeKeys) setLink(key, linkAllInput.checked);
+      for (const key of activeKeys()) setLink(key, linkAllInput.checked);
     });
 
-    for (const key of activeKeys) {
+    for (const key of allKeys) {
       const op = ops[key]!;
       op.front.addEventListener("input", () => {
         op.setFront(op.front.value);
@@ -517,5 +839,10 @@ export class SurfaceRow {
         this.onValue();
       });
     }
+
+    this.refreshVisibility = () => {
+      applyVisibility();
+      syncLinkAllUI();
+    };
   }
 }

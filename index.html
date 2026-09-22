@@ -394,6 +394,41 @@
             Switching the model rebuilds the shader. Per-surface material values
             live in each surface row above.
           </div>
+          <div id="physical-features" style="display: none">
+            <div class="row">
+              <label>physical features</label>
+              <label
+                ><input id="feat-clearcoat" type="checkbox" /> clearcoat</label
+              >
+              <label><input id="feat-sheen" type="checkbox" /> sheen</label>
+              <label
+                ><input id="feat-iridescence" type="checkbox" />
+                iridescence</label
+              >
+              <label
+                ><input id="feat-retroreflection" type="checkbox" />
+                retroreflection</label
+              >
+            </div>
+            <div class="row">
+              <label
+                title="Derives a tangent frame from UV/tangent attributes the ray-traced proxy box lacks"
+                ><input type="checkbox" disabled /> anisotropy</label
+              >
+              <label
+                title="Samples the framebuffer behind the hit at a refracted screen position — impossible per-hit in one forward pass"
+                ><input type="checkbox" disabled /> transmission</label
+              >
+              <label
+                title="Requires transmission; same framebuffer limitation"
+                ><input type="checkbox" disabled /> dispersion</label
+              >
+            </div>
+            <div class="hint">
+              Toggling a feature rebuilds the shader. Feature values are
+              per-surface, in each row's material panel above.
+            </div>
+          </div>
         </details>
 
         <details>
@@ -729,6 +764,214 @@
                 step="1"
               />
             </div>
+            <div class="row" data-field="ior">
+              <label
+                >ior <span class="val m-ior-val"></span>
+                <button
+                  class="link-btn m-link-ior"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input class="m-ior" type="range" min="1" max="2.33" step="0.01" />
+            </div>
+            <div class="row" data-field="specularColorPhys">
+              <label
+                >specular color
+                <button
+                  class="link-btn m-link-phys-specular"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input class="m-phys-specular" type="color" />
+            </div>
+            <div class="row" data-field="specularIntensity">
+              <label
+                >specular intensity
+                <span class="val m-specular-intensity-val"></span>
+                <button
+                  class="link-btn m-link-specular-intensity"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-specular-intensity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="clearcoat">
+              <label
+                >clearcoat <span class="val m-clearcoat-val"></span>
+                <button
+                  class="link-btn m-link-clearcoat"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-clearcoat"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="clearcoatRoughness">
+              <label
+                >clearcoat roughness
+                <span class="val m-clearcoat-roughness-val"></span>
+                <button
+                  class="link-btn m-link-clearcoat-roughness"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-clearcoat-roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="sheen">
+              <label
+                >sheen color
+                <button
+                  class="link-btn m-link-sheen"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input class="m-sheen" type="color" />
+            </div>
+            <div class="row" data-field="sheenRoughness">
+              <label
+                >sheen roughness
+                <span class="val m-sheen-roughness-val"></span>
+                <button
+                  class="link-btn m-link-sheen-roughness"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-sheen-roughness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescence">
+              <label
+                >iridescence <span class="val m-iridescence-val"></span>
+                <button
+                  class="link-btn m-link-iridescence"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-iridescence"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescenceIOR">
+              <label
+                >iridescence ior
+                <span class="val m-iridescence-ior-val"></span>
+                <button
+                  class="link-btn m-link-iridescence-ior"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-iridescence-ior"
+                type="range"
+                min="1"
+                max="2.33"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescenceThickness">
+              <label
+                >iridescence thickness (nm)
+                <span class="val m-iridescence-thickness-val"></span>
+                <button
+                  class="link-btn m-link-iridescence-thickness"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-iridescence-thickness"
+                type="range"
+                min="0"
+                max="800"
+                step="1"
+              />
+            </div>
+            <div class="row" data-field="retroreflectivity">
+              <label
+                >retroreflectivity
+                <span class="val m-retroreflectivity-val"></span>
+                <button
+                  class="link-btn m-link-retroreflectivity"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-retroreflectivity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
           </details>
           <details open class="side-group">
             <summary>Back side</summary>
@@ -786,6 +1029,129 @@
                 min="1"
                 max="200"
                 step="1"
+              />
+            </div>
+            <div class="row" data-field="ior">
+              <label
+                >ior <span class="val m-back-ior-val"></span></label
+              >
+              <input
+                class="m-back-ior"
+                type="range"
+                min="1"
+                max="2.33"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="specularColorPhys">
+              <label>specular color</label>
+              <input class="m-back-phys-specular" type="color" />
+            </div>
+            <div class="row" data-field="specularIntensity">
+              <label
+                >specular intensity
+                <span class="val m-back-specular-intensity-val"></span></label
+              >
+              <input
+                class="m-back-specular-intensity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="clearcoat">
+              <label
+                >clearcoat <span class="val m-back-clearcoat-val"></span></label
+              >
+              <input
+                class="m-back-clearcoat"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="clearcoatRoughness">
+              <label
+                >clearcoat roughness
+                <span class="val m-back-clearcoat-roughness-val"></span></label
+              >
+              <input
+                class="m-back-clearcoat-roughness"
+                type="range"
+                min="0.02"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="sheen">
+              <label>sheen color</label>
+              <input class="m-back-sheen" type="color" />
+            </div>
+            <div class="row" data-field="sheenRoughness">
+              <label
+                >sheen roughness
+                <span class="val m-back-sheen-roughness-val"></span></label
+              >
+              <input
+                class="m-back-sheen-roughness"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescence">
+              <label
+                >iridescence
+                <span class="val m-back-iridescence-val"></span></label
+              >
+              <input
+                class="m-back-iridescence"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescenceIOR">
+              <label
+                >iridescence ior
+                <span class="val m-back-iridescence-ior-val"></span></label
+              >
+              <input
+                class="m-back-iridescence-ior"
+                type="range"
+                min="1"
+                max="2.33"
+                step="0.01"
+              />
+            </div>
+            <div class="row" data-field="iridescenceThickness">
+              <label
+                >iridescence thickness (nm)
+                <span class="val m-back-iridescence-thickness-val"></span></label
+              >
+              <input
+                class="m-back-iridescence-thickness"
+                type="range"
+                min="0"
+                max="800"
+                step="1"
+              />
+            </div>
+            <div class="row" data-field="retroreflectivity">
+              <label
+                >retroreflectivity
+                <span class="val m-back-retroreflectivity-val"></span></label
+              >
+              <input
+                class="m-back-retroreflectivity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
               />
             </div>
           </details>

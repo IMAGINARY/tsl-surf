@@ -20,6 +20,7 @@ import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
 import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
 import {
+  PHYSICAL_FEATURE_NAMES,
   SURFACE_MODEL_KINDS,
   createMaterialPair,
   createShadingBackend,
@@ -28,6 +29,8 @@ import {
   parseSurfaceModelKind,
   SurfacePhongMaterialProperties,
   SurfaceStandardMaterialProperties,
+  type PhysicalFeatureName,
+  type PhysicalFeatures,
   type ShadingBackend,
   type SurfaceMaterialPair,
   type SurfaceMaterialProperties,
@@ -68,6 +71,15 @@ const surfaceRowTemplate = document.getElementById(
 ) as HTMLTemplateElement;
 const presetSelect = document.getElementById("preset") as HTMLSelectElement;
 const modelSelect = document.getElementById("model") as HTMLSelectElement;
+const physicalFeaturesGroup = document.getElementById("physical-features")!;
+const featureInputs: Record<PhysicalFeatureName, HTMLInputElement> = {
+  clearcoat: document.getElementById("feat-clearcoat") as HTMLInputElement,
+  sheen: document.getElementById("feat-sheen") as HTMLInputElement,
+  iridescence: document.getElementById("feat-iridescence") as HTMLInputElement,
+  retroreflection: document.getElementById(
+    "feat-retroreflection",
+  ) as HTMLInputElement,
+};
 const sharedDefsInput = document.getElementById(
   "shared-defs",
 ) as HTMLInputElement;
@@ -150,15 +162,17 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 let modelKind = parseSurfaceModelKind(
   new URLSearchParams(window.location.search).get("model"),
 );
-// Optional Physical features, selected at bootstrap via
-// `?features=clearcoat,sheen,iridescence,retroreflection`. Enabling a feature
-// is structural (it changes the compiled lighting model), so this is read once
-// and a new backend is built whenever the model is switched. See
-// `rt/shading/physical.ts` (and AGENTS.md) for the infeasible features.
-const physicalFeatures = parsePhysicalFeatures(
+// Optional Physical features, seeded from
+// `?features=clearcoat,sheen,iridescence,retroreflection` and editable in the
+// UI while the Physical model is selected. Enabling a feature is structural
+// (it changes the compiled lighting model), so a toggle rebuilds the backend
+// and the shader (applyPhysicalFeatures). See `rt/shading/physical.ts` (and
+// AGENTS.md) for the infeasible features.
+let physicalFeatures = parsePhysicalFeatures(
   new URLSearchParams(window.location.search).get("features"),
 );
 modelSelect.value = modelKind;
+syncPhysicalFeatureUI();
 let shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
   createShadingBackend(modelKind, physicalFeatures);
 const makeMaterialPair = () => createMaterialPair(modelKind);
@@ -208,6 +222,7 @@ function addSurfaceRow(
       rebuild();
     },
     onActivate: () => setActive(surfaceRows.indexOf(row)),
+    physicalFeatures,
   });
   surfaceRows.push(row);
   surfacesEl.appendChild(row.root);
@@ -316,6 +331,7 @@ function switchModel(kind: SurfaceModelKind): void {
   const captured = surfaceSpecs.map((s) => captureMaterial(s.material));
   modelKind = kind;
   shadingBackend = createShadingBackend(modelKind, physicalFeatures);
+  syncPhysicalFeatureUI();
   surfaceSpecs.forEach((s, i) => {
     const pair = createMaterialPair(modelKind);
     restoreMaterial(pair, captured[i]);
@@ -337,6 +353,40 @@ function switchModel(kind: SurfaceModelKind): void {
 
   modelSelect.value = kind;
   rebuild();
+}
+
+/** Show/hide and sync the global Physical-feature checkboxes for the current model. */
+function syncPhysicalFeatureUI(): void {
+  physicalFeaturesGroup.style.display = modelKind === "physical" ? "" : "none";
+  for (const name of PHYSICAL_FEATURE_NAMES)
+    featureInputs[name].checked = physicalFeatures[name];
+}
+
+/**
+ * Toggle the compiled-in Physical feature set (structural): rebuild the
+ * backend + shader, re-gate every row's feature fields (link state preserved),
+ * re-apply the reference sphere, and keep `?features=` in sync for reloads.
+ */
+function applyPhysicalFeatures(next: PhysicalFeatures): void {
+  physicalFeatures = next;
+  shadingBackend = createShadingBackend(modelKind, physicalFeatures);
+  for (const row of surfaceRows) row.setPhysicalFeatures(physicalFeatures);
+  screen.setReferenceFeatures(physicalFeatures);
+  const url = new URL(window.location.href);
+  const enabled = PHYSICAL_FEATURE_NAMES.filter((n) => physicalFeatures[n]);
+  if (enabled.length > 0) url.searchParams.set("features", enabled.join(","));
+  else url.searchParams.delete("features");
+  window.history.replaceState(null, "", url);
+  rebuild();
+}
+
+for (const name of PHYSICAL_FEATURE_NAMES) {
+  featureInputs[name].addEventListener("change", () => {
+    applyPhysicalFeatures({
+      ...physicalFeatures,
+      [name]: featureInputs[name].checked,
+    });
+  });
 }
 
 modelSelect.addEventListener("change", () => {
