@@ -39,9 +39,14 @@ import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTextu
 import {
   SurfaceMaterialProperties,
   SurfacePhongMaterialProperties,
+  SurfacePhysicalMaterialProperties,
   SurfaceStandardMaterialProperties,
 } from "./rt/material";
 import type { SurfaceModelKind } from "./rt/shading/model";
+import {
+  NO_PHYSICAL_FEATURES,
+  type PhysicalFeatures,
+} from "./rt/shading/physical";
 
 /** The stock node material families the reference sphere can use. */
 type ReferenceNodeMaterial =
@@ -81,12 +86,15 @@ function createReferenceMaterial(
  * The stock family must match the selected model (see
  * {@link createReferenceMaterial}); the node inputs are the same ones the
  * matching backend drives (color, plus metalness/roughness or specular/
- * shininess). The sphere is an ordinary lit mesh, so no geometry overrides and
- * no alpha binding (it is not the premultiplied compositor).
+ * shininess). For Physical the enabled `features` select the same optional
+ * feature node inputs so the comparison stays valid. The sphere is an ordinary
+ * lit mesh, so no geometry overrides and no alpha binding (it is not the
+ * premultiplied compositor).
  */
 function applyReferenceMaterial(
   target: ReferenceNodeMaterial,
   material: SurfaceMaterialProperties,
+  features: PhysicalFeatures,
 ): void {
   target.colorNode = material.baseColor.rgb;
   if (
@@ -103,10 +111,29 @@ function applyReferenceMaterial(
     target.metalnessNode = material.metalness;
     target.roughnessNode = material.roughness;
   }
-  if (target instanceof MeshPhysicalNodeMaterial) {
+  if (
+    target instanceof MeshPhysicalNodeMaterial &&
+    material instanceof SurfacePhysicalMaterialProperties
+  ) {
     target.iorNode = float(1.5);
     target.specularColorNode = vec3(1.0);
     target.specularIntensityNode = float(1.0);
+    if (features.clearcoat) {
+      target.clearcoatNode = material.clearcoat;
+      target.clearcoatRoughnessNode = material.clearcoatRoughness;
+    }
+    if (features.sheen) {
+      target.sheenNode = material.sheen.rgb;
+      target.sheenRoughnessNode = material.sheenRoughness;
+    }
+    if (features.iridescence) {
+      target.iridescenceNode = material.iridescence;
+      target.iridescenceIORNode = material.iridescenceIOR;
+      target.iridescenceThicknessNode = material.iridescenceThickness;
+    }
+    if (features.retroreflection) {
+      target.retroreflectivityNode = material.retroreflectivity;
+    }
   }
 }
 
@@ -266,6 +293,7 @@ export async function createScreenRenderer(
   initialMaterial: Material,
   referenceMaterial: SurfaceMaterialProperties,
   referenceModel: SurfaceModelKind,
+  features: PhysicalFeatures = NO_PHYSICAL_FEATURES,
 ): Promise<ScreenRenderer> {
   // antialias:false — MSAA only smooths triangle edges, never the ray-traced
   // surface (procedural, computed per fragment), and its 4× sample count
@@ -431,7 +459,7 @@ export async function createScreenRenderer(
   // side-by-side comparison.
   let refMaterial: ReferenceNodeMaterial =
     createReferenceMaterial(referenceModel);
-  applyReferenceMaterial(refMaterial, referenceMaterial);
+  applyReferenceMaterial(refMaterial, referenceMaterial, features);
   const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
   reference.position.set(1.4, 0, 0);
   reference.visible = false;
@@ -575,7 +603,7 @@ export async function createScreenRenderer(
       refMaterial = next;
     },
     setReferenceMaterial(material: SurfaceMaterialProperties) {
-      applyReferenceMaterial(refMaterial, material);
+      applyReferenceMaterial(refMaterial, material, features);
       refMaterial.needsUpdate = true;
     },
     setLightVisible(index: number, visible: boolean) {

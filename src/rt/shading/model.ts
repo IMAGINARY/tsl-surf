@@ -14,7 +14,11 @@ import type { ShadingBackend } from "./types";
 import { BasicBackend } from "./basic";
 import { LambertBackend } from "./lambert";
 import { PhongBackend } from "./phong";
-import { PhysicalBackend } from "./physical";
+import {
+  PhysicalBackend,
+  NO_PHYSICAL_FEATURES,
+  type PhysicalFeatures,
+} from "./physical";
 import { StandardBackend } from "./standard";
 import { ToonBackend } from "./toon";
 
@@ -63,6 +67,7 @@ export function parseSurfaceModelKind(
  */
 export function createShadingBackend(
   kind: SurfaceModelKind,
+  features: PhysicalFeatures = NO_PHYSICAL_FEATURES,
 ): ShadingBackend<SurfaceMaterialProperties> {
   switch (kind) {
     case "basic":
@@ -74,7 +79,7 @@ export function createShadingBackend(
     case "toon":
       return new ToonBackend();
     case "physical":
-      return new PhysicalBackend();
+      return new PhysicalBackend(features);
     case "standard":
       return new StandardBackend();
   }

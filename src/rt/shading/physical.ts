@@ -14,11 +14,104 @@ import type {
 import { faceForwardNormal, overrideHitGeometry } from "./geometry";
 
 /**
+ * Optional features of the physical lighting model this backend can compile in.
+ * Enabling one is **structural**: the stock `MeshPhysicalNodeMaterial` decides
+ * each feature with a `use*` getter (`clearcoat > 0 || clearcoatNode !== null`,
+ * …), and our per-hit values are always nodes, so the feature is selected by
+ * explicitly setting (or leaving null) the corresponding `*Node` input at build
+ * time. That bakes the feature set into straight-line WGSL, so a change needs a
+ * rebuild. Feature *values* stay value-level uniforms.
+ */
+export type PhysicalFeatureName =
+  "clearcoat" | "sheen" | "iridescence" | "retroreflection";
+
+/** Feature names this backend implements, in a stable order. */
+export const PHYSICAL_FEATURE_NAMES: readonly PhysicalFeatureName[] = [
+  "clearcoat",
+  "sheen",
+  "iridescence",
+  "retroreflection",
+];
+
+/**
+ * `PhysicalLightingModel` features this backend deliberately does NOT implement,
+ * with the reason:
+ *
+ * - `anisotropy` derives its tangent frame from `TBNViewMatrix`, i.e. UV/tangent
+ *   attributes. The ray-traced surface has neither, and the proxy box carries
+ *   no `tangent` attribute, so there is no meaningful anisotropic frame.
+ * - `transmission` (and `dispersion`, which requires it) samples the framebuffer
+ *   (`viewportMipTexture` / `context.backdrop`) at a refracted screen position.
+ *   That is a screen-space effect fundamentally incompatible with evaluating
+ *   many hits per fragment in a single forward pass — the background behind a
+ *   hit does not exist yet when the hit is shaded.
+ */
+export const PHYSICAL_FEATURES_INFEASIBLE: readonly string[] = [
+  "anisotropy",
+  "transmission",
+  "dispersion",
+];
+
+/** Which optional physical features are compiled in (all off by default). */
+export type PhysicalFeatures = Readonly<Record<PhysicalFeatureName, boolean>>;
+
+/** All features disabled: Physical reduces to Standard's BSDF. */
+export const NO_PHYSICAL_FEATURES: PhysicalFeatures = {
+  clearcoat: false,
+  sheen: false,
+  iridescence: false,
+  retroreflection: false,
+};
+
+/**
+ * Parse a `?features=clearcoat,sheen` list. Unknown names are ignored;
+ * recognised-but-infeasible names are warned about and ignored. Enabling a
+ * feature is structural (a rebuild), so this is read once at bootstrap.
+ */
+export function parsePhysicalFeatures(
+  value: string | null | undefined,
+): PhysicalFeatures {
+  const out: Record<PhysicalFeatureName, boolean> = { ...NO_PHYSICAL_FEATURES };
+  if (!value) return out;
+  for (const raw of value.split(",")) {
+    const name = raw.trim();
+    if (!name) continue;
+    if ((PHYSICAL_FEATURE_NAMES as readonly string[]).includes(name)) {
+      out[name as PhysicalFeatureName] = true;
+    } else if (PHYSICAL_FEATURES_INFEASIBLE.includes(name)) {
+      console.warn(
+        `tsl-surf: physical feature "${name}" is not supported by the ` +
+          `ray-traced backend (see AGENTS.md); ignoring.`,
+      );
+    }
+  }
+  return out;
+}
+
+/** Per-hit channels handed to the shade Fn (the layout carries the enabled ones). */
+type PhysicalShadeArgs = {
+  point: Vec3Node;
+  normal: Node<"vec3">;
+  viewDir: Node<"vec3">;
+  color: Node<"vec3">;
+  metalness: Node<"float">;
+  roughness: Node<"float">;
+  alpha: Node<"float">;
+  clearcoat: Node<"float">;
+  clearcoatRoughness: Node<"float">;
+  sheen: Node<"vec3">;
+  sheenRoughness: Node<"float">;
+  iridescence: Node<"float">;
+  iridescenceIOR: Node<"float">;
+  iridescenceThickness: Node<"float">;
+  retroreflectivity: Node<"float">;
+};
+
+/**
  * `ShadingBackend` for the physically-based model, driving a stock
- * `MeshPhysicalNodeMaterial` with every optional feature off (clearcoat,
- * sheen, iridescence, anisotropy, transmission, dispersion, retroreflection
- * all default to 0). See `standard.ts` for the layout-`Fn` / `overrideNodes`
- * rationale.
+ * `MeshPhysicalNodeMaterial`. Construct with a {@link PhysicalFeatures} config
+ * to compile optional features in; the default (all off) reduces to Standard's
+ * BSDF. See `standard.ts` for the layout-`Fn` / `overrideNodes` rationale.
  *
  * The stock material falls back to `builder.material` (our
  * `ImplicitSurfaceNodeMaterial`) for its IOR / specular-intensity / specular
@@ -27,81 +120,132 @@ import { faceForwardNormal, overrideHitGeometry } from "./geometry";
  * specular response matches Standard's fixed 0.04 dielectric F0.
  *
  * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
- * `alpha` (float).
+ * `alpha` (float), plus one per enabled feature (`clearcoat`,
+ * `clearcoatRoughness`, `sheen` vec3, `sheenRoughness`, `iridescence`,
+ * `iridescenceIOR`, `iridescenceThickness`, `retroreflectivity`). `select`
+ * returns the whole superset; the Fn only declares the enabled channels.
  */
 export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialProperties> {
+  constructor(
+    private readonly features: PhysicalFeatures = NO_PHYSICAL_FEATURES,
+  ) {}
+
   prepare(builder: NodeBuilder, _lightsNode: LightsNode): PreparedShading {
     const stock = new MeshPhysicalNodeMaterial();
     stock.lights = true;
+    const features = this.features;
 
     const normalVar = vec3(0, 0, 1).toVar();
     const viewDirVar = vec3(0, 0, 1).toVar();
     const positionVar = vec3(0).toVar();
 
-    const shadeFn = Fn(
-      ({
-        point,
-        normal,
-        viewDir,
-        color,
-        metalness,
-        roughness,
-        alpha,
-      }: {
-        point: Vec3Node;
-        normal: Node<"vec3">;
-        viewDir: Node<"vec3">;
-        color: Node<"vec3">;
-        metalness: Node<"float">;
-        roughness: Node<"float">;
-        alpha: Node<"float">;
-      }) => {
-        const viewPoint = localPointToView(point);
-        const viewNormal = localVectorToView(
-          faceForwardNormal(normal, viewDir),
-        ).normalize();
+    // The layout's inputs depend on which features are compiled in; build both
+    // the layout object and the call-site argument object in JS. `a` is
+    // accessed by property (not destructured) because the arg set is dynamic.
+    const layout: { [name: string]: string; return: string } = {
+      return: "vec4",
+    };
+    const arg = (name: string, type: string): void => {
+      layout[name] = type;
+    };
+    arg("point", "vec3");
+    arg("normal", "vec3");
+    arg("viewDir", "vec3");
+    arg("color", "vec3");
+    arg("metalness", "float");
+    arg("roughness", "float");
+    arg("alpha", "float");
+    if (features.clearcoat) {
+      arg("clearcoat", "float");
+      arg("clearcoatRoughness", "float");
+    }
+    if (features.sheen) {
+      arg("sheen", "vec3");
+      arg("sheenRoughness", "float");
+    }
+    if (features.iridescence) {
+      arg("iridescence", "float");
+      arg("iridescenceIOR", "float");
+      arg("iridescenceThickness", "float");
+    }
+    if (features.retroreflection) {
+      arg("retroreflectivity", "float");
+    }
 
-        normalVar.assign(viewNormal);
-        viewDirVar.assign(viewPoint.negate().normalize());
-        positionVar.assign(viewPoint);
+    const shadeFn = Fn((a: PhysicalShadeArgs) => {
+      const viewPoint = localPointToView(a.point);
+      const viewNormal = localVectorToView(
+        faceForwardNormal(a.normal, a.viewDir),
+      ).normalize();
 
-        stock.colorNode = vec4(color, 1.0);
-        stock.metalnessNode = metalness;
-        stock.roughnessNode = roughness;
-        stock.iorNode = float(1.5);
-        stock.specularColorNode = vec3(1.0);
-        stock.specularIntensityNode = float(1.0);
-        stock.opacityNode = alpha;
+      normalVar.assign(viewNormal);
+      viewDirVar.assign(viewPoint.negate().normalize());
+      positionVar.assign(viewPoint);
 
-        stock.setupDiffuseColor(builder);
-        stock.setupVariants(builder);
-        const lit = stock.setupLighting(builder) as unknown as Node<"vec3">;
+      stock.colorNode = vec4(a.color, 1.0);
+      stock.metalnessNode = a.metalness;
+      stock.roughnessNode = a.roughness;
+      stock.iorNode = float(1.5);
+      stock.specularColorNode = vec3(1.0);
+      stock.specularIntensityNode = float(1.0);
+      stock.opacityNode = a.alpha;
 
-        return vec4(lit, alpha);
-      },
-      {
-        return: "vec4",
-        point: "vec3",
-        normal: "vec3",
-        viewDir: "vec3",
-        color: "vec3",
-        metalness: "float",
-        roughness: "float",
-        alpha: "float",
-      },
-    );
+      // Set ONLY the enabled features' node inputs. The stock `use*` getters
+      // test `this.<feature>Node !== null` (a positive numeric property may also
+      // enable it), so a null keeps the model compiled without the feature even
+      // though our per-hit values are always nodes.
+      if (features.clearcoat) {
+        stock.clearcoatNode = a.clearcoat;
+        stock.clearcoatRoughnessNode = a.clearcoatRoughness;
+      }
+      if (features.sheen) {
+        stock.sheenNode = a.sheen;
+        stock.sheenRoughnessNode = a.sheenRoughness;
+      }
+      if (features.iridescence) {
+        stock.iridescenceNode = a.iridescence;
+        stock.iridescenceIORNode = a.iridescenceIOR;
+        stock.iridescenceThicknessNode = a.iridescenceThickness;
+      }
+      if (features.retroreflection) {
+        stock.retroreflectivityNode = a.retroreflectivity;
+      }
+
+      stock.setupDiffuseColor(builder);
+      stock.setupVariants(builder);
+      const lit = stock.setupLighting(builder) as unknown as Node<"vec3">;
+
+      return vec4(lit, a.alpha);
+    }, layout);
 
     return {
       shadeCore(inputs: HitShadingInputs, values: ChannelValues): Node<"vec4"> {
-        const call = shadeFn({
+        const args: Record<string, Node<any>> = {
           point: inputs.point,
           normal: inputs.normal,
           viewDir: inputs.viewDir,
-          color: values.color as Node<"vec3">,
-          metalness: values.metalness as Node<"float">,
-          roughness: values.roughness as Node<"float">,
-          alpha: values.alpha as Node<"float">,
-        });
+          color: values.color,
+          metalness: values.metalness,
+          roughness: values.roughness,
+          alpha: values.alpha,
+        };
+        if (features.clearcoat) {
+          args.clearcoat = values.clearcoat;
+          args.clearcoatRoughness = values.clearcoatRoughness;
+        }
+        if (features.sheen) {
+          args.sheen = values.sheen;
+          args.sheenRoughness = values.sheenRoughness;
+        }
+        if (features.iridescence) {
+          args.iridescence = values.iridescence;
+          args.iridescenceIOR = values.iridescenceIOR;
+          args.iridescenceThickness = values.iridescenceThickness;
+        }
+        if (features.retroreflection) {
+          args.retroreflectivity = values.retroreflectivity;
+        }
+        const call = shadeFn(args as unknown as PhysicalShadeArgs);
         return overrideHitGeometry(call, {
           normal: normalVar,
           viewDir: viewDirVar,
@@ -133,6 +277,42 @@ export class PhysicalBackend implements ShadingBackend<SurfacePhysicalMaterialPr
         back.roughness,
       ) as Node<"float">,
       alpha: select(isFront, front.alpha, back.alpha) as Node<"float">,
+      clearcoat: select(
+        isFront,
+        front.clearcoat,
+        back.clearcoat,
+      ) as Node<"float">,
+      clearcoatRoughness: select(
+        isFront,
+        front.clearcoatRoughness,
+        back.clearcoatRoughness,
+      ) as Node<"float">,
+      sheen: select(isFront, front.sheen.rgb, back.sheen.rgb) as Node<"vec3">,
+      sheenRoughness: select(
+        isFront,
+        front.sheenRoughness,
+        back.sheenRoughness,
+      ) as Node<"float">,
+      iridescence: select(
+        isFront,
+        front.iridescence,
+        back.iridescence,
+      ) as Node<"float">,
+      iridescenceIOR: select(
+        isFront,
+        front.iridescenceIOR,
+        back.iridescenceIOR,
+      ) as Node<"float">,
+      iridescenceThickness: select(
+        isFront,
+        front.iridescenceThickness,
+        back.iridescenceThickness,
+      ) as Node<"float">,
+      retroreflectivity: select(
+        isFront,
+        front.retroreflectivity,
+        back.retroreflectivity,
+      ) as Node<"float">,
     };
   }
 }

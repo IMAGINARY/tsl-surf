@@ -83,8 +83,49 @@ export class SurfaceStandardMaterialProperties extends SurfaceMaterialProperties
 }
 
 /**
- * Physically-based surface (Three's `MeshPhysicalMaterial`). With all optional
- * features off it shares the Standard parameter set; the class exists so the
- * model has its own property type and can grow feature fields (ticket 06).
+ * Physically-based surface (Three's `MeshPhysicalMaterial`). Beyond the
+ * Standard parameter set it carries the optional lighting-model feature
+ * channels. Which features the shader actually compiles is a build-time
+ * `PhysicalFeatures` choice (structural); these fields are persistent uniforms
+ * mutated value-level, so editing a value never recompiles.
+ *
+ * The defaults are deliberately non-zero so that simply enabling a feature
+ * (e.g. via `?features=clearcoat`) shows its effect without a UI. `sheen` is a
+ * straight vec3 color (the node material's `sheenNode`), not Three's
+ * intensity×color pair.
  */
-export class SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties {}
+export class SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties {
+  readonly clearcoat = uniform(1.0);
+  readonly clearcoatRoughness = uniform(0.1);
+  readonly sheen = uniform(color("#9aa0a6"));
+  readonly sheenRoughness = uniform(0.3);
+  readonly iridescence = uniform(1.0);
+  readonly iridescenceIOR = uniform(1.3);
+  readonly iridescenceThickness = uniform(300.0);
+  readonly retroreflectivity = uniform(1.0);
+
+  setClearcoat(v: number): void {
+    this.clearcoat.value = v;
+  }
+  setClearcoatRoughness(v: number): void {
+    this.clearcoatRoughness.value = Math.max(0.02, v);
+  }
+  setSheen(hex: string): void {
+    this.sheen.value = new Color(hex);
+  }
+  setSheenRoughness(v: number): void {
+    this.sheenRoughness.value = v;
+  }
+  setIridescence(v: number): void {
+    this.iridescence.value = v;
+  }
+  setIridescenceIOR(v: number): void {
+    this.iridescenceIOR.value = v;
+  }
+  setIridescenceThickness(v: number): void {
+    this.iridescenceThickness.value = v;
+  }
+  setRetroreflectivity(v: number): void {
+    this.retroreflectivity.value = v;
+  }
+}

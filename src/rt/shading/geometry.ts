@@ -18,11 +18,13 @@ export const {
   normalViewGeometry,
   positionView,
   positionViewDirection,
+  clearcoatNormalView,
 } = TSL as unknown as {
   normalView: Node<"vec3">;
   normalViewGeometry: Node<"vec3">;
   positionView: Node<"vec3">;
   positionViewDirection: Node<"vec3">;
+  clearcoatNormalView: Node<"vec3">;
 };
 
 /** Orient a unit normal toward the viewer (box-local; same frame as viewDir). */
@@ -56,6 +58,9 @@ export function overrideHitGeometry(
       [normalViewGeometry, slots.normal],
       [positionViewDirection, slots.viewDir],
       [positionView, slots.position],
+      // Clearcoat reads its own normal; map it to the same per-hit normal.
+      // Harmless when clearcoat is off (the node is never read).
+      [clearcoatNormalView, slots.normal],
     ],
     call,
   ) as unknown as Node<"vec4">;

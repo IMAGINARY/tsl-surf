@@ -23,6 +23,7 @@ import {
   createMaterialPair,
   createShadingBackend,
   isSurfaceModelKind,
+  parsePhysicalFeatures,
   parseSurfaceModelKind,
   SurfacePhongMaterialProperties,
   SurfaceStandardMaterialProperties,
@@ -148,9 +149,17 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 let modelKind = parseSurfaceModelKind(
   new URLSearchParams(window.location.search).get("model"),
 );
+// Optional Physical features, selected at bootstrap via
+// `?features=clearcoat,sheen,iridescence,retroreflection`. Enabling a feature
+// is structural (it changes the compiled lighting model), so this is read once
+// and a new backend is built whenever the model is switched. See
+// `rt/shading/physical.ts` (and AGENTS.md) for the infeasible features.
+const physicalFeatures = parsePhysicalFeatures(
+  new URLSearchParams(window.location.search).get("features"),
+);
 modelSelect.value = modelKind;
 let shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
-  createShadingBackend(modelKind);
+  createShadingBackend(modelKind, physicalFeatures);
 const makeMaterialPair = () => createMaterialPair(modelKind);
 
 const surfaceSpecs: SurfaceSpec<SurfaceMaterialProperties>[] =
@@ -287,8 +296,7 @@ function restoreMaterial(
   }
   if (pair.back instanceof SurfaceStandardMaterialProperties) {
     if (c.backMetalness !== undefined) pair.back.setMetalness(c.backMetalness);
-    if (c.backRoughness !== undefined)
-      pair.back.setRoughness(c.backRoughness);
+    if (c.backRoughness !== undefined) pair.back.setRoughness(c.backRoughness);
   }
   if (pair.front instanceof SurfacePhongMaterialProperties) {
     if (c.frontSpecular !== undefined)
@@ -315,7 +323,7 @@ function switchModel(kind: SurfaceModelKind): void {
   if (kind === modelKind) return;
   const captured = surfaceSpecs.map((s) => captureMaterial(s.material));
   modelKind = kind;
-  shadingBackend = createShadingBackend(modelKind);
+  shadingBackend = createShadingBackend(modelKind, physicalFeatures);
   surfaceSpecs.forEach((s, i) => {
     const pair = createMaterialPair(modelKind);
     restoreMaterial(pair, captured[i]);
@@ -801,6 +809,7 @@ const screen = await createScreenRenderer(
   placeholder,
   surfaceSpecs[activeIndex].material.front,
   modelKind,
+  physicalFeatures,
 );
 
 // Default parameter values that a preset would normally apply (main.ts only
