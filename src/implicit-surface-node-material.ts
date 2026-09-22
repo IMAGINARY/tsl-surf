@@ -155,11 +155,14 @@ export class ImplicitSurfaceNodeMaterial<
     }
 
     const surf = buildSurfaceColorNode(this.cfg, lightsNode, builder);
-    // Same shape as the previous MeshBasicNodeMaterial setup: the ray-traced
-    // rgb feeds the diffuse color, its alpha feeds opacity. `setupDiffuseColor`
-    // reads these before `super.setup` builds them.
-    this.colorNode = surf.rgb;
-    this.opacityNode = surf.a;
+    // Drive the fragment output directly (`fragmentNode`), NOT colorNode /
+    // opacityNode: those run NodeMaterial.setupDiffuseColor, which assigns the
+    // shared `DiffuseColor` global at fragment top level. A backend that
+    // evaluates lighting inside a real WGSL function keeps that global
+    // function-local, so the top-level assignment has no declaration to bind
+    // to. The `fragmentNode` branch of NodeMaterial.setup skips the diffuse /
+    // variant / lighting steps entirely.
+    this.fragmentNode = surf;
     return super.setup(builder);
   }
 }

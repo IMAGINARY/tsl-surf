@@ -79,6 +79,7 @@ export type { SurfaceEvaluators } from "./evaluator";
 export { compositeHit, finalizeFragment, makeCompositor } from "./shade";
 export type { Compositor } from "./shade";
 export { PhysicalOverrideBackend } from "./shading/physical-override";
+export { StandardBackend } from "./shading/standard";
 export type {
   ChannelSpec,
   ChannelType,
