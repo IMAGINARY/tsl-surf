@@ -12,6 +12,17 @@ model. The backend owns all model/material specifics. See AGENTS.md
 non-obvious invariants (override keys must be the `TSL` namespace instances;
 override wraps the function _call_; `lights = false` on the surface material).
 
+All backends derive from `BaseShadingBackend<P>` (`base.ts`), which owns the
+shared scaffold: the per-hit geometry slots and the `overrideNodes` wrapper, the
+one layout-`Fn` shade function, the view-space prologue, the `colorNode` /
+`opacityNode` wiring and the `setupDiffuseColor` → `setupVariants` →
+`setupLighting` sequence, and the `color`/`alpha` front/back `select`. A
+subclass supplies only `makeStockMaterial()` and a `channels()` list of
+`ShadingChannel`s (`name`, `type`, `source`, `assign`); the base derives the
+layout, the per-hit arguments, the node-input assignment, and the rest of
+`select` from it. Enabling a Physical feature is just adding channels, so a
+disabled feature adds no layout input and no code.
+
 ## Per-model channel mapping
 
 `select(front, back, isFront)` maps every channel as
