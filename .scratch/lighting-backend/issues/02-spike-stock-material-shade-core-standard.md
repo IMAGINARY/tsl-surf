@@ -70,3 +70,24 @@ when `shaderNode.layout` is set). Verified in the generated WGSL:
   nested flow where an inside-the-body `overrideNodes` no longer applies.
 - `PhysicalOverrideBackend` still inlines (module-scope accumulators); the stock
   backend now gets function-local scoping.
+
+**2026-09-22 — pixel comparison vs the override backend.**
+
+At a fixed 1200×900 window (1290×1800 PNG, UI hidden, same camera), the stock
+Standard backend differs from `PhysicalOverrideBackend` only on the upper
+rims / highlight edges of the two spheres:
+
+- 6818 px (0.294%) Δ>8, mean 0.146, max 150.
+- After deleting the proxy box's meaningless `normal` attribute (which made
+  `getGeometryRoughness` add `dFdx/dFdy(normalViewGeometry)` — a screen-space
+  derivative undefined inside the non-uniform DFS loop): 5417 px (0.233%).
+
+The remaining difference is the stock material's Fresnel energy term: the
+override backend left `specularColor`/`specularF90` at 0 (no `F_Schlick`),
+while the stock path sets `specularColor = 0.04`, `specularF90 = 1` and
+suppresses diffuse by `(1−F)`. That is physically correct and matches
+`MeshStandardNodeMaterial`.
+
+Decision: keep the stock-correct Fresnel behavior and the proxy-normal removal;
+treat the crease darkening at the two-sphere union as geometry (a normal
+discontinuity the single reference sphere does not have).
