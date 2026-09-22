@@ -18,14 +18,14 @@ override wraps the function _call_; `lights = false` on the surface material).
 `select(isFront, front.<field>, back.<field>)`, so a hit blends with the
 front/back property set chosen by the gradient sign.
 
-| Model    | Stock material                                         | `select` channels                                          | Stock node inputs                                                                                                                       | Geometry overrides                                                          |
-| -------- | ------------------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Basic    | `MeshBasicNodeMaterial`                                | `color` (vec3), `alpha` (float)                            | `colorNode = vec4(color, 1)`, `opacityNode = alpha`                                                                                     | none (unlit; harmless if present)                                           |
-| Lambert  | `MeshLambertNodeMaterial`                              | `color`, `alpha`                                           | `colorNode`, `opacityNode`                                                                                                              | `normalView`, `positionViewDirection`                                       |
-| Phong    | `MeshPhongNodeMaterial`                                | `color`, `specular` (vec3), `shininess` (float), `alpha`   | `colorNode`, `shininessNode`, `specularNode`, `opacityNode`                                                                             | `normalView`, `positionViewDirection`                                       |
-| Toon     | `MeshToonNodeMaterial`                                 | `color`, `alpha`                                           | `colorNode`, `opacityNode`                                                                                                              | `normalView`                                                                |
-| Standard | `MeshStandardNodeMaterial`                             | `color`, `metalness` (float), `roughness` (float), `alpha` | `colorNode = vec4(color, 1)`, `metalnessNode`, `roughnessNode`, `opacityNode`                                                           | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView` |
-| Physical | `MeshPhysicalNodeMaterial` (all optional features off) | `color`, `metalness`, `roughness`, `alpha`                 | `colorNode`, `metalnessNode`, `roughnessNode`, `iorNode = 1.5`, `specularColorNode = white`, `specularIntensityNode = 1`, `opacityNode` | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView` |
+| Model    | Stock material                                                        | `select` channels                                                    | Stock node inputs                                                                                                                                                                                                                                                                                                                    | Geometry overrides                                                                                 |
+| -------- | --------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Basic    | `MeshBasicNodeMaterial`                                               | `color` (vec3), `alpha` (float)                                      | `colorNode = vec4(color, 1)`, `opacityNode = alpha`                                                                                                                                                                                                                                                                                  | none (unlit; harmless if present)                                                                  |
+| Lambert  | `MeshLambertNodeMaterial`                                             | `color`, `alpha`                                                     | `colorNode`, `opacityNode`                                                                                                                                                                                                                                                                                                           | `normalView`, `positionViewDirection`                                                              |
+| Phong    | `MeshPhongNodeMaterial`                                               | `color`, `specular` (vec3), `shininess` (float), `alpha`             | `colorNode`, `shininessNode`, `specularNode`, `opacityNode`                                                                                                                                                                                                                                                                          | `normalView`, `positionViewDirection`                                                              |
+| Toon     | `MeshToonNodeMaterial`                                                | `color`, `alpha`                                                     | `colorNode`, `opacityNode`                                                                                                                                                                                                                                                                                                           | `normalView`                                                                                       |
+| Standard | `MeshStandardNodeMaterial`                                            | `color`, `metalness` (float), `roughness` (float), `alpha`           | `colorNode = vec4(color, 1)`, `metalnessNode`, `roughnessNode`, `opacityNode`                                                                                                                                                                                                                                                        | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView`                        |
+| Physical | `MeshPhysicalNodeMaterial` (optional features per `PhysicalFeatures`) | `color`, `metalness`, `roughness`, `alpha` + one per enabled feature | `colorNode`, `metalnessNode`, `roughnessNode`, `iorNode = 1.5`, `specularColorNode = white`, `specularIntensityNode = 1`, `opacityNode`; enabled features add `clearcoatNode`/`clearcoatRoughnessNode`, `sheenNode`/`sheenRoughnessNode`, `iridescenceNode`/`iridescenceIORNode`/`iridescenceThicknessNode`, `retroreflectivityNode` | `normalView`, `normalViewGeometry`, `positionViewDirection`, `positionView`, `clearcoatNormalView` |
 
 In this codebase the overrides are applied uniformly for all models
 (`overrideHitGeometry` in `geometry.ts`): a model simply ignores globals it does
@@ -35,6 +35,23 @@ Physical with every feature off (clearcoat / sheen / iridescence / anisotropy /
 transmission / dispersion / retroreflection = 0) reduces to Standard's BSDF;
 supplying `ior = 1.5`, `specularColor = white`, `specularIntensity = 1` gives the
 same fixed 0.04 dielectric F0 that Standard's `setupSpecular` uses.
+
+### Physical optional features
+
+`PhysicalBackend` is constructed with a `PhysicalFeatures` record (all off by
+default). A feature is enabled **structurally** by setting its stock `*Node`
+input at build time (the stock `use*` getter is `feature > 0 || featureNode !==
+null`, and our per-hit values are always nodes); the shade `Fn`'s layout and call
+args are built in JS per feature set, so disabled features add no code. Feature
+values are value-level uniforms on `SurfacePhysicalMaterialProperties`.
+
+Implemented: **clearcoat** (with `clearcoatNormalView` supplied through
+`overrideHitGeometry`), **sheen**, **iridescence**, **retroreflection**.
+Infeasible (not faked): **anisotropy** (needs a UV/tangent frame; the proxy box
+has no `tangent` attribute) and **transmission**/**dispersion** (sample the
+framebuffer via `context.backdrop` at a refracted screen position — impossible
+per-hit in a single forward pass). Select via `?features=clearcoat,sheen,…`;
+`parsePhysicalFeatures` warns and ignores the infeasible names.
 
 ## Material property classes
 
@@ -46,8 +63,11 @@ same fixed 0.04 dielectric F0 that Standard's `setupSpecular` uses.
 - `SurfacePhongMaterialProperties`: base + `specularColor`, `shininess`.
 - `SurfaceStandardMaterialProperties`: base + `metalness`, `roughness` (+ derived
   `diffuseColor` / `f0`).
-- `SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties`
-  (no extra fields while features are off).
+- `SurfacePhysicalMaterialProperties extends SurfaceStandardMaterialProperties`:
+  adds the optional-feature uniforms (`clearcoat`/`clearcoatRoughness`, `sheen`
+  vec3/`sheenRoughness`, `iridescence`/`iridescenceIOR`/`iridescenceThickness`,
+  `retroreflectivity`). They exist regardless of which features are compiled in;
+  the backend reads only the enabled ones.
 
 ## Selection is structural
 

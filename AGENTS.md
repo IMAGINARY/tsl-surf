@@ -170,6 +170,25 @@ and `compositor.composite`. Symptom when missed: the affected surface's normal
 collapses (`sign(dot(∇, 0)) = 0`) and it renders ambient-only. Hoist any new
 shared per-fragment quantity the same way.
 
+**Physical features are a build-time config, not value-gated.** `PhysicalBackend`
+(`src/rt/shading/physical.ts`) takes a `PhysicalFeatures` record. The stock
+`MeshPhysicalNodeMaterial` chooses each optional feature with a `use*` getter
+(`clearcoat > 0 || clearcoatNode !== null`, …), and since our per-hit values are
+always nodes the getter must be driven by setting that feature's `*Node` input
+(null when off) — so **enabling a feature is structural** (it changes the
+compiled WGSL) while its **values stay value-level** uniforms. The shade `Fn`'s
+layout inputs and call-site arguments are built in JS per feature set, so a
+disabled feature adds no parameters and no code. `clearcoatNormalView` is added
+to `overrideHitGeometry` (mapped to the same per-hit view normal; harmless when
+clearcoat is off) — clearcoat's extra normal supply. Implemented and verified:
+clearcoat, sheen, iridescence, retroreflection. Deliberately **not** faked:
+**anisotropy** (the stock derives its frame from `TBNViewMatrix`; the ray-traced
+surface has no UV/tangent and the proxy box has no `tangent` attribute) and
+**transmission/dispersion** (`PhysicalLightingModel.start` samples the
+framebuffer via `context.backdrop` at a refracted screen position — impossible
+when shading many hits per fragment in one forward pass). `?features=` selects
+the set; `parsePhysicalFeatures` warns and ignores the infeasible names.
+
 **Front/back materials.** A surface's `material` is an inline pair of
 `SurfaceStandardMaterialProperties` sets — `front` and `back` — each with its
 own `baseColor/metalness/roughness/alpha`. (The class is named after Three's
