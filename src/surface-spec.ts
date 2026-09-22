@@ -88,10 +88,10 @@ export function demoSurfaceSpecs(
   makeMaterial: () => SurfaceMaterialPair<SurfaceMaterialProperties> = defaultMaterialPair,
 ): SurfaceSpec<SurfaceMaterialProperties>[] {
   const left = makeSurfaceSpec("(x+0.4)^2+y^2+z^2-0.25", makeMaterial());
-  left.material.front.setBaseColor("#3b82f6"); // blue
-  left.material.back.setBaseColor("#e0533d"); // red-orange
+  left.material.front.setColor("#3b82f6"); // blue
+  left.material.back.setColor("#e0533d"); // red-orange
   const right = makeSurfaceSpec("(x-0.4)^2+y^2+z^2-0.25", makeMaterial());
-  right.material.front.setBaseColor("#22c55e"); // green
-  right.material.back.setBaseColor("#eab308"); // yellow
+  right.material.front.setColor("#22c55e"); // green
+  right.material.back.setColor("#eab308"); // yellow
   return [left, right];
 }

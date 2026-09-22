@@ -10,14 +10,14 @@ import {
 
 /** One property of a material side that can be shown/edited/linked. */
 type MaterialFieldKey =
-  | "baseColor"
-  | "alpha"
+  | "color"
+  | "opacity"
   | "metalness"
   | "roughness"
-  | "specularColor"
+  | "specular"
   | "shininess"
   | "ior"
-  | "specularColorPhys"
+  | "specularColor"
   | "specularIntensity"
   | "clearcoat"
   | "clearcoatRoughness"
@@ -38,19 +38,19 @@ interface FieldDom {
 }
 
 const FIELD_DOM: Record<MaterialFieldKey, FieldDom> = {
-  baseColor: {
+  color: {
     front: "m-color",
     back: "m-back-color",
     link: "m-link-base",
     frontVal: "",
     backVal: "",
   },
-  alpha: {
-    front: "m-alpha",
-    back: "m-back-alpha",
-    link: "m-link-alpha",
-    frontVal: "m-alpha-val",
-    backVal: "m-back-alpha-val",
+  opacity: {
+    front: "m-opacity",
+    back: "m-back-opacity",
+    link: "m-link-opacity",
+    frontVal: "m-opacity-val",
+    backVal: "m-back-opacity-val",
   },
   metalness: {
     front: "m-metalness",
@@ -66,7 +66,7 @@ const FIELD_DOM: Record<MaterialFieldKey, FieldDom> = {
     frontVal: "m-roughness-val",
     backVal: "m-back-roughness-val",
   },
-  specularColor: {
+  specular: {
     front: "m-specular",
     back: "m-back-specular",
     link: "m-link-specular",
@@ -87,7 +87,7 @@ const FIELD_DOM: Record<MaterialFieldKey, FieldDom> = {
     frontVal: "m-ior-val",
     backVal: "m-back-ior-val",
   },
-  specularColorPhys: {
+  specularColor: {
     front: "m-phys-specular",
     back: "m-back-phys-specular",
     link: "m-link-phys-specular",
@@ -186,8 +186,8 @@ interface FieldOps {
  * uniforms and fire `onValue` (render only, no recompile).
  *
  * The material panel is per-model (ticket 05): the fields shown follow the
- * selected lighting model's property class — baseColor/alpha for every model,
- * metalness/roughness for Standard, specularColor/shininess for Phong, and the
+ * selected lighting model's property class — color/opacity for every model,
+ * metalness/roughness for Standard, specular/shininess for Phong, and the
  * Physical values (ior, specularColor, specularIntensity) plus one group per
  * compiled-in feature (clearcoat, sheen, iridescence, retroreflection).
  * Feature groups are gated by the global PhysicalFeatures config
@@ -214,14 +214,14 @@ export class SurfaceRow {
   // the back input is disabled. Toggling ON saves the current back value;
   // toggling OFF restores the backup. Per-row session state.
   private readonly linkState: Record<MaterialFieldKey, boolean> = {
-    baseColor: false,
-    alpha: false,
+    color: false,
+    opacity: false,
     metalness: false,
     roughness: false,
-    specularColor: false,
+    specular: false,
     shininess: false,
     ior: false,
-    specularColorPhys: false,
+    specularColor: false,
     specularIntensity: false,
     clearcoat: false,
     clearcoatRoughness: false,
@@ -433,14 +433,14 @@ export class SurfaceRow {
     const physical = !!(frontPhys && backPhys);
 
     const active: Record<MaterialFieldKey, boolean> = {
-      baseColor: true,
-      alpha: true,
+      color: true,
+      opacity: true,
       metalness: !!(frontStd && backStd),
       roughness: !!(frontStd && backStd),
-      specularColor: !!(frontPhong && backPhong),
+      specular: !!(frontPhong && backPhong),
       shininess: !!(frontPhong && backPhong),
       ior: physical,
-      specularColorPhys: physical,
+      specularColor: physical,
       specularIntensity: physical,
       clearcoat: physical,
       clearcoatRoughness: physical,
@@ -491,31 +491,31 @@ export class SurfaceRow {
 
     const ops: Partial<Record<MaterialFieldKey, FieldOps>> = {};
 
-    ops.baseColor = {
+    ops.color = {
       kind: "color",
-      front: this.input(frag, FIELD_DOM.baseColor.front),
-      back: this.input(frag, FIELD_DOM.baseColor.back),
+      front: this.input(frag, FIELD_DOM.color.front),
+      back: this.input(frag, FIELD_DOM.color.back),
       link: frag.querySelector(
-        `.${FIELD_DOM.baseColor.link}`,
+        `.${FIELD_DOM.color.link}`,
       ) as HTMLButtonElement,
       frontVal: null,
       backVal: null,
-      readFront: () => hex(m.front.baseColor.value),
-      readBack: () => hex(m.back.baseColor.value),
-      setFront: (v) => m.front.setBaseColor(v),
-      setBack: (v) => m.back.setBaseColor(v),
+      readFront: () => hex(m.front.color.value),
+      readBack: () => hex(m.back.color.value),
+      setFront: (v) => m.front.setColor(v),
+      setBack: (v) => m.back.setColor(v),
     };
-    ops.alpha = {
+    ops.opacity = {
       kind: "range",
-      front: this.input(frag, FIELD_DOM.alpha.front),
-      back: this.input(frag, FIELD_DOM.alpha.back),
-      link: frag.querySelector(`.${FIELD_DOM.alpha.link}`) as HTMLButtonElement,
-      frontVal: this.val(frag, FIELD_DOM.alpha.frontVal),
-      backVal: this.val(frag, FIELD_DOM.alpha.backVal),
-      readFront: () => String(m.front.alpha.value),
-      readBack: () => String(m.back.alpha.value),
-      setFront: (v) => m.front.setAlpha(Number(v)),
-      setBack: (v) => m.back.setAlpha(Number(v)),
+      front: this.input(frag, FIELD_DOM.opacity.front),
+      back: this.input(frag, FIELD_DOM.opacity.back),
+      link: frag.querySelector(`.${FIELD_DOM.opacity.link}`) as HTMLButtonElement,
+      frontVal: this.val(frag, FIELD_DOM.opacity.frontVal),
+      backVal: this.val(frag, FIELD_DOM.opacity.backVal),
+      readFront: () => String(m.front.opacity.value),
+      readBack: () => String(m.back.opacity.value),
+      setFront: (v) => m.front.setOpacity(Number(v)),
+      setBack: (v) => m.back.setOpacity(Number(v)),
     };
     if (frontStd && backStd) {
       const fs = frontStd;
@@ -552,19 +552,19 @@ export class SurfaceRow {
     if (frontPhong && backPhong) {
       const fp = frontPhong;
       const bp = backPhong;
-      ops.specularColor = {
+      ops.specular = {
         kind: "color",
-        front: this.input(frag, FIELD_DOM.specularColor.front),
-        back: this.input(frag, FIELD_DOM.specularColor.back),
+        front: this.input(frag, FIELD_DOM.specular.front),
+        back: this.input(frag, FIELD_DOM.specular.back),
         link: frag.querySelector(
-          `.${FIELD_DOM.specularColor.link}`,
+          `.${FIELD_DOM.specular.link}`,
         ) as HTMLButtonElement,
         frontVal: null,
         backVal: null,
-        readFront: () => hex(fp.specularColor.value),
-        readBack: () => hex(bp.specularColor.value),
-        setFront: (v) => fp.setSpecularColor(v),
-        setBack: (v) => bp.setSpecularColor(v),
+        readFront: () => hex(fp.specular.value),
+        readBack: () => hex(bp.specular.value),
+        setFront: (v) => fp.setSpecular(v),
+        setBack: (v) => bp.setSpecular(v),
       };
       ops.shininess = {
         kind: "range",
@@ -596,12 +596,12 @@ export class SurfaceRow {
         setFront: (v) => fp.setIor(Number(v)),
         setBack: (v) => bp.setIor(Number(v)),
       };
-      ops.specularColorPhys = {
+      ops.specularColor = {
         kind: "color",
-        front: this.input(frag, FIELD_DOM.specularColorPhys.front),
-        back: this.input(frag, FIELD_DOM.specularColorPhys.back),
+        front: this.input(frag, FIELD_DOM.specularColor.front),
+        back: this.input(frag, FIELD_DOM.specularColor.back),
         link: frag.querySelector(
-          `.${FIELD_DOM.specularColorPhys.link}`,
+          `.${FIELD_DOM.specularColor.link}`,
         ) as HTMLButtonElement,
         frontVal: null,
         backVal: null,

@@ -29,7 +29,7 @@ export interface StockNodeMaterial {
 
 /**
  * Declarative description of one model-specific channel (beyond the `color`
- * and `alpha` channels every model shares). A backend's `channels()` returns
+ * and `opacity` channels every model shares). A backend's `channels()` returns
  * the set its model reads; the base derives the shade Fn's layout, the
  * per-hit argument assembly, the front/back `select`, and the stock material
  * node-input assignment from it.
@@ -69,7 +69,7 @@ export function setNode(
  *   re-entrant — see AGENTS.md);
  * - the shared prologue (box-local point/normal → view space), the common
  *   `colorNode`/`opacityNode` wiring, the `setupDiffuseColor` → `setupVariants`
- *   → `setupLighting` sequence, and the `color`/`alpha` front/back `select`.
+ *   → `setupLighting` sequence, and the `color`/`opacity` front/back `select`.
  *
  * A subclass supplies only the stock material and its model-specific channel
  * list. Enabling a Physical feature is just adding channels — the layout, the
@@ -81,7 +81,7 @@ export abstract class BaseShadingBackend<
   /** Construct the stock material this backend drives (fresh per `prepare`). */
   protected abstract makeStockMaterial(): StockNodeMaterial;
 
-  /** Model-specific channels; `color`/`alpha` are handled by the base. */
+  /** Model-specific channels; `color`/`opacity` are handled by the base. */
   protected abstract channels(): readonly ShadingChannel<P>[];
 
   prepare(builder: NodeBuilder, _lightsNode: LightsNode): PreparedShading {
@@ -104,7 +104,7 @@ export abstract class BaseShadingBackend<
       normal: "vec3",
       viewDir: "vec3",
       color: "vec3",
-      alpha: "float",
+      opacity: "float",
     };
     for (const c of channels) layout[c.name] = c.type;
 
@@ -120,14 +120,14 @@ export abstract class BaseShadingBackend<
         positionVar.assign(viewPoint);
 
         stock.colorNode = vec4(a.color as Node<"vec3">, 1.0);
-        stock.opacityNode = a.alpha as Node<"float">;
+        stock.opacityNode = a.opacity as Node<"float">;
         for (const c of channels) c.assign(stock, a[c.name]);
 
         stock.setupDiffuseColor(builder);
         stock.setupVariants(builder);
         const lit = stock.setupLighting(builder) as unknown as Node<"vec3">;
 
-        return vec4(lit, a.alpha as Node<"float">);
+        return vec4(lit, a.opacity as Node<"float">);
       },
       layout,
     );
@@ -139,7 +139,7 @@ export abstract class BaseShadingBackend<
           normal: inputs.normal,
           viewDir: inputs.viewDir,
           color: values.color,
-          alpha: values.alpha,
+          opacity: values.opacity,
         };
         for (const c of channels) args[c.name] = values[c.name];
         const call = shadeFn(args);
@@ -156,10 +156,10 @@ export abstract class BaseShadingBackend<
     const out: ChannelValues = {
       color: select(
         isFront,
-        front.baseColor.rgb,
-        back.baseColor.rgb,
+        front.color.rgb,
+        back.color.rgb,
       ) as Node<"vec3">,
-      alpha: select(isFront, front.alpha, back.alpha) as Node<"float">,
+      opacity: select(isFront, front.opacity, back.opacity) as Node<"float">,
     };
     for (const c of this.channels()) {
       out[c.name] = select(isFront, c.source(front), c.source(back));

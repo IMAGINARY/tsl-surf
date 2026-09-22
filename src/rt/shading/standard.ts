@@ -13,7 +13,7 @@ import {
  * non-obvious invariants live there and in AGENTS.md).
  *
  * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
- * `alpha` (float).
+ * `opacity` (float).
  */
 export class StandardBackend extends BaseShadingBackend<SurfaceStandardMaterialProperties> {
   protected makeStockMaterial(): StockNodeMaterial {

@@ -158,7 +158,7 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 // Lighting model: structural (fixes the backend, the material property class,
 // and therefore the shader). Initialized from `?model=<kind>`; the UI selector
 // below is the source of truth after load. Changing it is a rebuild, while
-// material value edits (setBaseColor etc.) are value-level and never recompile.
+// material value edits (setColor etc.) are value-level and never recompile.
 let modelKind = parseSurfaceModelKind(
   new URLSearchParams(window.location.search).get("model"),
 );
@@ -243,8 +243,8 @@ function setActive(index: number): void {
 interface CapturedMaterial {
   frontColor: string;
   backColor: string;
-  frontAlpha: number;
-  backAlpha: number;
+  frontOpacity: number;
+  backOpacity: number;
   frontMetalness?: number;
   backMetalness?: number;
   frontRoughness?: number;
@@ -263,10 +263,10 @@ function captureMaterial(
   pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
 ): CapturedMaterial {
   const out: CapturedMaterial = {
-    frontColor: colorToHex(pair.front.baseColor.value),
-    backColor: colorToHex(pair.back.baseColor.value),
-    frontAlpha: pair.front.alpha.value,
-    backAlpha: pair.back.alpha.value,
+    frontColor: colorToHex(pair.front.color.value),
+    backColor: colorToHex(pair.back.color.value),
+    frontOpacity: pair.front.opacity.value,
+    backOpacity: pair.back.opacity.value,
   };
   if (pair.front instanceof SurfaceStandardMaterialProperties) {
     out.frontMetalness = pair.front.metalness.value;
@@ -277,11 +277,11 @@ function captureMaterial(
     out.backRoughness = pair.back.roughness.value;
   }
   if (pair.front instanceof SurfacePhongMaterialProperties) {
-    out.frontSpecular = colorToHex(pair.front.specularColor.value);
+    out.frontSpecular = colorToHex(pair.front.specular.value);
     out.frontShininess = pair.front.shininess.value;
   }
   if (pair.back instanceof SurfacePhongMaterialProperties) {
-    out.backSpecular = colorToHex(pair.back.specularColor.value);
+    out.backSpecular = colorToHex(pair.back.specular.value);
     out.backShininess = pair.back.shininess.value;
   }
   return out;
@@ -291,10 +291,10 @@ function restoreMaterial(
   pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
   c: CapturedMaterial,
 ): void {
-  pair.front.setBaseColor(c.frontColor);
-  pair.back.setBaseColor(c.backColor);
-  pair.front.setAlpha(c.frontAlpha);
-  pair.back.setAlpha(c.backAlpha);
+  pair.front.setColor(c.frontColor);
+  pair.back.setColor(c.backColor);
+  pair.front.setOpacity(c.frontOpacity);
+  pair.back.setOpacity(c.backOpacity);
   if (pair.front instanceof SurfaceStandardMaterialProperties) {
     if (c.frontMetalness !== undefined)
       pair.front.setMetalness(c.frontMetalness);
@@ -307,20 +307,20 @@ function restoreMaterial(
   }
   if (pair.front instanceof SurfacePhongMaterialProperties) {
     if (c.frontSpecular !== undefined)
-      pair.front.setSpecularColor(c.frontSpecular);
+      pair.front.setSpecular(c.frontSpecular);
     if (c.frontShininess !== undefined)
       pair.front.setShininess(c.frontShininess);
   }
   if (pair.back instanceof SurfacePhongMaterialProperties) {
     if (c.backSpecular !== undefined)
-      pair.back.setSpecularColor(c.backSpecular);
+      pair.back.setSpecular(c.backSpecular);
     if (c.backShininess !== undefined) pair.back.setShininess(c.backShininess);
   }
 }
 
 /**
  * Switch the lighting model (structural). Rebuilds every surface's material
- * pair for the new model, preserving overlapping values (baseColor/alpha
+ * pair for the new model, preserving overlapping values (color/opacity
  * always; metalness/roughness across Standard-family models; specular/
  * shininess across Phong models), recreates the per-model material rows (the
  * link state is session-only, so it resets with the rows), swaps the reference

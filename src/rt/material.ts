@@ -5,22 +5,27 @@ import { Color } from "three";
 /**
  * Base for one side's user-facing surface material properties, exposed as TSL
  * uniforms and mutated value-level through setters. Every lighting model has a
- * base color and an opacity; richer families add their own channels. Holds only
+ * color and an opacity; richer families add their own channels. Holds only
  * properties, no shading internals (mirrors Three's material hierarchy).
+ *
+ * Naming convention: each property `x` drives the stock node material's `xNode`
+ * (`color` → `colorNode`, `opacity` → `opacityNode`, `metalness` →
+ * `metalnessNode`, …), so the shading backends can map a property set onto a
+ * stock material mechanically.
  *
  * A surface's `material` is the inline pair `{ front, back }`
  * (`SurfaceMaterialPair`); which side a set drives is known only to the caller
  * that owns it.
  */
 export class SurfaceMaterialProperties {
-  readonly baseColor = uniform(color("#e01e3f"));
-  readonly alpha = uniform(1.0);
+  readonly color = uniform(color("#e01e3f"));
+  readonly opacity = uniform(1.0);
 
-  setBaseColor(hex: string): void {
-    this.baseColor.value = new Color(hex);
+  setColor(hex: string): void {
+    this.color.value = new Color(hex);
   }
-  setAlpha(v: number): void {
-    this.alpha.value = v;
+  setOpacity(v: number): void {
+    this.opacity.value = v;
   }
 }
 
@@ -42,12 +47,12 @@ export class SurfaceToonMaterialProperties extends SurfaceMaterialProperties {}
 /** Phong: color + specular highlight + opacity. */
 export class SurfacePhongMaterialProperties extends SurfaceMaterialProperties {
   /** Specular highlight color (Three's `MeshPhongMaterial.specular`). */
-  readonly specularColor = uniform(color("#111111"));
+  readonly specular = uniform(color("#111111"));
   /** Specular exponent (Three's `MeshPhongMaterial.shininess`). */
   readonly shininess = uniform(30.0);
 
-  setSpecularColor(hex: string): void {
-    this.specularColor.value = new Color(hex);
+  setSpecular(hex: string): void {
+    this.specular.value = new Color(hex);
   }
   setShininess(v: number): void {
     this.shininess.value = v;
@@ -66,12 +71,12 @@ export class SurfaceStandardMaterialProperties extends SurfaceMaterialProperties
 
   /** Diffuse albedo: dielectric keeps color, metal has no diffuse. */
   get diffuseColor(): Node<"vec3"> {
-    return this.baseColor.rgb.mul(float(1).sub(this.metalness));
+    return this.color.rgb.mul(float(1).sub(this.metalness));
   }
 
   /** Specular reflectance at normal incidence: 0.04 for dielectrics, albedo for metals. */
   get f0(): Node<"vec3"> {
-    return mix(vec3(0.04), this.baseColor.rgb, this.metalness);
+    return mix(vec3(0.04), this.color.rgb, this.metalness);
   }
 
   setMetalness(v: number): void {

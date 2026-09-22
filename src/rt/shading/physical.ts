@@ -96,7 +96,7 @@ export function parsePhysicalFeatures(
  * Standard's fixed 0.04 dielectric F0.
  *
  * Channels: `color` (vec3), `metalness` (float), `roughness` (float),
- * `alpha` (float), `ior` (float), `specularColor` (vec3),
+ * `opacity` (float), `ior` (float), `specularColor` (vec3),
  * `specularIntensity` (float), plus one per enabled feature (`clearcoat`,
  * `clearcoatRoughness`, `sheen` vec3, `sheenRoughness`, `iridescence`,
  * `iridescenceIOR`, `iridescenceThickness`, `retroreflectivity`). The enabled

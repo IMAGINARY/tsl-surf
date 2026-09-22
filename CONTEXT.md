@@ -42,7 +42,7 @@ maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
   and from box scale (object transform).
 - **structural change** — expression text or interpolation node type changed;
   requires a full rebuild of the node graph and material.
-- **value change** — parameter slider, zoom, alpha, material tweak, light
+- **value change** — parameter slider, zoom, opacity, material tweak, light
   direction; mutates a persistent uniform only, no rebuild.
 
 ## Multi-surface terms

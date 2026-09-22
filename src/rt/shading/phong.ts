@@ -13,7 +13,7 @@ import {
  * `overrideNodes` scaffold and `standard.ts` for the reference backend.
  *
  * Channels: `color` (vec3), `specular` (vec3), `shininess` (float),
- * `alpha` (float).
+ * `opacity` (float).
  */
 export class PhongBackend extends BaseShadingBackend<SurfacePhongMaterialProperties> {
   protected makeStockMaterial(): StockNodeMaterial {
@@ -25,7 +25,7 @@ export class PhongBackend extends BaseShadingBackend<SurfacePhongMaterialPropert
       {
         name: "specular",
         type: "vec3",
-        source: (p) => p.specularColor.rgb,
+        source: (p) => p.specular.rgb,
         assign: setNode("specularNode"),
       },
       {

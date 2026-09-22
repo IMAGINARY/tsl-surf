@@ -96,12 +96,12 @@ function applyReferenceMaterial(
   material: SurfaceMaterialProperties,
   features: PhysicalFeatures,
 ): void {
-  target.colorNode = material.baseColor.rgb;
+  target.colorNode = material.color.rgb;
   if (
     target instanceof MeshPhongNodeMaterial &&
     material instanceof SurfacePhongMaterialProperties
   ) {
-    target.specularNode = material.specularColor.rgb;
+    target.specularNode = material.specular.rgb;
     target.shininessNode = material.shininess;
   }
   if (

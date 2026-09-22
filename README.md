@@ -58,7 +58,7 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 
 Controls: **drag** to orbit (trackball), scroll to dolly, right-drag to pan;
 `zoom` scales the surface itself (it evaluates `f(point/zoom)`, so the surface
-grows by `zoom`); `alpha` below ~0.99 turns
+grows by `zoom`); `opacity` below ~0.99 turns
 the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions. Available

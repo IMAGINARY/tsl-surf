@@ -34,7 +34,7 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
   structural because it is the build-time bound of the bisection's runtime
   `Loop`. K (the surface count) is structural too — the nsign-sum is unrolled
   over K in JS.
-- **Value** (parameter slider, zoom, alpha, material, per-surface enable,
+- **Value** (parameter slider, zoom, opacity, material, per-surface enable,
   bisection `tolerance`): mutate a persistent uniform only. No rebuild.
 
 ## Shader-construction invariants
@@ -93,7 +93,7 @@ Without a layout the body is inlined and its vars become module-scope
 
 - Its `setupDiffuseColor`/`setupVariants`/`setupLighting` are called inside the
   shade Fn; the material is driven by the Fn's arguments
-  (color/metalness/roughness/alpha) and the lighting context is read once per
+  (color/metalness/roughness/opacity) and the lighting context is read once per
   call.
 - The model's geometry globals are replaced with per-hit slots via
   `overrideNodes` wrapped around the function **call**, not the body — the body
@@ -198,7 +198,7 @@ feature-gated — they replace the previously hardcoded literals.
 
 **Front/back materials.** A surface's `material` is an inline pair of
 `SurfaceStandardMaterialProperties` sets — `front` and `back` — each with its
-own `baseColor/metalness/roughness/alpha`. (The class is named after Three's
+own `color/metalness/roughness/opacity`. (The class is named after Three's
 `MeshStandardMaterial` and holds only uniform properties, no shading
 internals; other material families would be sibling classes.) Sides are
 gradient-oriented:
