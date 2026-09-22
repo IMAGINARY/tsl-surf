@@ -385,8 +385,14 @@
 
         <details open>
           <summary>Material</summary>
+          <div class="row">
+            <label for="model">lighting model</label>
+            <!-- options populated from SURFACE_MODEL_KINDS in src/main.ts -->
+            <select id="model"></select>
+          </div>
           <div class="hint">
-            Per-surface materials live in each surface row above.
+            Switching the model rebuilds the shader. Per-surface material values
+            live in each surface row above.
           </div>
         </details>
 
@@ -649,7 +655,7 @@
                 step="0.01"
               />
             </div>
-            <div class="row">
+            <div class="row" data-field="metalness">
               <label
                 >metalness <span class="val m-metalness-val"></span>
                 <button
@@ -669,7 +675,7 @@
                 step="0.01"
               />
             </div>
-            <div class="row">
+            <div class="row" data-field="roughness">
               <label
                 >roughness <span class="val m-roughness-val"></span>
                 <button
@@ -687,6 +693,40 @@
                 min="0.02"
                 max="1"
                 step="0.01"
+              />
+            </div>
+            <div class="row" data-field="specularColor">
+              <label
+                >specular color
+                <button
+                  class="link-btn m-link-specular"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input class="m-specular" type="color" />
+            </div>
+            <div class="row" data-field="shininess">
+              <label
+                >shininess <span class="val m-shininess-val"></span>
+                <button
+                  class="link-btn m-link-shininess"
+                  type="button"
+                  aria-pressed="false"
+                  title="Use front value for back side"
+                >
+                  🔗
+                </button></label
+              >
+              <input
+                class="m-shininess"
+                type="range"
+                min="1"
+                max="200"
+                step="1"
               />
             </div>
           </details>
@@ -708,7 +748,7 @@
                 step="0.01"
               />
             </div>
-            <div class="row">
+            <div class="row" data-field="metalness">
               <label
                 >metalness <span class="val m-back-metalness-val"></span
               ></label>
@@ -720,7 +760,7 @@
                 step="0.01"
               />
             </div>
-            <div class="row">
+            <div class="row" data-field="roughness">
               <label
                 >roughness <span class="val m-back-roughness-val"></span
               ></label>
@@ -730,6 +770,22 @@
                 min="0.02"
                 max="1"
                 step="0.01"
+              />
+            </div>
+            <div class="row" data-field="specularColor">
+              <label>specular color</label>
+              <input class="m-back-specular" type="color" />
+            </div>
+            <div class="row" data-field="shininess">
+              <label
+                >shininess <span class="val m-back-shininess-val"></span
+              ></label>
+              <input
+                class="m-back-shininess"
+                type="range"
+                min="1"
+                max="200"
+                step="1"
               />
             </div>
           </details>

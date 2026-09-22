@@ -191,10 +191,12 @@ unlink; link state is session-only, not persisted).
 Do NOT reintroduce a shader-side collapse flag — the per-hit `select` must
 stay a pure gradient-sign test. All uniforms are value-level. The
 reference sphere (`renderer.ts`) reads the FRONT set only — back-side params
-have no mesh counterpart.
+have no mesh counterpart. Its stock material family matches the selected
+lighting model (`MeshBasic/Lambert/Phong/Toon/Standard/PhysicalNodeMaterial`,
+Physical with features off), so the side-by-side comparison stays valid.
 
 Two shading-contract invariants (verified pixel-for-pixel against a
-`MeshStandardNodeMaterial` reference sphere):
+matching stock-material reference sphere):
 
 - **The lights node must include the scene `AmbientLight`.** The renderer's
   per-scene `LightsNode` does; else the indirect diffuse term is zero and the

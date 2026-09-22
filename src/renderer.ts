@@ -21,36 +21,93 @@ import {
 } from "three";
 import type { BufferGeometry, Material } from "three";
 import {
+  MeshBasicNodeMaterial,
+  MeshLambertNodeMaterial,
+  MeshPhongNodeMaterial,
+  MeshToonNodeMaterial,
   MeshStandardNodeMaterial,
+  MeshPhysicalNodeMaterial,
   RectAreaLightNode,
   WebGPURenderer,
   RenderPipeline,
   type Node,
 } from "three/webgpu";
-import { float, pass, renderOutput } from "three/tsl";
+import { float, pass, renderOutput, vec3 } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
 import {
   SurfaceMaterialProperties,
+  SurfacePhongMaterialProperties,
   SurfaceStandardMaterialProperties,
 } from "./rt/material";
+import type { SurfaceModelKind } from "./rt/shading/model";
+
+/** The stock node material families the reference sphere can use. */
+type ReferenceNodeMaterial =
+  | MeshBasicNodeMaterial
+  | MeshLambertNodeMaterial
+  | MeshPhongNodeMaterial
+  | MeshToonNodeMaterial
+  | MeshStandardNodeMaterial
+  | MeshPhysicalNodeMaterial;
 
 /**
- * Bind the reference sphere's stock `MeshStandardNodeMaterial` to a surface's
- * FRONT material set. Only Standard/Physical expose metalness/roughness; other
- * models fall back to fixed defaults (the reference sphere is only meaningful
- * for the Standard model until ticket 05 makes it model-aware).
+ * One stock node material per lighting model, matching the backend's family so
+ * the side-by-side comparison stays valid. Physical's optional features stay
+ * at their defaults (off), mirroring `PhysicalBackend`.
+ */
+function createReferenceMaterial(
+  kind: SurfaceModelKind,
+): ReferenceNodeMaterial {
+  switch (kind) {
+    case "basic":
+      return new MeshBasicNodeMaterial();
+    case "lambert":
+      return new MeshLambertNodeMaterial();
+    case "phong":
+      return new MeshPhongNodeMaterial();
+    case "toon":
+      return new MeshToonNodeMaterial();
+    case "physical":
+      return new MeshPhysicalNodeMaterial();
+    case "standard":
+      return new MeshStandardNodeMaterial();
+  }
+}
+
+/**
+ * Bind the reference sphere's stock material to a surface's FRONT material set.
+ * The stock family must match the selected model (see
+ * {@link createReferenceMaterial}); the node inputs are the same ones the
+ * matching backend drives (color, plus metalness/roughness or specular/
+ * shininess). The sphere is an ordinary lit mesh, so no geometry overrides and
+ * no alpha binding (it is not the premultiplied compositor).
  */
 function applyReferenceMaterial(
-  target: MeshStandardNodeMaterial,
+  target: ReferenceNodeMaterial,
   material: SurfaceMaterialProperties,
 ): void {
-  const std =
-    material instanceof SurfaceStandardMaterialProperties ? material : null;
   target.colorNode = material.baseColor.rgb;
-  target.metalnessNode = std ? std.metalness : float(0);
-  target.roughnessNode = std ? std.roughness : float(0.22);
+  if (
+    target instanceof MeshPhongNodeMaterial &&
+    material instanceof SurfacePhongMaterialProperties
+  ) {
+    target.specularNode = material.specularColor.rgb;
+    target.shininessNode = material.shininess;
+  }
+  if (
+    target instanceof MeshStandardNodeMaterial &&
+    material instanceof SurfaceStandardMaterialProperties
+  ) {
+    target.metalnessNode = material.metalness;
+    target.roughnessNode = material.roughness;
+  }
+  if (target instanceof MeshPhysicalNodeMaterial) {
+    target.iorNode = float(1.5);
+    target.specularColorNode = vec3(1.0);
+    target.specularIntensityNode = float(1.0);
+  }
 }
 
 // WebGPURenderer needs the LTC BRDF approximation tables registered before any
@@ -106,6 +163,11 @@ export interface ScreenRenderer {
   setClipVisible(visible: boolean): void;
   /** Show/hide the reference mesh sphere (side-by-side comparison). */
   setReferenceVisible(visible: boolean): void;
+  /**
+   * Swap the reference sphere's stock material to match a lighting model
+   * (value-level: the mesh material is replaced and recompiled once).
+   */
+  setReferenceModel(kind: SurfaceModelKind): void;
   /**
    * Bind the reference sphere to another surface's FRONT material uniforms
    * (color/metalness/roughness nodes swap; value-level — the mesh material
@@ -203,6 +265,7 @@ export async function createScreenRenderer(
   container: HTMLElement,
   initialMaterial: Material,
   referenceMaterial: SurfaceMaterialProperties,
+  referenceModel: SurfaceModelKind,
 ): Promise<ScreenRenderer> {
   // antialias:false — MSAA only smooths triangle edges, never the ray-traced
   // surface (procedural, computed per fragment), and its 4× sample count
@@ -362,10 +425,12 @@ export async function createScreenRenderer(
   // Reference mesh sphere for shading comparison: radius 1 = the unit-sphere
   // clip, so the ray-traced Ball preset (x^2+y^2+z^2-1 at matching zoom)
   // coincides with it. Lit by the SAME scene rig through the stock pipeline;
-  // its color/metalness/roughness nodes are the raytracer's front material
-  // properties, so material edits drive both in lockstep. Placed beside the
-  // proxy box (main.ts shifts the box left) for side-by-side comparison.
-  const refMaterial = new MeshStandardNodeMaterial();
+  // its stock material matches the selected lighting model and its node inputs
+  // are the raytracer's front material properties, so material edits drive both
+  // in lockstep. Placed beside the proxy box (main.ts shifts the box left) for
+  // side-by-side comparison.
+  let refMaterial: ReferenceNodeMaterial =
+    createReferenceMaterial(referenceModel);
   applyReferenceMaterial(refMaterial, referenceMaterial);
   const reference = new Mesh(new SphereGeometry(1, 96, 64), refMaterial);
   reference.position.set(1.4, 0, 0);
@@ -502,6 +567,12 @@ export async function createScreenRenderer(
     },
     setReferenceVisible(visible: boolean) {
       reference.visible = visible;
+    },
+    setReferenceModel(kind: SurfaceModelKind) {
+      const next = createReferenceMaterial(kind);
+      reference.material = next;
+      refMaterial.dispose();
+      refMaterial = next;
     },
     setReferenceMaterial(material: SurfaceMaterialProperties) {
       applyReferenceMaterial(refMaterial, material);

@@ -19,11 +19,17 @@ import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
 import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
 import {
+  SURFACE_MODEL_KINDS,
   createMaterialPair,
   createShadingBackend,
+  isSurfaceModelKind,
   parseSurfaceModelKind,
+  SurfacePhongMaterialProperties,
+  SurfaceStandardMaterialProperties,
   type ShadingBackend,
+  type SurfaceMaterialPair,
   type SurfaceMaterialProperties,
+  type SurfaceModelKind,
 } from "./rt";
 import {
   demoSurfaceSpecs,
@@ -59,6 +65,7 @@ const surfaceRowTemplate = document.getElementById(
   "surface-row-template",
 ) as HTMLTemplateElement;
 const presetSelect = document.getElementById("preset") as HTMLSelectElement;
+const modelSelect = document.getElementById("model") as HTMLSelectElement;
 const sharedDefsInput = document.getElementById(
   "shared-defs",
 ) as HTMLInputElement;
@@ -116,6 +123,15 @@ for (const group of PRESET_GROUPS) {
   presetSelect.appendChild(optgroup);
 }
 
+// Lighting-model selector: options from the registry. Changing it is a
+// structural rebuild (see switchModel below).
+for (const kind of SURFACE_MODEL_KINDS) {
+  const option = document.createElement("option");
+  option.value = kind;
+  option.textContent = kind;
+  modelSelect.appendChild(option);
+}
+
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
@@ -126,13 +142,14 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 // in the UI (surface-row.ts): expression edits are structural, enable and
 // material edits are value-level.
 // Lighting model: structural (fixes the backend, the material property class,
-// and therefore the shader). Read from `?model=<kind>` until ticket 05 adds
-// the UI selector; changing it is a rebuild, while material value edits
-// (setBaseColor etc.) are value-level and never recompile.
-const modelKind = parseSurfaceModelKind(
+// and therefore the shader). Initialized from `?model=<kind>`; the UI selector
+// below is the source of truth after load. Changing it is a rebuild, while
+// material value edits (setBaseColor etc.) are value-level and never recompile.
+let modelKind = parseSurfaceModelKind(
   new URLSearchParams(window.location.search).get("model"),
 );
-const shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
+modelSelect.value = modelKind;
+let shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
   createShadingBackend(modelKind);
 const makeMaterialPair = () => createMaterialPair(modelKind);
 
@@ -193,7 +210,138 @@ function setActive(index: number): void {
   surfaceRows.forEach((r, i) => r.setActive(i === index));
   const spec = surfaceSpecs[index];
   if (spec) screen.setReferenceMaterial(spec.material.front);
+  // The reference sphere's material changed — it is visible state.
+  requestRender();
 }
+
+/** Snapshot of a surface's front/back material values across a model switch. */
+interface CapturedMaterial {
+  frontColor: string;
+  backColor: string;
+  frontAlpha: number;
+  backAlpha: number;
+  frontMetalness?: number;
+  backMetalness?: number;
+  frontRoughness?: number;
+  backRoughness?: number;
+  frontSpecular?: string;
+  backSpecular?: string;
+  frontShininess?: number;
+  backShininess?: number;
+}
+
+function colorToHex(c: { r: number; g: number; b: number }): string {
+  return (
+    "#" +
+    [c.r, c.g, c.b]
+      .map((v) =>
+        Math.round(Math.min(1, Math.max(0, v)) * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}
+
+function captureMaterial(
+  pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
+): CapturedMaterial {
+  const out: CapturedMaterial = {
+    frontColor: colorToHex(pair.front.baseColor.value),
+    backColor: colorToHex(pair.back.baseColor.value),
+    frontAlpha: pair.front.alpha.value,
+    backAlpha: pair.back.alpha.value,
+  };
+  if (pair.front instanceof SurfaceStandardMaterialProperties) {
+    out.frontMetalness = pair.front.metalness.value;
+    out.frontRoughness = pair.front.roughness.value;
+  }
+  if (pair.back instanceof SurfaceStandardMaterialProperties) {
+    out.backMetalness = pair.back.metalness.value;
+    out.backRoughness = pair.back.roughness.value;
+  }
+  if (pair.front instanceof SurfacePhongMaterialProperties) {
+    out.frontSpecular = colorToHex(pair.front.specularColor.value);
+    out.frontShininess = pair.front.shininess.value;
+  }
+  if (pair.back instanceof SurfacePhongMaterialProperties) {
+    out.backSpecular = colorToHex(pair.back.specularColor.value);
+    out.backShininess = pair.back.shininess.value;
+  }
+  return out;
+}
+
+function restoreMaterial(
+  pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
+  c: CapturedMaterial,
+): void {
+  pair.front.setBaseColor(c.frontColor);
+  pair.back.setBaseColor(c.backColor);
+  pair.front.setAlpha(c.frontAlpha);
+  pair.back.setAlpha(c.backAlpha);
+  if (pair.front instanceof SurfaceStandardMaterialProperties) {
+    if (c.frontMetalness !== undefined)
+      pair.front.setMetalness(c.frontMetalness);
+    if (c.frontRoughness !== undefined)
+      pair.front.setRoughness(c.frontRoughness);
+  }
+  if (pair.back instanceof SurfaceStandardMaterialProperties) {
+    if (c.backMetalness !== undefined) pair.back.setMetalness(c.backMetalness);
+    if (c.backRoughness !== undefined)
+      pair.back.setRoughness(c.backRoughness);
+  }
+  if (pair.front instanceof SurfacePhongMaterialProperties) {
+    if (c.frontSpecular !== undefined)
+      pair.front.setSpecularColor(c.frontSpecular);
+    if (c.frontShininess !== undefined)
+      pair.front.setShininess(c.frontShininess);
+  }
+  if (pair.back instanceof SurfacePhongMaterialProperties) {
+    if (c.backSpecular !== undefined)
+      pair.back.setSpecularColor(c.backSpecular);
+    if (c.backShininess !== undefined) pair.back.setShininess(c.backShininess);
+  }
+}
+
+/**
+ * Switch the lighting model (structural). Rebuilds every surface's material
+ * pair for the new model, preserving overlapping values (baseColor/alpha
+ * always; metalness/roughness across Standard-family models; specular/
+ * shininess across Phong models), recreates the per-model material rows (the
+ * link state is session-only, so it resets with the rows), swaps the reference
+ * sphere to the matching stock material, then rebuilds the shader.
+ */
+function switchModel(kind: SurfaceModelKind): void {
+  if (kind === modelKind) return;
+  const captured = surfaceSpecs.map((s) => captureMaterial(s.material));
+  modelKind = kind;
+  shadingBackend = createShadingBackend(modelKind);
+  surfaceSpecs.forEach((s, i) => {
+    const pair = createMaterialPair(modelKind);
+    restoreMaterial(pair, captured[i]);
+    s.material = pair;
+  });
+
+  for (const row of surfaceRows) row.root.remove();
+  surfaceRows.length = 0;
+  for (const spec of surfaceSpecs) addSurfaceRow(spec);
+  activeIndex = Math.min(activeIndex, surfaceSpecs.length - 1);
+
+  screen.setReferenceModel(modelKind);
+  setActive(activeIndex);
+
+  // Keep the URL param in sync for reloads (value-level bookkeeping).
+  const url = new URL(window.location.href);
+  url.searchParams.set("model", kind);
+  window.history.replaceState(null, "", url);
+
+  modelSelect.value = kind;
+  rebuild();
+}
+
+modelSelect.addEventListener("change", () => {
+  if (isSurfaceModelKind(modelSelect.value)) switchModel(modelSelect.value);
+});
 
 for (const spec of surfaceSpecs) addSurfaceRow(spec);
 
@@ -652,6 +800,7 @@ const screen = await createScreenRenderer(
   view,
   placeholder,
   surfaceSpecs[activeIndex].material.front,
+  modelKind,
 );
 
 // Default parameter values that a preset would normally apply (main.ts only

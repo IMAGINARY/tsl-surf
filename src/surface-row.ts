@@ -1,8 +1,89 @@
 import type { SurfaceSpec } from "./surface-spec";
 import {
+  SurfacePhongMaterialProperties,
   SurfaceStandardMaterialProperties,
   type SurfaceMaterialProperties,
 } from "./rt/material";
+
+/** One property of a material side that can be shown/edited/linked. */
+type MaterialFieldKey =
+  | "baseColor"
+  | "alpha"
+  | "metalness"
+  | "roughness"
+  | "specularColor"
+  | "shininess";
+
+/** DOM class names for a field's front/back inputs, link button and labels. */
+interface FieldDom {
+  front: string;
+  back: string;
+  link: string;
+  frontVal: string;
+  backVal: string;
+}
+
+const FIELD_DOM: Record<MaterialFieldKey, FieldDom> = {
+  baseColor: {
+    front: "m-color",
+    back: "m-back-color",
+    link: "m-link-base",
+    frontVal: "",
+    backVal: "",
+  },
+  alpha: {
+    front: "m-alpha",
+    back: "m-back-alpha",
+    link: "m-link-alpha",
+    frontVal: "m-alpha-val",
+    backVal: "m-back-alpha-val",
+  },
+  metalness: {
+    front: "m-metalness",
+    back: "m-back-metalness",
+    link: "m-link-metalness",
+    frontVal: "m-metalness-val",
+    backVal: "m-back-metalness-val",
+  },
+  roughness: {
+    front: "m-roughness",
+    back: "m-back-roughness",
+    link: "m-link-roughness",
+    frontVal: "m-roughness-val",
+    backVal: "m-back-roughness-val",
+  },
+  specularColor: {
+    front: "m-specular",
+    back: "m-back-specular",
+    link: "m-link-specular",
+    frontVal: "",
+    backVal: "",
+  },
+  shininess: {
+    front: "m-shininess",
+    back: "m-back-shininess",
+    link: "m-link-shininess",
+    frontVal: "m-shininess-val",
+    backVal: "m-back-shininess-val",
+  },
+};
+
+/** Wire a field's DOM inputs to its front/back material setters. */
+interface FieldOps {
+  /** `color` inputs carry a `#rrggbb` string; `range` inputs a numeric string. */
+  kind: "color" | "range";
+  front: HTMLInputElement;
+  back: HTMLInputElement;
+  link: HTMLButtonElement;
+  frontVal: HTMLElement | null;
+  backVal: HTMLElement | null;
+  /** Current front uniform value as a DOM string. */
+  readFront(): string;
+  /** Current back uniform value as a DOM string. */
+  readBack(): string;
+  setFront(value: string): void;
+  setBack(value: string): void;
+}
 
 /**
  * One row of the surface list: expression input + enable checkbox +
@@ -12,6 +93,11 @@ import {
  * Granularity contract (AGENTS.md): expression edits fire `onStructural`
  * (rebuild); enable + all material edits mutate the spec's persistent
  * uniforms and fire `onValue` (render only, no recompile).
+ *
+ * The material panel is per-model (ticket 05): the fields shown follow the
+ * selected lighting model's property class — baseColor/alpha for every model,
+ * metalness/roughness for Standard/Physical, specularColor/shininess for Phong.
+ * Every visible field has a front→back link toggle.
  */
 export class SurfaceRow {
   readonly root: HTMLElement;
@@ -27,20 +113,16 @@ export class SurfaceRow {
 
   // Per-property link state: when ON, back uniform copies front value and
   // the back input is disabled. Toggling ON saves the current back value;
-  // toggling OFF restores the backup. Per-row state (not persisted yet —
-  // ticket 05 lands versioned storage).
-  private readonly linkState = {
+  // toggling OFF restores the backup. Per-row session state.
+  private readonly linkState: Record<MaterialFieldKey, boolean> = {
     baseColor: false,
+    alpha: false,
     metalness: false,
     roughness: false,
-    alpha: false,
+    specularColor: false,
+    shininess: false,
   };
-  private readonly linkBackup: Partial<{
-    baseColor: string;
-    metalness: number;
-    roughness: number;
-    alpha: number;
-  }> = {};
+  private readonly linkBackup: Partial<Record<MaterialFieldKey, string>> = {};
 
   constructor(opts: {
     spec: SurfaceSpec<SurfaceMaterialProperties>;
@@ -135,16 +217,14 @@ export class SurfaceRow {
   }
 
   /** Current per-property link state (for persistence). */
-  getLinkState(): Readonly<typeof this.linkState> {
+  getLinkState(): Readonly<Record<MaterialFieldKey, boolean>> {
     return this.linkState;
   }
 
   /** Restore link state (persistence): sets each property, copying front to
    *  back where linked (backups start empty — unlink restores nothing). */
-  setLinkState(
-    state: Partial<Record<keyof typeof this.linkState, boolean>>,
-  ): void {
-    for (const prop of Object.keys(state) as (keyof typeof this.linkState)[])
+  setLinkState(state: Partial<Record<MaterialFieldKey, boolean>>): void {
+    for (const prop of Object.keys(state) as MaterialFieldKey[])
       if (state[prop]) this.applyLink(prop, true);
   }
 
@@ -154,119 +234,95 @@ export class SurfaceRow {
     this.spec.enabled.value = enabled;
   }
 
-  private applyLink(prop: keyof typeof this.linkState, on: boolean): void {
+  private applyLink(prop: MaterialFieldKey, on: boolean): void {
     // Restore path (persistence): the stored material values are already the
     // final ones, so unlike the user-toggle setLink this only syncs state +
     // UI (no backup/copy).
     this.linkState[prop] = on;
     const backInputs = this.backInputMap();
-    backInputs[prop].disabled = on;
-    backInputs[prop].classList.toggle("disabled", on);
-    this.linkButtonMap()[prop].setAttribute("aria-pressed", String(on));
+    const buttons = this.linkButtonMap();
+    const bi = backInputs[prop];
+    const btn = buttons[prop];
+    if (bi) {
+      bi.disabled = on;
+      bi.classList.toggle("disabled", on);
+    }
+    if (btn) btn.setAttribute("aria-pressed", String(on));
     this.syncLinkAllExternal();
   }
 
-  private backInputMap(): Record<
-    keyof typeof this.linkState,
-    HTMLInputElement
-  > {
-    return {
-      baseColor: this.root.querySelector(".m-back-color") as HTMLInputElement,
-      metalness: this.root.querySelector(
-        ".m-back-metalness",
-      ) as HTMLInputElement,
-      roughness: this.root.querySelector(
-        ".m-back-roughness",
-      ) as HTMLInputElement,
-      alpha: this.root.querySelector(".m-back-alpha") as HTMLInputElement,
-    };
+  private backInputMap(): Partial<Record<MaterialFieldKey, HTMLInputElement>> {
+    const map: Partial<Record<MaterialFieldKey, HTMLInputElement>> = {};
+    for (const key of Object.keys(FIELD_DOM) as MaterialFieldKey[]) {
+      const el = this.root.querySelector(
+        `.${FIELD_DOM[key].back}`,
+      ) as HTMLInputElement | null;
+      if (el) map[key] = el;
+    }
+    return map;
   }
 
-  private linkButtonMap(): Record<
-    keyof typeof this.linkState,
-    HTMLButtonElement
-  > {
-    return {
-      baseColor: this.root.querySelector(".m-link-base") as HTMLButtonElement,
-      metalness: this.root.querySelector(
-        ".m-link-metalness",
-      ) as HTMLButtonElement,
-      roughness: this.root.querySelector(
-        ".m-link-roughness",
-      ) as HTMLButtonElement,
-      alpha: this.root.querySelector(".m-link-alpha") as HTMLButtonElement,
-    };
+  private linkButtonMap(): Partial<Record<MaterialFieldKey, HTMLButtonElement>> {
+    const map: Partial<Record<MaterialFieldKey, HTMLButtonElement>> = {};
+    for (const key of Object.keys(FIELD_DOM) as MaterialFieldKey[]) {
+      const el = this.root.querySelector(
+        `.${FIELD_DOM[key].link}`,
+      ) as HTMLButtonElement | null;
+      if (el) map[key] = el;
+    }
+    return map;
   }
 
   private syncLinkAllExternal(): void {
-    const allOn = (
-      Object.keys(this.linkState) as (keyof typeof this.linkState)[]
-    ).every((p) => this.linkState[p]);
+    const buttons = this.linkButtonMap();
+    const keys = Object.keys(buttons) as MaterialFieldKey[];
+    const allOn = keys.length > 0 && keys.every((p) => this.linkState[p]);
     const linkAll = this.root.querySelector(".m-link-all") as HTMLInputElement;
     linkAll.checked = allOn;
-    const buttons = this.linkButtonMap();
-    for (const p of Object.keys(buttons) as (keyof typeof buttons)[])
-      buttons[p].disabled = allOn;
+    for (const p of keys) buttons[p]!.disabled = allOn;
   }
 
   private input(frag: DocumentFragment, cls: string): HTMLInputElement {
     return frag.querySelector(`.${cls}`) as HTMLInputElement;
   }
-  private val(frag: DocumentFragment, cls: string): HTMLElement {
-    return frag.querySelector(`.${cls}`) as HTMLElement;
+  private val(frag: DocumentFragment, cls: string): HTMLElement | null {
+    return cls ? (frag.querySelector(`.${cls}`) as HTMLElement | null) : null;
   }
 
+  /**
+   * Wire the model's fields. The selected model is inferred from the spec's
+   * material class: metalness/roughness come from the Standard base (Physical
+   * extends it), specular/shininess from Phong. Fields the model lacks are
+   * hidden (the template carries every field's DOM).
+   */
   private wireMaterial(frag: DocumentFragment): void {
     const m = this.spec.material;
-    const colorInput = this.input(frag, "m-color");
-    const alphaInput = this.input(frag, "m-alpha");
-    const metalInput = this.input(frag, "m-metalness");
-    const roughInput = this.input(frag, "m-roughness");
-    const backColorInput = this.input(frag, "m-back-color");
-    const backAlphaInput = this.input(frag, "m-back-alpha");
-    const backMetalInput = this.input(frag, "m-back-metalness");
-    const backRoughInput = this.input(frag, "m-back-roughness");
-    const alphaVal = this.val(frag, "m-alpha-val");
-    const metalVal = this.val(frag, "m-metalness-val");
-    const roughVal = this.val(frag, "m-roughness-val");
-    const backAlphaVal = this.val(frag, "m-back-alpha-val");
-    const backMetalVal = this.val(frag, "m-back-metalness-val");
-    const backRoughVal = this.val(frag, "m-back-roughness-val");
-    const linkAllInput = this.input(frag, "m-link-all");
-    const linkButtons = {
-      baseColor: frag.querySelector(".m-link-base") as HTMLButtonElement,
-      metalness: frag.querySelector(".m-link-metalness") as HTMLButtonElement,
-      roughness: frag.querySelector(".m-link-roughness") as HTMLButtonElement,
-      alpha: frag.querySelector(".m-link-alpha") as HTMLButtonElement,
-    } as const;
-    const backInputs = {
-      baseColor: backColorInput,
-      metalness: backMetalInput,
-      roughness: backRoughInput,
-      alpha: backAlphaInput,
-    } as const;
-
-    // Only Standard/Physical expose metalness/roughness. For every other model
-    // hide those controls and skip wiring them (ticket 05 adds the per-model
-    // panel); baseColor/alpha exist on all models.
     const frontStd =
       m.front instanceof SurfaceStandardMaterialProperties ? m.front : null;
     const backStd =
       m.back instanceof SurfaceStandardMaterialProperties ? m.back : null;
-    if (!frontStd || !backStd) {
-      for (const input of [
-        metalInput,
-        roughInput,
-        backMetalInput,
-        backRoughInput,
-      ]) {
-        const row = input.closest(".row") as HTMLElement | null;
-        if (row) row.style.display = "none";
-      }
+    const frontPhong =
+      m.front instanceof SurfacePhongMaterialProperties ? m.front : null;
+    const backPhong =
+      m.back instanceof SurfacePhongMaterialProperties ? m.back : null;
+
+    const active: Record<MaterialFieldKey, boolean> = {
+      baseColor: true,
+      alpha: true,
+      metalness: !!(frontStd && backStd),
+      roughness: !!(frontStd && backStd),
+      specularColor: !!(frontPhong && backPhong),
+      shininess: !!(frontPhong && backPhong),
+    };
+
+    // Show only the selected model's fields; unrelated rows are hidden.
+    for (const key of Object.keys(active) as MaterialFieldKey[]) {
+      if (active[key]) continue;
+      const rows = frag.querySelectorAll(`.row[data-field="${key}"]`);
+      rows.forEach((r) => ((r as HTMLElement).style.display = "none"));
     }
 
-    // Init DOM from the spec's current uniform values (defaults or preset).
-    const hex = (c: { r: number; g: number; b: number }) =>
+    const hex = (c: { r: number; g: number; b: number }): string =>
       "#" +
       [c.r, c.g, c.b]
         .map((v) =>
@@ -275,174 +331,190 @@ export class SurfaceRow {
             .padStart(2, "0"),
         )
         .join("");
-    colorInput.value = hex(m.front.baseColor.value);
-    backColorInput.value = hex(m.back.baseColor.value);
-    alphaInput.value = String(m.front.alpha.value);
-    metalInput.value = String(frontStd?.metalness.value ?? 0);
-    roughInput.value = String(frontStd?.roughness.value ?? 0.22);
-    backAlphaInput.value = String(m.back.alpha.value);
-    backMetalInput.value = String(backStd?.metalness.value ?? 0);
-    backRoughInput.value = String(backStd?.roughness.value ?? 0.22);
-    const syncVals = () => {
-      alphaVal.textContent = Number(alphaInput.value).toFixed(2);
-      metalVal.textContent = Number(metalInput.value).toFixed(2);
-      roughVal.textContent = Number(roughInput.value).toFixed(2);
-      backAlphaVal.textContent = Number(backAlphaInput.value).toFixed(2);
-      backMetalVal.textContent = Number(backMetalInput.value).toFixed(2);
-      backRoughVal.textContent = Number(backRoughInput.value).toFixed(2);
+
+    const ops: Partial<Record<MaterialFieldKey, FieldOps>> = {};
+
+    ops.baseColor = {
+      kind: "color",
+      front: this.input(frag, FIELD_DOM.baseColor.front),
+      back: this.input(frag, FIELD_DOM.baseColor.back),
+      link: frag.querySelector(
+        `.${FIELD_DOM.baseColor.link}`,
+      ) as HTMLButtonElement,
+      frontVal: null,
+      backVal: null,
+      readFront: () => hex(m.front.baseColor.value),
+      readBack: () => hex(m.back.baseColor.value),
+      setFront: (v) => m.front.setBaseColor(v),
+      setBack: (v) => m.back.setBaseColor(v),
+    };
+    ops.alpha = {
+      kind: "range",
+      front: this.input(frag, FIELD_DOM.alpha.front),
+      back: this.input(frag, FIELD_DOM.alpha.back),
+      link: frag.querySelector(`.${FIELD_DOM.alpha.link}`) as HTMLButtonElement,
+      frontVal: this.val(frag, FIELD_DOM.alpha.frontVal),
+      backVal: this.val(frag, FIELD_DOM.alpha.backVal),
+      readFront: () => String(m.front.alpha.value),
+      readBack: () => String(m.back.alpha.value),
+      setFront: (v) => m.front.setAlpha(Number(v)),
+      setBack: (v) => m.back.setAlpha(Number(v)),
+    };
+    if (frontStd && backStd) {
+      const fs = frontStd;
+      const bs = backStd;
+      ops.metalness = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.metalness.front),
+        back: this.input(frag, FIELD_DOM.metalness.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.metalness.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.metalness.frontVal),
+        backVal: this.val(frag, FIELD_DOM.metalness.backVal),
+        readFront: () => String(fs.metalness.value),
+        readBack: () => String(bs.metalness.value),
+        setFront: (v) => fs.setMetalness(Number(v)),
+        setBack: (v) => bs.setMetalness(Number(v)),
+      };
+      ops.roughness = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.roughness.front),
+        back: this.input(frag, FIELD_DOM.roughness.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.roughness.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.roughness.frontVal),
+        backVal: this.val(frag, FIELD_DOM.roughness.backVal),
+        readFront: () => String(fs.roughness.value),
+        readBack: () => String(bs.roughness.value),
+        setFront: (v) => fs.setRoughness(Number(v)),
+        setBack: (v) => bs.setRoughness(Number(v)),
+      };
+    }
+    if (frontPhong && backPhong) {
+      const fp = frontPhong;
+      const bp = backPhong;
+      ops.specularColor = {
+        kind: "color",
+        front: this.input(frag, FIELD_DOM.specularColor.front),
+        back: this.input(frag, FIELD_DOM.specularColor.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.specularColor.link}`,
+        ) as HTMLButtonElement,
+        frontVal: null,
+        backVal: null,
+        readFront: () => hex(fp.specularColor.value),
+        readBack: () => hex(bp.specularColor.value),
+        setFront: (v) => fp.setSpecularColor(v),
+        setBack: (v) => bp.setSpecularColor(v),
+      };
+      ops.shininess = {
+        kind: "range",
+        front: this.input(frag, FIELD_DOM.shininess.front),
+        back: this.input(frag, FIELD_DOM.shininess.back),
+        link: frag.querySelector(
+          `.${FIELD_DOM.shininess.link}`,
+        ) as HTMLButtonElement,
+        frontVal: this.val(frag, FIELD_DOM.shininess.frontVal),
+        backVal: this.val(frag, FIELD_DOM.shininess.backVal),
+        readFront: () => String(fp.shininess.value),
+        readBack: () => String(bp.shininess.value),
+        setFront: (v) => fp.setShininess(Number(v)),
+        setBack: (v) => bp.setShininess(Number(v)),
+      };
+    }
+
+    const activeKeys = (Object.keys(active) as MaterialFieldKey[]).filter(
+      (k) => active[k] && ops[k],
+    );
+
+    // Init DOM from the spec's current uniform values (defaults or preset).
+    for (const key of activeKeys) {
+      const op = ops[key]!;
+      op.front.value = op.readFront();
+      op.back.value = op.readBack();
+    }
+    const syncVals = (): void => {
+      for (const key of activeKeys) {
+        const op = ops[key]!;
+        if (op.frontVal) op.frontVal.textContent = Number(op.front.value).toFixed(2);
+        if (op.backVal) op.backVal.textContent = Number(op.back.value).toFixed(2);
+      }
     };
     syncVals();
 
-    const copyFrontToBack = (prop: keyof typeof this.linkState): void => {
-      switch (prop) {
-        case "baseColor":
-          m.back.setBaseColor(colorInput.value);
-          backColorInput.value = colorInput.value;
-          break;
-        case "metalness": {
-          const v = Number(metalInput.value);
-          if (backStd) backStd.setMetalness(v);
-          backMetalInput.value = String(v);
-          break;
-        }
-        case "roughness": {
-          const v = Number(roughInput.value);
-          if (backStd) backStd.setRoughness(v);
-          backRoughInput.value = String(v);
-          break;
-        }
-        case "alpha": {
-          const v = Number(alphaInput.value);
-          m.back.setAlpha(v);
-          backAlphaInput.value = String(v);
-          break;
-        }
+    const linkButtons: Partial<Record<MaterialFieldKey, HTMLButtonElement>> = {};
+    const backInputs: Partial<Record<MaterialFieldKey, HTMLInputElement>> = {};
+    for (const key of activeKeys) {
+      linkButtons[key] = ops[key]!.link;
+      backInputs[key] = ops[key]!.back;
+    }
+
+    const copyFrontToBack = (key: MaterialFieldKey): void => {
+      const op = ops[key]!;
+      op.back.value = op.front.value;
+      op.setBack(op.front.value);
+    };
+
+    const applyLinkUI = (key: MaterialFieldKey): void => {
+      const on = this.linkState[key];
+      const btn = linkButtons[key];
+      const bi = backInputs[key];
+      if (btn) btn.setAttribute("aria-pressed", String(on));
+      if (bi) {
+        bi.disabled = on;
+        bi.classList.toggle("disabled", on);
       }
-      syncVals();
     };
 
-    const applyLinkUI = (prop: keyof typeof this.linkState): void => {
-      const on = this.linkState[prop];
-      linkButtons[prop].setAttribute("aria-pressed", String(on));
-      backInputs[prop].disabled = on;
-      backInputs[prop].classList.toggle("disabled", on);
-    };
-
+    const linkAllInput = this.input(frag, "m-link-all");
     const syncLinkAllUI = (): void => {
-      const allOn = (
-        Object.keys(this.linkState) as (keyof typeof this.linkState)[]
-      ).every((p) => this.linkState[p]);
+      const allOn =
+        activeKeys.length > 0 && activeKeys.every((p) => this.linkState[p]);
       linkAllInput.checked = allOn;
       // While the global link is on, per-property toggles stay disabled.
-      for (const p of Object.keys(
-        this.linkState,
-      ) as (keyof typeof this.linkState)[])
-        linkButtons[p].disabled = allOn;
+      for (const p of activeKeys) linkButtons[p]!.disabled = allOn;
     };
 
-    const setLink = (prop: keyof typeof this.linkState, on: boolean): void => {
-      if (this.linkState[prop] === on) return;
+    const setLink = (key: MaterialFieldKey, on: boolean): void => {
+      if (this.linkState[key] === on) return;
       if (on) {
-        switch (prop) {
-          case "baseColor":
-            this.linkBackup.baseColor = backColorInput.value;
-            break;
-          case "metalness":
-            this.linkBackup.metalness = Number(backMetalInput.value);
-            break;
-          case "roughness":
-            this.linkBackup.roughness = Number(backRoughInput.value);
-            break;
-          case "alpha":
-            this.linkBackup.alpha = Number(backAlphaInput.value);
-            break;
-        }
-        copyFrontToBack(prop);
+        this.linkBackup[key] = ops[key]!.back.value;
+        copyFrontToBack(key);
       } else {
-        const backup = this.linkBackup[prop];
+        const backup = this.linkBackup[key];
         if (backup !== undefined) {
-          switch (prop) {
-            case "baseColor":
-              m.back.setBaseColor(backup as string);
-              backColorInput.value = backup as string;
-              break;
-            case "metalness":
-              backStd?.setMetalness(backup as number);
-              backMetalInput.value = String(backup as number);
-              break;
-            case "roughness":
-              backStd?.setRoughness(backup as number);
-              backRoughInput.value = String(backup as number);
-              break;
-            case "alpha":
-              m.back.setAlpha(backup as number);
-              backAlphaInput.value = String(backup as number);
-              break;
-          }
-          delete this.linkBackup[prop];
+          ops[key]!.back.value = backup;
+          ops[key]!.setBack(backup);
+          delete this.linkBackup[key];
         }
       }
-      this.linkState[prop] = on;
-      applyLinkUI(prop);
+      this.linkState[key] = on;
+      applyLinkUI(key);
       syncLinkAllUI();
+      syncVals();
       this.onValue();
     };
 
-    for (const prop of Object.keys(linkButtons) as (keyof typeof linkButtons)[])
-      linkButtons[prop].addEventListener("click", () =>
-        setLink(prop, !this.linkState[prop]),
+    for (const key of activeKeys)
+      linkButtons[key]!.addEventListener("click", () =>
+        setLink(key, !this.linkState[key]),
       );
     linkAllInput.addEventListener("change", () => {
-      for (const prop of Object.keys(
-        this.linkState,
-      ) as (keyof typeof this.linkState)[])
-        setLink(prop, linkAllInput.checked);
+      for (const key of activeKeys) setLink(key, linkAllInput.checked);
     });
 
-    alphaInput.addEventListener("input", () => {
-      m.front.setAlpha(Number(alphaInput.value));
-      if (this.linkState.alpha) copyFrontToBack("alpha");
-      syncVals();
-      this.onValue();
-    });
-    backAlphaInput.addEventListener("input", () => {
-      m.back.setAlpha(Number(backAlphaInput.value));
-      syncVals();
-      this.onValue();
-    });
-    colorInput.addEventListener("input", () => {
-      m.front.setBaseColor(colorInput.value);
-      if (this.linkState.baseColor) copyFrontToBack("baseColor");
-      this.onValue();
-    });
-    if (frontStd) {
-      const std = frontStd;
-      metalInput.addEventListener("input", () => {
-        std.setMetalness(Number(metalInput.value));
-        if (this.linkState.metalness) copyFrontToBack("metalness");
+    for (const key of activeKeys) {
+      const op = ops[key]!;
+      op.front.addEventListener("input", () => {
+        op.setFront(op.front.value);
+        if (this.linkState[key]) copyFrontToBack(key);
         syncVals();
         this.onValue();
       });
-      roughInput.addEventListener("input", () => {
-        std.setRoughness(Number(roughInput.value));
-        if (this.linkState.roughness) copyFrontToBack("roughness");
-        syncVals();
-        this.onValue();
-      });
-    }
-    backColorInput.addEventListener("input", () => {
-      m.back.setBaseColor(backColorInput.value);
-      this.onValue();
-    });
-    if (backStd) {
-      const std = backStd;
-      backMetalInput.addEventListener("input", () => {
-        std.setMetalness(Number(backMetalInput.value));
-        syncVals();
-        this.onValue();
-      });
-      backRoughInput.addEventListener("input", () => {
-        std.setRoughness(Number(backRoughInput.value));
+      op.back.addEventListener("input", () => {
+        op.setBack(op.back.value);
         syncVals();
         this.onValue();
       });
