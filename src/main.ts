@@ -5,6 +5,7 @@ import { TrackballControls } from "three/examples/jsm/controls/TrackballControls
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
 import {
+  Color,
   Raycaster,
   Vector2,
   Vector3,
@@ -239,17 +240,8 @@ interface CapturedMaterial {
   backShininess?: number;
 }
 
-function colorToHex(c: { r: number; g: number; b: number }): string {
-  return (
-    "#" +
-    [c.r, c.g, c.b]
-      .map((v) =>
-        Math.round(Math.min(1, Math.max(0, v)) * 255)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")
-  );
+function colorToHex(c: Color): string {
+  return `#${c.getHexString()}`;
 }
 
 function captureMaterial(

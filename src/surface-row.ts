@@ -1,3 +1,4 @@
+import { Color } from "three";
 import type { SurfaceSpec } from "./surface-spec";
 import {
   SurfacePhongMaterialProperties,
@@ -262,7 +263,9 @@ export class SurfaceRow {
     return map;
   }
 
-  private linkButtonMap(): Partial<Record<MaterialFieldKey, HTMLButtonElement>> {
+  private linkButtonMap(): Partial<
+    Record<MaterialFieldKey, HTMLButtonElement>
+  > {
     const map: Partial<Record<MaterialFieldKey, HTMLButtonElement>> = {};
     for (const key of Object.keys(FIELD_DOM) as MaterialFieldKey[]) {
       const el = this.root.querySelector(
@@ -322,15 +325,7 @@ export class SurfaceRow {
       rows.forEach((r) => ((r as HTMLElement).style.display = "none"));
     }
 
-    const hex = (c: { r: number; g: number; b: number }): string =>
-      "#" +
-      [c.r, c.g, c.b]
-        .map((v) =>
-          Math.round(Math.min(1, Math.max(0, v)) * 255)
-            .toString(16)
-            .padStart(2, "0"),
-        )
-        .join("");
+    const hex = (c: Color): string => `#${c.getHexString()}`;
 
     const ops: Partial<Record<MaterialFieldKey, FieldOps>> = {};
 
@@ -438,13 +433,16 @@ export class SurfaceRow {
     const syncVals = (): void => {
       for (const key of activeKeys) {
         const op = ops[key]!;
-        if (op.frontVal) op.frontVal.textContent = Number(op.front.value).toFixed(2);
-        if (op.backVal) op.backVal.textContent = Number(op.back.value).toFixed(2);
+        if (op.frontVal)
+          op.frontVal.textContent = Number(op.front.value).toFixed(2);
+        if (op.backVal)
+          op.backVal.textContent = Number(op.back.value).toFixed(2);
       }
     };
     syncVals();
 
-    const linkButtons: Partial<Record<MaterialFieldKey, HTMLButtonElement>> = {};
+    const linkButtons: Partial<Record<MaterialFieldKey, HTMLButtonElement>> =
+      {};
     const backInputs: Partial<Record<MaterialFieldKey, HTMLInputElement>> = {};
     for (const key of activeKeys) {
       linkButtons[key] = ops[key]!.link;
