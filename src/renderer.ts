@@ -215,6 +215,11 @@ export async function createScreenRenderer(
   camera.lookAt(0, 0, 0);
 
   const mesh = new Mesh(new BoxGeometry(2, 2, 2), initialMaterial);
+  // The proxy box has no meaningful normals: the ray tracer overrides every
+  // geometry global it reads, and a real `normal` attribute makes stock
+  // materials add their screen-space "geometry roughness" (specular AA) term,
+  // whose derivatives are undefined inside the non-uniform DFS loop.
+  mesh.geometry.deleteAttribute("normal");
   scene.add(mesh);
 
   // Edge outline of the proxy box, shown on demand. Added as a child of the
