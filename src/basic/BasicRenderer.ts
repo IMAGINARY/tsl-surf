@@ -1,4 +1,4 @@
-import { Color, Quaternion, Vector2, Vector3 } from "three";
+import { Color, OrthographicCamera, Quaternion, Vector2, Vector3 } from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, uniform } from "three/tsl";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
@@ -9,6 +9,7 @@ import {
   type ScreenRenderer,
 } from "../renderer";
 import { MaterialParams } from "../rt/material";
+import { CameraType } from "../rt/types";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError } from "../expression/errors";
@@ -79,8 +80,9 @@ function defaultParameterValue(name: string): number {
  * on-demand render loop, and image capture.
  *
  * Interaction (rotate / zoom, mouse and touch, with inertia) is delegated to
- * three's pointer-event-based `TrackballControls`; the camera is a
- * `PerspectiveCamera` fitted so the unit-sphere clip fills the viewport.
+ * three's pointer-event-based `TrackballControls`; the camera is an
+ * `OrthographicCamera` whose frustum is fitted so the unit-sphere clip fills
+ * the viewport.
  */
 export class BasicRenderer {
   readonly #screen: ScreenRenderer;
@@ -98,8 +100,7 @@ export class BasicRenderer {
   #currentMaterial?: MeshBasicNodeMaterial;
   #needsRender = true;
   #disposed = false;
-  /** Camera distance that makes the unit-sphere clip touch the viewport. */
-  #fitDistance = INITIAL_DISTANCE;
+  readonly #camera: OrthographicCamera;
 
   private constructor(
     options: BasicRendererOptions,
@@ -107,6 +108,7 @@ export class BasicRenderer {
     materialParams: MaterialParams,
   ) {
     this.#screen = screen;
+    this.#camera = screen.camera as OrthographicCamera;
     this.#materialParams = materialParams;
     this.#equation = options.equation ?? DEFAULT_EQUATION;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
@@ -161,6 +163,7 @@ export class BasicRenderer {
       container,
       placeholder,
       materialParams,
+      { cameraType: CameraType.orthographic },
     );
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
@@ -305,8 +308,8 @@ export class BasicRenderer {
       rotation[3],
     ).normalize();
     const camQ = q.invert();
-    const camera = this.#screen.camera;
-    const distance = camera.position.length() || this.#fitDistance;
+    const camera = this.#camera;
+    const distance = camera.position.length() || INITIAL_DISTANCE;
     camera.position
       .copy(new Vector3(0, 0, distance).applyQuaternion(camQ))
       .setLength(distance);
@@ -326,10 +329,8 @@ export class BasicRenderer {
   setSize(width: number, height: number): void {
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
-    const camera = this.#screen.camera;
     this.#screen.renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    this.#fitClipSphere(w / h);
+    this.#fitFrustum(w / h);
     // TrackballControls caches the element's screen metrics (used by its
     // mouse-rotation math) at construction/handleResize; refresh them whenever
     // the size changes, otherwise it was built against a zero-size container.
@@ -346,20 +347,29 @@ export class BasicRenderer {
     options: CaptureOptions = {},
   ): Promise<Blob> {
     const dimension = Math.max(1, Math.round(size));
-    const { renderer, camera, renderPipeline } = this.#screen;
+    const { renderer, renderPipeline } = this.#screen;
+    const camera = this.#camera;
 
     const originalSize = new Vector2();
     renderer.getSize(originalSize);
     const originalPixelRatio = renderer.getPixelRatio();
     const previousAA = this.#aaMode;
     const previousLevel = this.#ssaaLevel;
-    const previousAspect = camera.aspect;
-    const previousDistance = camera.position.length();
-    const previousFitDistance = this.#fitDistance;
+    const previousFrustum = {
+      left: camera.left,
+      right: camera.right,
+      top: camera.top,
+      bottom: camera.bottom,
+      zoom: camera.zoom,
+    };
 
     renderer.setDrawingBufferSize(dimension, dimension, 1);
-    camera.aspect = 1;
-    this.#fitClipSphere(1);
+    camera.left = -1;
+    camera.right = 1;
+    camera.top = 1;
+    camera.bottom = -1;
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
 
     const aa = options.antiAliasing;
     if (aa?.type === AAMode.ssaa)
@@ -386,9 +396,11 @@ export class BasicRenderer {
       originalSize.height,
       originalPixelRatio,
     );
-    camera.aspect = previousAspect;
-    camera.position.setLength(previousDistance);
-    this.#fitDistance = previousFitDistance;
+    camera.left = previousFrustum.left;
+    camera.right = previousFrustum.right;
+    camera.top = previousFrustum.top;
+    camera.bottom = previousFrustum.bottom;
+    camera.zoom = previousFrustum.zoom;
     camera.updateProjectionMatrix();
     this.#ssaaLevel = previousLevel;
     this.#applyAA(previousAA);
@@ -412,17 +424,18 @@ export class BasicRenderer {
 
   #tick = (): void => {
     this.#controls.update();
-    // Fold TrackballControls' perspective dolly into the surface-zoom uniform
-    // and restore the fitted distance, so the clip sphere keeps filling the
-    // viewport. Dolly farther (zoom out) => smaller surface zoom.
-    const camera = this.#screen.camera;
-    const distance = camera.position.length();
-    if (Math.abs(distance - this.#fitDistance) > 1e-4) {
+    // Fold TrackballControls' orthographic zoom into the surface-zoom uniform
+    // and restore the fitted frustum, so the clip sphere keeps filling the
+    // viewport. Zoom out (camera.zoom < 1) => smaller surface zoom.
+    const camera = this.#camera;
+    const zoom = camera.zoom;
+    if (Math.abs(zoom - 1) > 1e-6) {
       this.#zoomU.value = Math.min(
         50,
-        Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
+        Math.max(0.02, this.#zoomU.value / zoom),
       );
-      camera.position.setLength(this.#fitDistance);
+      camera.zoom = 1;
+      camera.updateProjectionMatrix();
       this.#needsRender = true;
     }
     if (!this.#needsRender || this.#disposed) return;
@@ -434,20 +447,17 @@ export class BasicRenderer {
     this.#needsRender = true;
   };
 
-  #fitClipSphere(aspect: number): void {
-    // Place the camera so the unit sphere is tangent to the tighter frustum
-    // axis (vertical for landscape, horizontal for portrait). For a sphere of
-    // radius 1, tangency needs distance 1 / sin(halfFov).
-    const camera = this.#screen.camera;
-    const halfFovY = (camera.fov * Math.PI) / 360;
-    const tanY = Math.tan(halfFovY);
-    const tanX = tanY * aspect;
-    const sinY = tanY / Math.hypot(1, tanY);
-    const sinX = tanX / Math.hypot(1, tanX);
-    this.#fitDistance = Math.max(1 / sinY, 1 / sinX);
-    if (camera.position.lengthSq() === 0)
-      camera.position.set(0, 0, this.#fitDistance);
-    camera.position.setLength(this.#fitDistance);
+  #fitFrustum(aspect: number): void {
+    // Orthographic fit: the unit-sphere clip touches the tighter frustum axis
+    // (vertical for landscape, horizontal for portrait).
+    const camera = this.#camera;
+    const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
+    const halfWidth = halfHeight * aspect;
+    camera.left = -halfWidth;
+    camera.right = halfWidth;
+    camera.top = halfHeight;
+    camera.bottom = -halfHeight;
+    camera.zoom = 1;
     camera.updateProjectionMatrix();
   }
 
@@ -497,6 +507,7 @@ export class BasicRenderer {
       ambient: this.#screen.ambient,
       tolerance: this.#toleranceU,
       maxIterations: MAX_ITERATIONS,
+      cameraType: CameraType.orthographic,
     });
   }
 }

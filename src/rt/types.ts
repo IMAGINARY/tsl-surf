@@ -1,6 +1,12 @@
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 
+/** Projection type the box-local ray is built for. */
+export enum CameraType {
+  perspective = "perspective",
+  orthographic = "orthographic",
+}
+
 /**
  * Brand a value with a symbol.
  */

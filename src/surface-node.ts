@@ -5,7 +5,7 @@ import type { DefinitionTSL, TSLNode } from "./expression/compile-tsl";
 import type { GenNode } from "./expression/ast";
 import type { AmbientLight, DirectionalLight } from "three";
 import type { NodeType } from "./algorithm/interpolation";
-import { buildRtParts, type MaterialParams } from "./rt";
+import { buildRtParts, CameraType, type MaterialParams } from "./rt";
 
 /** One surface of the union: its expression, gradient, defs, degree data,
  *  material, and value-level enable flag. */
@@ -42,6 +42,8 @@ export interface SurfaceConfig {
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
   maxIterations: number;
+  /** Projection type for the box-local ray (default: perspective). */
+  cameraType?: CameraType;
 }
 
 /**

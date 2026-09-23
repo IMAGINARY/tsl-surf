@@ -1,6 +1,7 @@
 import {
   Scene,
   PerspectiveCamera,
+  OrthographicCamera,
   Mesh,
   MeshBasicMaterial,
   BoxGeometry,
@@ -25,6 +26,7 @@ import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
+import { CameraType } from "./rt/types";
 import type { MaterialParams } from "./rt/material";
 
 /**
@@ -53,7 +55,7 @@ export interface ScreenRenderer {
   /** The render pipeline driving all on-screen output — loop/capture must call `renderPipeline.render()`, never `renderer.render()`. */
   renderPipeline: RenderPipeline;
   scene: Scene;
-  camera: PerspectiveCamera;
+  camera: PerspectiveCamera | OrthographicCamera;
   mesh: Mesh<BoxGeometry, Material>;
   /** Swap the AA output chain (value-level: pipeline outputNode assignment only). */
   setAA(mode: AAMode): void;
@@ -99,6 +101,13 @@ export interface ScreenRenderer {
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 const FOV = 90;
 
+/** Narrow a screen camera to its orthographic form (the flags differ per class). */
+function isOrthographic(
+  camera: PerspectiveCamera | OrthographicCamera,
+): camera is OrthographicCamera {
+  return (camera as OrthographicCamera).isOrthographicCamera === true;
+}
+
 /**
  * Bounding-box renderer. A unit-ish box (side 2, centered at the origin)
  * proxies the surface: the ray tracer runs per fragment in the box's local
@@ -110,6 +119,7 @@ export async function createScreenRenderer(
   container: HTMLElement,
   initialMaterial: Material,
   materialParams: MaterialParams,
+  opts: { cameraType?: CameraType } = {},
 ): Promise<ScreenRenderer> {
   // antialias:false — MSAA only smooths triangle edges, never the ray-traced
   // surface (procedural, computed per fragment), and its 4× sample count
@@ -131,7 +141,10 @@ export async function createScreenRenderer(
   await renderer.init();
 
   const scene = new Scene();
-  const camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
+  const camera =
+    opts.cameraType === CameraType.orthographic
+      ? new OrthographicCamera(-1, 1, 1, -1, 0.01, 100)
+      : new PerspectiveCamera(FOV, 1, 0.01, 100);
   // Default view tuned for the Barth sextic default surface: close dolly
   // (distance ~1.6, was 2.2 matching the old pinhole model) with the camera
   // rolled so three cone mouths read at ~top/left/right, echoing the classic
@@ -267,7 +280,20 @@ export async function createScreenRenderer(
     const w = container.clientWidth;
     const h = container.clientHeight;
     renderer.setSize(w, h, false);
-    camera.aspect = h > 0 ? w / h : 1;
+    const aspect = h > 0 ? w / h : 1;
+    if (isOrthographic(camera)) {
+      // Fit the unit-sphere clip: touch the tighter axis. Landscape → top/
+      // bottom, portrait → left/right.
+      const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
+      const halfWidth = halfHeight * aspect;
+      camera.left = -halfWidth;
+      camera.right = halfWidth;
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.zoom = 1;
+    } else {
+      camera.aspect = aspect;
+    }
     camera.updateProjectionMatrix();
   };
   resize();
@@ -281,8 +307,25 @@ export async function createScreenRenderer(
     const origSize = new Vector2();
     renderer.getSize(origSize);
     const origPixelRatio = renderer.getPixelRatio();
+    const origOrtho = isOrthographic(camera)
+      ? {
+          left: camera.left,
+          right: camera.right,
+          top: camera.top,
+          bottom: camera.bottom,
+          zoom: camera.zoom,
+        }
+      : null;
     renderer.setDrawingBufferSize(width, height, 1);
-    camera.aspect = height > 0 ? width / height : 1;
+    if (isOrthographic(camera)) {
+      camera.left = -1;
+      camera.right = 1;
+      camera.top = 1;
+      camera.bottom = -1;
+      camera.zoom = 1;
+    } else {
+      camera.aspect = height > 0 ? width / height : 1;
+    }
     camera.updateProjectionMatrix();
 
     // capture with requested SSAA quality (opts.ssaaLevel) or default
@@ -315,8 +358,16 @@ export async function createScreenRenderer(
           origSize.height,
           origPixelRatio,
         );
-        camera.aspect =
-          origSize.height > 0 ? origSize.width / origSize.height : 1;
+        if (isOrthographic(camera)) {
+          camera.left = origOrtho!.left;
+          camera.right = origOrtho!.right;
+          camera.top = origOrtho!.top;
+          camera.bottom = origOrtho!.bottom;
+          camera.zoom = origOrtho!.zoom;
+        } else {
+          camera.aspect =
+            origSize.height > 0 ? origSize.width / origSize.height : 1;
+        }
         camera.updateProjectionMatrix();
 
         ssaaNode.sampleLevel = prevInteractiveLevel;

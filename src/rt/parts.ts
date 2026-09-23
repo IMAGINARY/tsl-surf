@@ -19,7 +19,7 @@ import {
 } from "./intersect";
 import type { MaterialParams } from "./material";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay } from "./types";
+import { CameraType, type NormalizedRay } from "./types";
 
 /**
  * One surface of the union: everything the shader parts need — expression
@@ -57,6 +57,8 @@ export interface RtPartsConfig {
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
   maxIterations: number;
+  /** Projection type for the box-local ray (default: perspective). */
+  cameraType?: CameraType;
 }
 
 /** The per-surface parts: evaluator Fns plus the shade-input folder. */
@@ -120,7 +122,8 @@ export function buildRtParts(cfg: RtPartsConfig): RtParts {
   let compositor: Compositor | null = null;
   let shades: SurfaceShade[] | null = null;
 
-  const ray = (): BoxLocalRay => (rayParts ??= buildRay());
+  const ray = (): BoxLocalRay =>
+    (rayParts ??= buildRay(cfg.cameraType ?? CameraType.perspective));
   const getCompositor = (): Compositor => {
     ray(); // shading needs the view direction
     return (compositor ??= makeCompositor(
