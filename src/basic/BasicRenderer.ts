@@ -578,6 +578,12 @@ export class BasicRenderer {
       this.#fitDistance = INITIAL_DISTANCE;
       camera.position.setLength(INITIAL_DISTANCE);
     }
+    // Near/far bracket the clip sphere (and the box corners, reach √3), so a
+    // large fov-induced camera distance never falls past the far plane.
+    const distance = camera.position.length();
+    const reach = Math.sqrt(3) + 0.1;
+    camera.near = Math.max(0.01, distance - reach);
+    camera.far = distance + reach;
     camera.updateProjectionMatrix();
   }
 
