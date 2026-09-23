@@ -1,15 +1,21 @@
-import { Color, OrthographicCamera, Quaternion, Vector2, Vector3 } from "three";
+import {
+  Color,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Quaternion,
+  Vector3,
+} from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, uniform } from "three/tsl";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import {
   AAMode as ScreenAAMode,
+  CameraType,
   createScreenRenderer,
   type ScreenRenderer,
 } from "../renderer";
 import { MaterialParams } from "../rt/material";
-import { CameraType } from "../rt/types";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError } from "../expression/errors";
@@ -62,6 +68,8 @@ export interface BasicRendererOptions {
   backColor?: RGBA;
   zoom?: number;
   rotation?: Quaternion4;
+  /** Initial camera fov in degrees; 0 selects the orthographic camera. */
+  fov?: number;
   /** CSS color for the background; defaults to white. */
   background?: string;
 }
@@ -86,7 +94,7 @@ function defaultParameterValue(name: string): number {
  */
 export class BasicRenderer {
   readonly #screen: ScreenRenderer;
-  readonly #controls: TrackballControls;
+  #controls: TrackballControls;
   readonly #materialParams: MaterialParams;
   readonly #zoomU: UniformNode<"float", number>;
   readonly #toleranceU: UniformNode<"float", number>;
@@ -100,7 +108,15 @@ export class BasicRenderer {
   #currentMaterial?: MeshBasicNodeMaterial;
   #needsRender = true;
   #disposed = false;
-  readonly #camera: OrthographicCamera;
+  #camera: PerspectiveCamera | OrthographicCamera;
+  #cameraType: CameraType;
+  #fov: number;
+  #viewportWidth = 1;
+  #viewportHeight = 1;
+  /** Camera distance that makes the clip sphere touch the tight viewport axis. */
+  #fitDistance = INITIAL_DISTANCE;
+  /** Background color; composited behind captures (canvas itself stays transparent). */
+  #background = "#ffffff";
 
   private constructor(
     options: BasicRendererOptions,
@@ -108,7 +124,11 @@ export class BasicRenderer {
     materialParams: MaterialParams,
   ) {
     this.#screen = screen;
-    this.#camera = screen.camera as OrthographicCamera;
+    this.#camera = screen.camera;
+    this.#fov = Math.max(0, options.fov ?? 0);
+    this.#background = options.background ?? "#ffffff";
+    this.#cameraType =
+      this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     this.#materialParams = materialParams;
     this.#equation = options.equation ?? DEFAULT_EQUATION;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
@@ -122,7 +142,7 @@ export class BasicRenderer {
     this.#toleranceU = uniform(TOLERANCE);
 
     this.#controls = new TrackballControls(
-      screen.camera,
+      this.#camera,
       screen.renderer.domElement,
     );
     this.#controls.target.set(0, 0, 0);
@@ -163,7 +183,12 @@ export class BasicRenderer {
       container,
       placeholder,
       materialParams,
-      { cameraType: CameraType.orthographic },
+      {
+        cameraType:
+          (options.fov ?? 0) > 0
+            ? CameraType.perspective
+            : CameraType.orthographic,
+      },
     );
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
@@ -177,11 +202,12 @@ export class BasicRenderer {
     // Adapt the app's default rig to the initial scene (jsurf): same light
     // objects, value-level color/position edits — no shader rebuild.
     applyInitialLights(screen);
-    // The RenderPipeline's scene pass is what fills the canvas; a scene
-    // background (plus the renderer clear color) makes it opaque.
+    // Opaque background: the RenderPipeline fills the pass from the scene
+    // background (the renderer clear color alone does not).
     const background = options.background ?? "#ffffff";
     screen.scene.background = new Color(background);
     screen.setBackground(background, 1);
+    container.style.background = background;
 
     const instance = new BasicRenderer(options, screen, materialParams);
     instance.#rebuild(instance.#analyzed);
@@ -291,7 +317,7 @@ export class BasicRenderer {
 
   /** Surface rotation as a quaternion `[x, y, z, w]`. */
   getRotation(): Quaternion4 {
-    const q = this.#screen.camera.quaternion.clone().invert();
+    const q = this.#camera.quaternion.clone().invert();
     return [q.x, q.y, q.z, q.w];
   }
 
@@ -327,14 +353,45 @@ export class BasicRenderer {
    * tight sides (top/bottom for landscape, left/right for portrait).
    */
   setSize(width: number, height: number): void {
-    const w = Math.max(1, Math.round(width));
-    const h = Math.max(1, Math.round(height));
-    this.#screen.renderer.setSize(w, h, false);
-    this.#fitFrustum(w / h);
+    this.#viewportWidth = Math.max(1, Math.round(width));
+    this.#viewportHeight = Math.max(1, Math.round(height));
+    this.#screen.renderer.setSize(
+      this.#viewportWidth,
+      this.#viewportHeight,
+      false,
+    );
+    this.#applyProjection();
+    this.#applyFit();
     // TrackballControls caches the element's screen metrics (used by its
     // mouse-rotation math) at construction/handleResize; refresh them whenever
     // the size changes, otherwise it was built against a zero-size container.
     this.#controls.handleResize();
+    this.#requestRender();
+  }
+
+  /** Camera vertical field of view in degrees; 0 means orthographic. */
+  getCameraFov(): number {
+    return this.#fov;
+  }
+
+  /**
+   * Set the camera field of view. A value of 0 switches to an orthographic
+   * camera; a positive value switches to (or updates) a perspective camera.
+   * The clip sphere stays as large as possible: the camera is refitted.
+   */
+  setCameraFov(fov: number): void {
+    const next = Math.max(0, fov);
+    const nextType =
+      next > 0 ? CameraType.perspective : CameraType.orthographic;
+    this.#fov = next;
+    if (nextType !== this.#cameraType) {
+      this.#cameraType = nextType;
+      this.#swapCamera();
+      // The ray construction depends on the projection type (structural).
+      this.#rebuild(this.#analyzed);
+    }
+    this.#applyProjection();
+    this.#applyFit();
     this.#requestRender();
   }
 
@@ -347,29 +404,12 @@ export class BasicRenderer {
     options: CaptureOptions = {},
   ): Promise<Blob> {
     const dimension = Math.max(1, Math.round(size));
-    const { renderer, renderPipeline } = this.#screen;
-    const camera = this.#camera;
-
-    const originalSize = new Vector2();
-    renderer.getSize(originalSize);
-    const originalPixelRatio = renderer.getPixelRatio();
+    const renderer = this.#screen.renderer;
+    const previousWidth = this.#viewportWidth;
+    const previousHeight = this.#viewportHeight;
+    const previousPixelRatio = renderer.getPixelRatio();
     const previousAA = this.#aaMode;
     const previousLevel = this.#ssaaLevel;
-    const previousFrustum = {
-      left: camera.left,
-      right: camera.right,
-      top: camera.top,
-      bottom: camera.bottom,
-      zoom: camera.zoom,
-    };
-
-    renderer.setDrawingBufferSize(dimension, dimension, 1);
-    camera.left = -1;
-    camera.right = 1;
-    camera.top = 1;
-    camera.bottom = -1;
-    camera.zoom = 1;
-    camera.updateProjectionMatrix();
 
     const aa = options.antiAliasing;
     if (aa?.type === AAMode.ssaa)
@@ -379,34 +419,70 @@ export class BasicRenderer {
       );
     this.#applyAA(aa?.type ?? AAMode.fxaa);
 
-    renderPipeline.render();
+    // Resize to the square capture view and let the normal on-demand loop
+    // render it (the direct-render path does not settle the pipeline), then
+    // grab the canvas.
+    renderer.setPixelRatio(1);
+    this.setSize(dimension, dimension);
+    await this.#nextFrames(2);
 
     const format = options.format?.type ?? ImageFormat.png;
     const quality = options.format?.quality;
-    const blob = await new Promise<Blob>((resolve, reject) => {
+    const raw = await new Promise<Blob>((resolve, reject) => {
       renderer.domElement.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("captureImage failed"))),
+        ImageFormat.png,
+      );
+    });
+
+    this.#ssaaLevel = previousLevel;
+    this.#applyAA(previousAA);
+    renderer.setPixelRatio(previousPixelRatio);
+    this.setSize(previousWidth, previousHeight);
+    await this.#nextFrames(1);
+
+    return this.#compositeBackground(raw, dimension, format, quality);
+  }
+
+  /** Await `count` rendered frames (two rAFs each, so the loop renders). */
+  #nextFrames(count: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wait = (remaining: number) => {
+        if (remaining <= 0) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => wait(remaining - 1)),
+        );
+      };
+      wait(count);
+    });
+  }
+
+  /** Draw `raw` over the background color and re-encode as `format`. */
+  async #compositeBackground(
+    raw: Blob,
+    size: number,
+    format: ImageFormat,
+    quality?: number,
+  ): Promise<Blob> {
+    const bitmap = await createImageBitmap(raw);
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = this.#background;
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error("captureImage failed"))),
         format,
         quality,
       );
     });
-
-    renderer.setDrawingBufferSize(
-      originalSize.width,
-      originalSize.height,
-      originalPixelRatio,
-    );
-    camera.left = previousFrustum.left;
-    camera.right = previousFrustum.right;
-    camera.top = previousFrustum.top;
-    camera.bottom = previousFrustum.bottom;
-    camera.zoom = previousFrustum.zoom;
-    camera.updateProjectionMatrix();
-    this.#ssaaLevel = previousLevel;
-    this.#applyAA(previousAA);
-
-    renderPipeline.render();
-    return blob;
   }
 
   /** Stop the render loop and release GPU resources. */
@@ -424,19 +500,30 @@ export class BasicRenderer {
 
   #tick = (): void => {
     this.#controls.update();
-    // Fold TrackballControls' orthographic zoom into the surface-zoom uniform
-    // and restore the fitted frustum, so the clip sphere keeps filling the
-    // viewport. Zoom out (camera.zoom < 1) => smaller surface zoom.
+    // Fold TrackballControls' dolly/zoom into the surface-zoom uniform and
+    // restore the fitted camera, so the clip sphere keeps filling the viewport.
     const camera = this.#camera;
-    const zoom = camera.zoom;
-    if (Math.abs(zoom - 1) > 1e-6) {
-      this.#zoomU.value = Math.min(
-        50,
-        Math.max(0.02, this.#zoomU.value / zoom),
-      );
-      camera.zoom = 1;
-      camera.updateProjectionMatrix();
-      this.#needsRender = true;
+    if (camera instanceof OrthographicCamera) {
+      const zoom = camera.zoom;
+      if (Math.abs(zoom - 1) > 1e-6) {
+        this.#zoomU.value = Math.min(
+          50,
+          Math.max(0.02, this.#zoomU.value / zoom),
+        );
+        camera.zoom = 1;
+        camera.updateProjectionMatrix();
+        this.#needsRender = true;
+      }
+    } else {
+      const distance = camera.position.length();
+      if (Math.abs(distance - this.#fitDistance) > 1e-4) {
+        this.#zoomU.value = Math.min(
+          50,
+          Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
+        );
+        camera.position.setLength(this.#fitDistance);
+        this.#needsRender = true;
+      }
     }
     if (!this.#needsRender || this.#disposed) return;
     this.#screen.renderPipeline.render();
@@ -447,18 +534,73 @@ export class BasicRenderer {
     this.#needsRender = true;
   };
 
-  #fitFrustum(aspect: number): void {
-    // Orthographic fit: the unit-sphere clip touches the tighter frustum axis
-    // (vertical for landscape, horizontal for portrait).
+  #viewportAspect(): number {
+    return this.#viewportHeight > 0
+      ? this.#viewportWidth / this.#viewportHeight
+      : 1;
+  }
+
+  /** Write the current projection into the camera (no fit). */
+  #applyProjection(aspect: number = this.#viewportAspect()): void {
     const camera = this.#camera;
-    const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
-    const halfWidth = halfHeight * aspect;
-    camera.left = -halfWidth;
-    camera.right = halfWidth;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.zoom = 1;
+    if (camera instanceof PerspectiveCamera) {
+      camera.fov = this.#fov;
+      camera.aspect = aspect;
+    } else {
+      // Orthographic: frustum sized so the unit clip touches the tight axis.
+      const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
+      const halfWidth = halfHeight * aspect;
+      camera.left = -halfWidth;
+      camera.right = halfWidth;
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.zoom = 1;
+    }
     camera.updateProjectionMatrix();
+  }
+
+  /** Move the camera so the unit-sphere clip is as large as possible. */
+  #applyFit(aspect: number = this.#viewportAspect()): void {
+    const camera = this.#camera;
+    if (camera instanceof PerspectiveCamera) {
+      // Sphere-tangent-to-view-cone distance, tight axis.
+      const halfFovY = (this.#fov * Math.PI) / 360;
+      const tanY = Math.tan(halfFovY);
+      const tanX = tanY * aspect;
+      const sinY = tanY / Math.hypot(1, tanY);
+      const sinX = tanX / Math.hypot(1, tanX);
+      this.#fitDistance = 1 / Math.min(sinY, sinX);
+      if (camera.position.lengthSq() === 0)
+        camera.position.set(0, 0, this.#fitDistance);
+      camera.position.setLength(this.#fitDistance);
+    } else {
+      // Orthographic framing is set by the frustum; keep a fixed plane.
+      this.#fitDistance = INITIAL_DISTANCE;
+      camera.position.setLength(INITIAL_DISTANCE);
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  /** Swap the camera object (projection type change) and rebind controls. */
+  #swapCamera(): void {
+    const rotation = this.getRotation();
+    const aspect = this.#viewportAspect();
+    this.#controls.dispose();
+    const camera =
+      this.#cameraType === CameraType.orthographic
+        ? new OrthographicCamera(-aspect, aspect, 1, -1, 0.01, 100)
+        : new PerspectiveCamera(this.#fov, aspect, 0.01, 100);
+    this.#camera = camera;
+    this.#screen.setCamera(camera);
+    this.#controls = new TrackballControls(
+      camera,
+      this.#screen.renderer.domElement,
+    );
+    this.#controls.target.set(0, 0, 0);
+    this.#controls.noPan = true;
+    this.#controls.addEventListener("change", this.#requestRender);
+    this.setRotation(rotation);
+    this.#controls.handleResize();
   }
 
   #applyAA(mode: AAMode): void {
@@ -507,7 +649,7 @@ export class BasicRenderer {
       ambient: this.#screen.ambient,
       tolerance: this.#toleranceU,
       maxIterations: MAX_ITERATIONS,
-      cameraType: CameraType.orthographic,
+      cameraType: this.#cameraType,
     });
   }
 }

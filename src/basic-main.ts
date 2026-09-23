@@ -161,6 +161,21 @@ opacityInput.addEventListener("input", () => {
   renderer.setBackColor([br, bg, bb, a]);
 });
 
+// --- camera fov (0 = orthographic) -----------------------------------------
+const fovInput = document.getElementById("fov") as HTMLInputElement;
+const fovVal = document.getElementById("fov-val")!;
+
+function syncFov(): void {
+  const fov = renderer.getCameraFov();
+  fovInput.value = String(fov);
+  fovVal.textContent = fov === 0 ? "ortho" : `${fov}°`;
+}
+fovInput.addEventListener("input", () => {
+  renderer.setCameraFov(Number(fovInput.value));
+  syncFov();
+});
+syncFov();
+
 // --- capture ----------------------------------------------------------------
 const captureButton = document.getElementById("capture") as HTMLButtonElement;
 

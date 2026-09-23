@@ -52,7 +52,7 @@ export { makeSignCounter } from "./intersect/isolate";
 export { makeBisector } from "./intersect/refine";
 export { gets, next, traverseIntervals } from "./intersect/traverse";
 export type { RootFinder, TraverseOpts } from "./intersect/traverse";
-export { buildRay, buildPerspectiveRay, buildOrthographicRay } from "./ray";
+export { buildRay } from "./ray";
 export type { BoxLocalRay } from "./ray";
 export { makeEvaluators } from "./evaluator";
 export type { SurfaceEvaluators } from "./evaluator";

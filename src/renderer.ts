@@ -29,6 +29,8 @@ import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
 import { CameraType } from "./rt/types";
 import type { MaterialParams } from "./rt/material";
 
+export { CameraType };
+
 /**
  * AA modes for the screen pipeline chains (`aaChains` below): `off` = raw
  * pass-through. One chain per mode; `setAA` hot-swaps the pipeline's
@@ -55,7 +57,10 @@ export interface ScreenRenderer {
   /** The render pipeline driving all on-screen output — loop/capture must call `renderPipeline.render()`, never `renderer.render()`. */
   renderPipeline: RenderPipeline;
   scene: Scene;
-  camera: PerspectiveCamera | OrthographicCamera;
+  /** The current scene camera (changes when {@link setCamera} is called). */
+  readonly camera: PerspectiveCamera | OrthographicCamera;
+  /** Replace the scene camera and rebuild the AA chains that bind it. */
+  setCamera(camera: PerspectiveCamera | OrthographicCamera): void;
   mesh: Mesh<BoxGeometry, Material>;
   /** Swap the AA output chain (value-level: pipeline outputNode assignment only). */
   setAA(mode: AAMode): void;
@@ -141,7 +146,7 @@ export async function createScreenRenderer(
   await renderer.init();
 
   const scene = new Scene();
-  const camera =
+  let camera: PerspectiveCamera | OrthographicCamera =
     opts.cameraType === CameraType.orthographic
       ? new OrthographicCamera(-1, 1, 1, -1, 0.01, 100)
       : new PerspectiveCamera(FOV, 1, 0.01, 100);
@@ -249,28 +254,39 @@ export async function createScreenRenderer(
   // wiring); deferred — see AGENTS.md.
   const renderPipeline = new RenderPipeline(renderer);
   renderPipeline.outputColorTransform = false;
-  const scenePass = pass(scene, camera);
-  const ssaaNode = ssaaPass(scene, camera);
-  ssaaNode.sampleLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
-  // HalfFloatType accumulation target (PassNode) makes the "unbiased" rounding
-  // trick a no-op in practice, and its unequal per-sample weights visibly
-  // fatten sub-pixel highlights. Equal weights keep them tight.
-  ssaaNode.unbiased = false;
-  const aaChains: Record<AAMode, Node> = {
-    [AAMode.off]: renderOutput(scenePass),
-    [AAMode.fxaa]: fxaa(renderOutput(scenePass)),
-    [AAMode.ssaa]: renderOutput(ssaaNode),
+  // Chains are rebuilt whenever the camera object changes (pass()/ssaaPass()
+  // bind the camera at construction).
+  let scenePass: ReturnType<typeof pass>;
+  let ssaaNode: ReturnType<typeof ssaaPass>;
+  let aaChains: Record<AAMode, Node>;
+  let aaMode: AAMode = AAMode.fxaa;
+  let ssaaLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
+
+  const rebuildChains = () => {
+    scenePass = pass(scene, camera);
+    ssaaNode = ssaaPass(scene, camera);
+    ssaaNode.sampleLevel = ssaaLevel;
+    // HalfFloatType accumulation target (PassNode) makes the "unbiased"
+    // rounding trick a no-op in practice, and its unequal per-sample weights
+    // visibly fatten sub-pixel highlights. Equal weights keep them tight.
+    ssaaNode.unbiased = false;
+    aaChains = {
+      [AAMode.off]: renderOutput(scenePass),
+      [AAMode.fxaa]: fxaa(renderOutput(scenePass)),
+      [AAMode.ssaa]: renderOutput(ssaaNode),
+    };
+    renderPipeline.outputNode = aaChains[aaMode];
+    renderPipeline.needsUpdate = true;
   };
-  let aaMode: AAMode = AAMode.off;
+  rebuildChains();
+
   const setAA = (mode: AAMode) => {
     if (mode === aaMode) return;
     aaMode = mode;
     renderPipeline.outputNode = aaChains[mode];
     renderPipeline.needsUpdate = true;
   };
-  setAA(AAMode.fxaa);
   // Interactive SSAA quality, adjustable from the UI (value-level).
-  let ssaaLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
   const setSSAASampleLevel = (level: number) => {
     ssaaLevel = Math.min(SSAA_SAMPLE_LEVEL_MAX, Math.max(0, Math.round(level)));
     ssaaNode.sampleLevel = ssaaLevel;
@@ -297,6 +313,13 @@ export async function createScreenRenderer(
     camera.updateProjectionMatrix();
   };
   resize();
+
+  /** Replace the scene camera and rebuild the AA chains that bind it. */
+  const setCamera = (next: PerspectiveCamera | OrthographicCamera) => {
+    camera = next;
+    rebuildChains();
+    resize();
+  };
 
   const capturePng = async (
     width: number,
@@ -383,7 +406,10 @@ export async function createScreenRenderer(
     renderer,
     renderPipeline,
     scene,
-    camera,
+    get camera() {
+      return camera;
+    },
+    setCamera,
     mesh,
     setAA,
     setSSAASampleLevel,
