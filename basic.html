@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TSL Surf — BasicRenderer</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #ffffff;
+      }
+      #app {
+        width: 100%;
+        height: 100%;
+      }
+      #panel {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 10;
+        width: min(560px, calc(100vw - 24px));
+        box-sizing: border-box;
+        padding: 10px 34px 10px 12px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.92);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+        font:
+          13px/1.45 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        color: #1a1a1a;
+      }
+      #panel label {
+        display: block;
+        margin-bottom: 4px;
+        color: #555;
+      }
+      #equation {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        font: inherit;
+      }
+      #message {
+        margin-top: 6px;
+        white-space: pre-wrap;
+        min-height: 1.2em;
+        color: #2a7;
+      }
+      #message.error {
+        color: #c0392b;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .row label {
+        display: inline;
+        margin: 0;
+        min-width: 84px;
+      }
+      input[type="color"] {
+        width: 44px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        background: none;
+      }
+      input[type="range"] {
+        flex: 1;
+      }
+      #opacity-val {
+        min-width: 3em;
+        text-align: right;
+        color: #555;
+      }
+      .param-val {
+        min-width: 3em;
+        text-align: right;
+        color: #555;
+      }
+      #capture {
+        padding: 6px 12px;
+        border: 1px solid #888;
+        border-radius: 4px;
+        background: #f3f3f3;
+        font: inherit;
+        cursor: pointer;
+      }
+      #capture:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #panel-close {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: none;
+        border-radius: 4px;
+        background: none;
+        color: #666;
+        font: 15px/1 inherit;
+        cursor: pointer;
+      }
+      #panel-close:hover {
+        background: rgba(0, 0, 0, 0.08);
+      }
+      #panel-open {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 10;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid #bbb;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.92);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+        color: #333;
+        font: 18px/1 inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="panel">
+      <button
+        id="panel-close"
+        type="button"
+        aria-label="close panel"
+        title="close"
+      >
+        ×
+      </button>
+      <label for="equation">surface equation — f(x, y, z) = 0</label>
+      <input id="equation" type="text" spellcheck="false" autocomplete="off" />
+      <div id="message"></div>
+      <div id="params"></div>
+      <div class="row">
+        <label for="front-color">front color</label>
+        <input id="front-color" type="color" />
+      </div>
+      <div class="row">
+        <label for="back-color">back color</label>
+        <input id="back-color" type="color" />
+      </div>
+      <div class="row">
+        <label for="opacity">opacity</label>
+        <input id="opacity" type="range" min="0" max="1" step="0.01" />
+        <span id="opacity-val"></span>
+      </div>
+      <div class="row">
+        <button id="capture" type="button">capture image</button>
+      </div>
+    </div>
+    <button
+      id="panel-open"
+      type="button"
+      aria-label="show panel"
+      title="show controls"
+      hidden
+    >
+      ✎
+    </button>
+    <script type="module" src="/src/basic-main.ts"></script>
+  </body>
+</html>
