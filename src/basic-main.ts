@@ -176,6 +176,32 @@ fovInput.addEventListener("input", () => {
 });
 syncFov();
 
+// --- background -------------------------------------------------------------
+const bgColorInput = document.getElementById("bg-color") as HTMLInputElement;
+const bgOpacityInput = document.getElementById(
+  "bg-opacity",
+) as HTMLInputElement;
+const bgOpacityVal = document.getElementById("bg-opacity-val")!;
+
+function syncBackground(): void {
+  const [r, g, b, a] = renderer.getBackground();
+  bgColorInput.value = linearRgbToHex(r, g, b);
+  bgOpacityInput.value = String(a);
+  bgOpacityVal.textContent = a.toFixed(2);
+}
+bgColorInput.addEventListener("input", () => {
+  const a = renderer.getBackground()[3];
+  const [r, g, b] = hexToLinearRgb(bgColorInput.value);
+  renderer.setBackground([r, g, b, a]);
+});
+bgOpacityInput.addEventListener("input", () => {
+  const a = Number(bgOpacityInput.value);
+  const [r, g, b] = renderer.getBackground();
+  renderer.setBackground([r, g, b, a]);
+  bgOpacityVal.textContent = a.toFixed(2);
+});
+syncBackground();
+
 // --- capture ----------------------------------------------------------------
 const captureButton = document.getElementById("capture") as HTMLButtonElement;
 

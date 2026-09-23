@@ -70,8 +70,8 @@ export interface BasicRendererOptions {
   rotation?: Quaternion4;
   /** Initial camera fov in degrees; 0 selects the orthographic camera. */
   fov?: number;
-  /** CSS color for the background; defaults to white. */
-  background?: string;
+  /** Background color+alpha (linear RGB, alpha in [0,1]); defaults to white. */
+  background?: RGBA;
 }
 
 /** Initial parameter value convention (matches the app's parameter panel). */
@@ -115,8 +115,8 @@ export class BasicRenderer {
   #viewportHeight = 1;
   /** Camera distance that makes the clip sphere touch the tight viewport axis. */
   #fitDistance = INITIAL_DISTANCE;
-  /** Background color; composited behind captures (canvas itself stays transparent). */
-  #background = "#ffffff";
+  /** Background color+alpha; alpha < 1 blends with the page behind the canvas. */
+  #background: RGBA = [1, 1, 1, 1];
 
   private constructor(
     options: BasicRendererOptions,
@@ -126,7 +126,7 @@ export class BasicRenderer {
     this.#screen = screen;
     this.#camera = screen.camera;
     this.#fov = Math.max(0, options.fov ?? 0);
-    this.#background = options.background ?? "#ffffff";
+    this.#background = options.background ?? [1, 1, 1, 1];
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     this.#materialParams = materialParams;
@@ -202,14 +202,8 @@ export class BasicRenderer {
     // Adapt the app's default rig to the initial scene (jsurf): same light
     // objects, value-level color/position edits — no shader rebuild.
     applyInitialLights(screen);
-    // Opaque background: the RenderPipeline fills the pass from the scene
-    // background (the renderer clear color alone does not).
-    const background = options.background ?? "#ffffff";
-    screen.scene.background = new Color(background);
-    screen.setBackground(background, 1);
-    container.style.background = background;
-
     const instance = new BasicRenderer(options, screen, materialParams);
+    instance.#applyBackground();
     instance.#rebuild(instance.#analyzed);
     instance.setSize(container.clientWidth, container.clientHeight);
     screen.renderer.setAnimationLoop(instance.#tick);
@@ -301,6 +295,23 @@ export class BasicRenderer {
     );
     this.#materialParams.setBackAlpha(color[3]);
     this.#requestRender();
+  }
+
+  // --- background -----------------------------------------------------------
+
+  /** Background as `[r, g, b, a]` (linear RGB, alpha in [0, 1]). */
+  getBackground(): RGBA {
+    return [
+      this.#background[0],
+      this.#background[1],
+      this.#background[2],
+      this.#background[3],
+    ];
+  }
+
+  setBackground(color: RGBA): void {
+    this.#background = [color[0], color[1], color[2], color[3]];
+    this.#applyBackground();
   }
 
   // --- view -----------------------------------------------------------------
@@ -472,7 +483,8 @@ export class BasicRenderer {
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = this.#background;
+    const [r, g, b] = this.#background;
+    ctx.fillStyle = new Color().setRGB(r, g, b).getStyle();
     ctx.fillRect(0, 0, size, size);
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
@@ -613,6 +625,27 @@ export class BasicRenderer {
     this.#aaMode = mode;
     this.#screen.setAA(mode as unknown as ScreenAAMode);
     if (mode === AAMode.ssaa) this.#screen.setSSAASampleLevel(this.#ssaaLevel);
+  }
+
+  /**
+   * Apply the background. Opaque uses `scene.background` (the pass fill);
+   * translucent clears to the color with alpha so the page blends through.
+   */
+  /**
+   * Apply the background. The render pipeline fills the frame from
+   * `scene.background` and ignores the clear color, so opacity is resolved
+   * here by blending the background color over the page base (white).
+   */
+  #applyBackground(): void {
+    const renderer = this.#screen.renderer;
+    const [r, g, b, a] = this.#background;
+    const alpha = Math.min(1, Math.max(0, a));
+    const base = new Color(1, 1, 1);
+    const color = base.lerp(new Color().setRGB(r, g, b), alpha);
+    this.#screen.scene.background = color;
+    renderer.setClearColor(color, 1);
+    renderer.domElement.style.backgroundColor = "";
+    this.#requestRender();
   }
 
   #rebuild(analyzed: AnalyzedSurface): void {
