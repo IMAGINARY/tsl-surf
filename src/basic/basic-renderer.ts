@@ -633,16 +633,19 @@ export class BasicRenderer {
    */
   /**
    * Apply the background. The render pipeline fills the frame from
-   * `scene.background` and ignores the clear color, so opacity is resolved
-   * here by blending the background color over the page base (white).
+   * `scene.background` (the clear color is ignored, and a `backgroundNode`
+   * loses alpha), so opacity is resolved here by blending the background
+   * color over the page base (white) and writing an opaque scene background.
    */
   #applyBackground(): void {
     const renderer = this.#screen.renderer;
     const [r, g, b, a] = this.#background;
     const alpha = Math.min(1, Math.max(0, a));
-    const base = new Color(1, 1, 1);
-    const color = base.lerp(new Color().setRGB(r, g, b), alpha);
+    const color = new Color(1, 1, 1).lerp(new Color().setRGB(r, g, b), alpha);
     this.#screen.scene.background = color;
+    (
+      this.#screen.scene as unknown as { backgroundNode: unknown }
+    ).backgroundNode = null;
     renderer.setClearColor(color, 1);
     renderer.domElement.style.backgroundColor = "";
     this.#requestRender();
