@@ -19,7 +19,13 @@ import type { MaterialParams } from "./rt/material";
 import { RendererBase, type RendererBaseDeps } from "./renderer-base";
 
 export { CameraType };
-export { AAMode, SSAA_SAMPLE_LEVEL_MAX } from "./types";
+export {
+  AAMode,
+  SSAA_SAMPLE_LEVEL_CAPTURE,
+  SSAA_SAMPLE_LEVEL_MAX,
+  toSSAALevel,
+} from "./types";
+export type { AAOptions, SSAALevel } from "./types";
 
 /** Async deps for {@link ScreenRenderer}: the shared base deps + scene content. */
 export interface ScreenRendererDeps {

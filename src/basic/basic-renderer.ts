@@ -24,12 +24,9 @@ import {
   buildSurfaceMaterial,
   type AnalyzedSurface,
 } from "./build";
-import {
-  AAMode,
-  type Quaternion4,
-  type RGBA,
-  type SetEquationResult,
-} from "./types";
+import { type Quaternion4, type RGBA, type SetEquationResult } from "./types";
+import { AAMode } from "../types";
+
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
 /** Bisection runtime-loop bound. */
@@ -205,7 +202,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls.noPan = true;
     this.#controls.addEventListener("change", this.#requestRender);
 
-    this.setAA(AAMode.fxaa);
+    this.setAA({ mode: AAMode.fxaa });
     this.setRotation(options.rotation);
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take

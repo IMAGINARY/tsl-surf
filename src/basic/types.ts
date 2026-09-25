@@ -5,9 +5,6 @@ import type { ErrorCode } from "../expression/errors";
  * signatures or return values — reveals that three.js is used internally.
  */
 
-export { AAMode, ImageFormat } from "../types";
-export type { CaptureOptions } from "../types";
-
 /** Straight RGBA color, components in [0, 1]. */
 export type RGBA = [number, number, number, number];
 

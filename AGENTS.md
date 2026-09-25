@@ -292,19 +292,20 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 camera)` for on-screen output — the pipeline owns the final quad pass; a
   direct renderer call bypasses AA and double-applies tone mapping state.
   The UI dropdown (`#antialias`) offers three AA modes, one output chain
-  each (`aaChains` in `renderer.ts`): **off** (raw
+  each (`aaChains` in `renderer-base.ts`): **off** (raw
   `renderOutput(scenePass)`), **FXAA** (`fxaa(renderOutput(scenePass))`,
   ~1× scene cost, the default), **SSAA** (`renderOutput(ssaaNode)`,
   `sampleLevel` from the UI slider — 2^level samples rendered
-  synchronously inside the single pipeline render). The loop calls
-  `setAA(aaSelect.value)` per gated render. `setAA(mode)` and
-  `setSSAASampleLevel(level)` are value-level (an outputNode swap / a node
-  property read per render in `updateBefore`); all chains end in
-  `renderOutput` and the pipeline keeps `outputColorTransform = false`
+  synchronously inside the single pipeline render). AA state is a single
+  immutable `AAOptions` (`{mode}` or `{mode: ssaa, level}`): `getAA()` returns
+  a copy, `setAA(options)` is value-level (an outputNode swap on mode change /
+  a `sampleLevel` write on level change, read per render in `updateBefore`).
+  The UI change handlers call `setAA`; the render loop does not. All chains end
+  in `renderOutput` and the pipeline keeps `outputColorTransform = false`
   because FXAA requires sRGB input — do not "fix" that asymmetry.
-  `capture` (shared `RendererBase` in `renderer-base.ts`) bumps the same SSAA
-  node to `sampleLevel = 4` (16 samples) for export, then restores the slider
-  level. The SSAA chain uses stock `ssaaPass()` with `unbiased` disabled (its
+  `capture` (shared `RendererBase` in `renderer-base.ts`) applies the requested
+  `AAOptions` (the app defaults it to SSAA level `SSAA_SAMPLE_LEVEL_CAPTURE`,
+  4 → 16 samples), then restores the prior options. The SSAA chain uses stock `ssaaPass()` with `unbiased` disabled (its
   unequal per-sample weights fatten sub-pixel highlights).
   `antialias` on the WebGPURenderer is **off**: MSAA only smooths triangle
   edges, never the ray-traced surface, and its 4× depth buffer breaks

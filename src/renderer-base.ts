@@ -13,14 +13,27 @@ import { CameraType } from "./rt/types";
 import {
   AAMode,
   ImageFormat,
-  SSAA_SAMPLE_LEVEL_CAPTURE,
-  SSAA_SAMPLE_LEVEL_DEFAULT,
-  SSAA_SAMPLE_LEVEL_MAX,
+  type AAOptions,
   type CaptureOptions,
 } from "./types";
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 export const DEFAULT_FOV = 90;
+
+/** Structural copy of an {@link AAOptions}; keeps internals immutable. */
+function cloneAA(aa: AAOptions): AAOptions {
+  if (aa.mode === AAMode.ssaa) return { mode: AAMode.ssaa, level: aa.level };
+  if (aa.mode === AAMode.off) return { mode: AAMode.off };
+  return { mode: AAMode.fxaa };
+}
+
+/** True when two {@link AAOptions} select the same chain and sample level. */
+function sameAA(a: AAOptions, b: AAOptions): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === AAMode.ssaa && b.mode === AAMode.ssaa)
+    return a.level === b.level;
+  return true;
+}
 
 /** Dependencies produced by `prepareDeps` and consumed by the constructor. */
 export interface RendererBaseDeps {
@@ -46,8 +59,7 @@ export abstract class RendererBase {
 
   #ssaaNode!: ReturnType<typeof ssaaPass>;
   #aaChains!: Record<AAMode, Node>;
-  #aaMode: AAMode = AAMode.fxaa;
-  #ssaaLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
+  #aa: AAOptions = { mode: AAMode.fxaa };
   #disposed = false;
 
   /** Background color (linear working space); `scene.background` stays null so alpha survives. */
@@ -104,25 +116,26 @@ export abstract class RendererBase {
     this.#rebuildChains();
   }
 
-  /** Swap the AA output chain (value-level: pipeline outputNode assignment). */
-  setAA(mode: AAMode): void {
-    if (mode === this.#aaMode) return;
-    this.#aaMode = mode;
-    this.renderPipeline.outputNode = this.#aaChains[mode];
-    this.renderPipeline.needsUpdate = true;
+  /** Current AA options (a copy; mutating it does not affect the renderer). */
+  getAA(): AAOptions {
+    return cloneAA(this.#aa);
   }
 
   /**
-   * Set the interactive SSAA sample level (2^level samples per frame,
-   * clamped to [0, SSAA_SAMPLE_LEVEL_MAX]). Value-level: sampleLevel is read
-   * per render in updateBefore, so no rebuild and no pipeline swap.
+   * Set the AA options. Value-level: swaps the pipeline output chain when the
+   * mode changes, and updates the SSAA node's sampleLevel when the level
+   * changes — no rebuild.
    */
-  setSSAASampleLevel(level: number): void {
-    this.#ssaaLevel = Math.min(
-      SSAA_SAMPLE_LEVEL_MAX,
-      Math.max(0, Math.round(level)),
-    );
-    this.#ssaaNode.sampleLevel = this.#ssaaLevel;
+  setAA(options: AAOptions): void {
+    const prev = this.#aa;
+    if (sameAA(options, prev)) return;
+    const next = cloneAA(options);
+    this.#aa = next;
+    if (next.mode === AAMode.ssaa) this.#ssaaNode.sampleLevel = next.level;
+    if (next.mode !== prev.mode) {
+      this.renderPipeline.outputNode = this.#aaChains[next.mode];
+      this.renderPipeline.needsUpdate = true;
+    }
   }
 
   /** Resize the drawing buffer (CSS sizing is the caller's concern). */
@@ -204,11 +217,10 @@ export abstract class RendererBase {
     this.renderer.getSize(viewport);
     const width = Math.max(1, Math.round(options.width ?? viewport.width));
     const height = Math.max(1, Math.round(options.height ?? viewport.height));
-    const mode = options.antiAliasing?.type ?? AAMode.fxaa;
-    const level = options.antiAliasing?.level ?? SSAA_SAMPLE_LEVEL_CAPTURE;
+    const aa = options.antiAliasing ?? { mode: AAMode.fxaa };
 
     const restoreShape = this.reshapeForCapture(width, height);
-    const raw = await this.renderCapture(width, height, mode, level);
+    const raw = await this.renderCapture(width, height, aa);
     restoreShape();
     // Re-render the true view once the capture camera shape is restored.
     this.renderFrame();
@@ -225,18 +237,15 @@ export abstract class RendererBase {
   protected async renderCapture(
     width: number,
     height: number,
-    mode: AAMode,
-    level: number,
+    aa: AAOptions,
   ): Promise<Blob> {
     const prevSize = new Vector2();
     this.renderer.getSize(prevSize);
     const prevRatio = this.renderer.getPixelRatio();
-    const prevMode = this.#aaMode;
-    const prevLevel = this.#ssaaLevel;
+    const prevAA = this.getAA();
 
     this.renderer.setDrawingBufferSize(width, height, 1);
-    if (mode === AAMode.ssaa) this.setSSAASampleLevel(level);
-    this.setAA(mode);
+    this.setAA(aa);
     this.renderFrame();
 
     const raw = await new Promise<Blob>((resolve, reject) => {
@@ -251,9 +260,7 @@ export abstract class RendererBase {
       prevSize.height,
       prevRatio,
     );
-    this.#ssaaLevel = prevLevel;
-    this.#ssaaNode.sampleLevel = prevLevel;
-    this.setAA(prevMode);
+    this.setAA(prevAA);
     return raw;
   }
 
@@ -299,7 +306,8 @@ export abstract class RendererBase {
     const scenePass = pass(this.scene, this._camera);
     const sceneTexture = scenePass.getTextureNode();
     this.#ssaaNode = ssaaPass(this.scene, this._camera);
-    this.#ssaaNode.sampleLevel = this.#ssaaLevel;
+    if (this.#aa.mode === AAMode.ssaa)
+      this.#ssaaNode.sampleLevel = this.#aa.level;
     // HalfFloatType accumulation (PassNode) makes three's "unbiased" rounding
     // trick a no-op in practice, and its unequal per-sample weights visibly
     // fatten sub-pixel highlights. Equal weights keep them tight.
@@ -314,7 +322,7 @@ export abstract class RendererBase {
       [AAMode.fxaa]: renderOutput(fxaa(sceneTexture)),
       [AAMode.ssaa]: renderOutput(this.#ssaaNode),
     };
-    this.renderPipeline.outputNode = this.#aaChains[this.#aaMode];
+    this.renderPipeline.outputNode = this.#aaChains[this.#aa.mode];
     this.renderPipeline.needsUpdate = true;
   }
 }

@@ -14,22 +14,65 @@ export enum AAMode {
   ssaa = "ssaa",
 }
 
+export function isAAMode(m: unknown): m is AAMode {
+  // @ts-expect-error TS2345: Argument of type number is not assignable to parameter of type AAMode
+  return Object.values(AAMode).includes(m);
+}
+
+/**
+ * Valid SSAA sample levels: 2^level samples per pixel. three's SSAAPassNode has
+ * no jitter table beyond 5, so larger levels are meaningless.
+ */
+export const SSAALevels = [0, 1, 2, 3, 4, 5] as const;
+export type SSAALevel = (typeof SSAALevels)[number];
+
+export function isSSAALevel(l: unknown): l is SSAALevel {
+  // @ts-expect-error TS2345: Argument of type number is not assignable to parameter of type 0 | 1 | 2 | 3 | 4 | 5
+  return typeof l === "number" ? SSAALevels.includes(l) : false;
+}
+
+/** Initial interactive SSAA sample level; 2^level samples per frame. */
+export const SSAA_SAMPLE_LEVEL_DEFAULT: SSAALevel = 2;
+/** SSAA sample level used when a capture requests SSAA without a level. */
+export const SSAA_SAMPLE_LEVEL_CAPTURE: SSAALevel = 4;
+
+/**
+ * Min level supported by three's SSAAPassNode (see its `_JitterVectors`).
+ */
+export const SSAA_SAMPLE_LEVEL_MIN: SSAALevel = Math.min(
+  ...SSAALevels,
+) as SSAALevel;
+
+/**
+ * Max level supported by three's SSAAPassNode (see its `_JitterVectors`).
+ */
+export const SSAA_SAMPLE_LEVEL_MAX: SSAALevel = Math.max(
+  ...SSAALevels,
+) as SSAALevel;
+
+/** Clamp an arbitrary number to a valid {@link SSAALevel}. */
+export function toSSAALevel(value: number): SSAALevel {
+  const level = Math.min(
+    SSAA_SAMPLE_LEVEL_MAX,
+    Math.max(SSAA_SAMPLE_LEVEL_MIN, Math.round(value)),
+  );
+  return level as SSAALevel;
+}
+
+/**
+ * Anti-aliasing selection. `ssaa` carries the sample level; the other modes
+ * ignore it.
+ */
+export type AAOptions =
+  | { mode: AAMode.off }
+  | { mode: AAMode.fxaa }
+  | { mode: AAMode.ssaa; level: SSAALevel };
+
 /** Image formats accepted by `capture`. */
 export enum ImageFormat {
   png = "image/png",
   webp = "image/webp",
 }
-
-/** Initial interactive SSAA sample level; 2^level samples per frame. */
-export const SSAA_SAMPLE_LEVEL_DEFAULT = 2;
-/** SSAA sample level used when a capture requests SSAA without a level. */
-export const SSAA_SAMPLE_LEVEL_CAPTURE = 4;
-/**
- * three's SSAAPassNode has no 64-offset jitter table — sampleLevel clamps to 5
- * (32 samples, see its `_JitterVectors[min(sampleLevel, 5)]`). The UI slider
- * range must respect this.
- */
-export const SSAA_SAMPLE_LEVEL_MAX = 5;
 
 /** Options for `RendererBase.capture`. */
 export interface CaptureOptions {
@@ -38,11 +81,10 @@ export interface CaptureOptions {
   /** Output height in pixels; defaults to the current viewport height. */
   height?: number;
   /**
-   * Anti-aliasing for this capture. `ssaa` honors `level` (2^level samples,
-   * clamped to the renderer's maximum); the other modes ignore it. Defaults
-   * to `{ type: AAMode.fxaa }`.
+   * Anti-aliasing for this capture. `ssaa` honors its `level` (2^level
+   * samples); the other modes ignore it. Defaults to `{ mode: AAMode.fxaa }`.
    */
-  antiAliasing?: { type: AAMode; level?: number };
+  antiAliasing?: AAOptions;
   /**
    * Output format. `quality` (0–1) applies to lossy formats (webp). Defaults
    * to `{ type: ImageFormat.png }`.

@@ -6,9 +6,7 @@
 export { BasicRenderer } from "./basic-renderer";
 export type { BasicRendererOptions } from "./basic-renderer";
 export { BasicUI } from "./basic-ui";
-export { AAMode, ImageFormat } from "./types";
 export type {
-  CaptureOptions,
   Quaternion4,
   RGBA,
   SetEquationFailure,

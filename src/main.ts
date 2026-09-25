@@ -18,10 +18,18 @@ import {
   type SurfaceSpec,
 } from "./surface-spec";
 import { SurfaceRow } from "./surface-row";
-import { AAMode, SSAA_SAMPLE_LEVEL_MAX, ScreenRenderer } from "./renderer";
+import {
+  AAMode,
+  SSAA_SAMPLE_LEVEL_CAPTURE,
+  SSAA_SAMPLE_LEVEL_MAX,
+  toSSAALevel,
+  type AAOptions,
+  ScreenRenderer,
+} from "./renderer";
 import { ParameterPanel } from "./ui";
 import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
+import { isAAMode } from "./types";
 
 // Surface bootstrap errors for headless verification / debugging.
 window.addEventListener("error", (e) => {
@@ -664,6 +672,17 @@ applyBenchmarkMode();
 // mode swaps the pipeline's outputNode chain, the level mutates the SSAA
 // node's sampleLevel — no rebuild. The slider only matters in SSAA mode,
 // so it disables otherwise.
+/** Current AA selection from the mode dropdown + SSAA slider. */
+function currentAA(): AAOptions {
+  const modeString = aaSelect.value;
+  const mode = isAAMode(modeString) ? modeString : AAMode.off;
+  if (mode === AAMode.ssaa) {
+    const level = toSSAALevel(Number(ssaaLevelInput.value));
+    return { mode, level };
+  } else {
+    return { mode };
+  }
+}
 function ssaaLevelText(): string {
   const level = Number(ssaaLevelInput.value);
   return `${level} (${Math.pow(2, level)} samples)`;
@@ -674,19 +693,20 @@ function applyAAUIState(): void {
 }
 aaSelect.addEventListener("change", () => {
   applyAAUIState();
+  screen.setAA(currentAA());
   requestRender();
 });
 ssaaLevelInput.max = String(SSAA_SAMPLE_LEVEL_MAX);
 ssaaLevelInput.addEventListener("input", () => {
-  const level = Math.round(Number(ssaaLevelInput.value));
+  const level = toSSAALevel(Number(ssaaLevelInput.value));
   ssaaLevelInput.value = String(level);
   ssaaLevelVal.textContent = ssaaLevelText();
-  screen.setSSAASampleLevel(level);
+  screen.setAA(currentAA());
   requestRender();
 });
 ssaaLevelVal.textContent = ssaaLevelText();
 applyAAUIState();
-screen.setSSAASampleLevel(Number(ssaaLevelInput.value));
+screen.setAA(currentAA());
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
@@ -913,11 +933,13 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
     try {
       const w = Math.max(1, Math.round(Number(capWidthInput!.value) || 512));
       const h = Math.max(1, Math.round(Number(capHeightInput!.value) || 512));
-      const ssaaLevel = capSSAAInput ? Number(capSSAAInput.value) : undefined;
+      const ssaaLevel = capSSAAInput
+        ? toSSAALevel(Number(capSSAAInput.value))
+        : SSAA_SAMPLE_LEVEL_CAPTURE;
       const pngBlob = await screen.capture({
         width: w,
         height: h,
-        antiAliasing: { type: AAMode.ssaa, level: ssaaLevel },
+        antiAliasing: { mode: AAMode.ssaa, level: ssaaLevel },
       });
       callback(pngBlob);
       showError(null);
@@ -987,8 +1009,6 @@ screen.renderer.setAnimationLoop(() => {
   if (!needsRender && !benchmarkInput.checked) return;
 
   stats.begin();
-  const aaMode = aaSelect.value as AAMode;
-  screen.setAA(aaMode);
   screen.renderPipeline.render();
   stats.end();
   document.documentElement.dataset.status = "rendered";

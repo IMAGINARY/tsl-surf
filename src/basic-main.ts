@@ -1,5 +1,6 @@
-import { AAMode, ImageFormat, BasicUI } from "./basic";
+import { BasicUI } from "./basic";
 import type { SetEquationResult } from "./basic";
+import { AAMode, ImageFormat } from "./types";
 
 // Bootstrap errors surface for headless verification / debugging, mirroring
 // the app's `main.ts` hook.
@@ -214,7 +215,7 @@ captureButton.addEventListener("click", async () => {
     const blob = await renderer.capture({
       width: 1024,
       height: 1024,
-      antiAliasing: { type: AAMode.ssaa, level: 4 },
+      antiAliasing: { mode: AAMode.ssaa, level: 4 },
       format: { type: ImageFormat.png },
     });
     const url = URL.createObjectURL(blob);
@@ -254,7 +255,7 @@ window.captureBasic = (
   renderer.capture({
     width: size,
     height: size,
-    antiAliasing: { type: mode, level: 4 },
+    antiAliasing: { mode, level: 4 },
     format: { type: format, quality: 0.92 },
   });
 
