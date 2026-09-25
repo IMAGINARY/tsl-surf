@@ -59,6 +59,11 @@ const TOLERANCE = 1e-4;
 /** Initial camera distance before the first `setSize` fit. */
 const INITIAL_DISTANCE = 2;
 
+/** Exclusive upper bound of the perspective fov, in degrees (180° is degenerate). */
+const MAX_FOV = 180;
+/** Margin kept below {@link MAX_FOV} so the fitted camera stays off the clip sphere. */
+const FOV_EPSILON = 1e-3;
+
 /** jsurf` enabled lights 0,1,2 as world-space directions with intensities folded into the color. */
 const DIRECTIONAL_LIGHTS: {
   dir: [number, number, number];
@@ -86,7 +91,7 @@ export interface BasicRendererOptions {
   opacity: number;
   bgColor: Color;
   bgOpacity: number;
-  /** Camera fov in degrees; 0 selects the orthographic camera. */
+  /** Camera fov in degrees in `[0, 180)`; 0 selects the orthographic camera. */
   fov: number;
   zoom: number;
   rotation: Quaternion;
@@ -131,6 +136,12 @@ interface BasicRendererDeps {
 /** Initial parameter value convention (matches the app's parameter panel). */
 function defaultParameterValue(name: string): number {
   return name === "a" ? 1 : 0.5;
+}
+
+/** Clamp a fov to the supported `[0, 180)` range; non-finite input falls back to 0. */
+function clampFov(fov: number): number {
+  if (!Number.isFinite(fov)) return 0;
+  return Math.min(Math.max(0, fov), MAX_FOV - FOV_EPSILON);
 }
 
 /**
@@ -200,7 +211,7 @@ export class BasicRenderer extends RendererBase {
     const { container } = superDeps;
 
     this.#materialParams = materialParams;
-    this.#fov = Math.max(0, options.fov);
+    this.#fov = clampFov(options.fov);
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     if (this.#cameraType !== CameraType.perspective)
@@ -431,18 +442,26 @@ export class BasicRenderer extends RendererBase {
     this.#requestRender();
   }
 
-  /** Camera vertical field of view in degrees; 0 means orthographic. */
+  /** Camera vertical field of view in degrees in `[0, 180)`; 0 means orthographic. */
   getCameraFov(): number {
     return this.#fov;
   }
 
   /**
-   * Set the camera field of view. A value of 0 switches to an orthographic
-   * camera; a positive value switches to (or updates) a perspective camera.
-   * The clip sphere stays as large as possible: the camera is refitted.
+   * Set the camera field of view, clamped to `[0, 180)`. A value of 0 switches
+   * to an orthographic camera; a positive value switches to (or updates) a
+   * perspective camera. The clip sphere stays as large as possible: the camera
+   * is refitted to a distance of `1 / sin(fov / 2)`.
+   *
+   * As fov approaches 180° that distance approaches the unit clip sphere (the
+   * scene bound). Two consequences: the viewport corners subtend a slightly
+   * wider angle than the edge midpoints, so at extreme fov they look past the
+   * sphere and show background wedges; and a surface lying exactly on the clip
+   * sphere is numerically degenerate at any fov. Keep surfaces strictly inside
+   * the clip.
    */
   setCameraFov(fov: number): void {
-    const next = Math.max(0, fov);
+    const next = clampFov(fov);
     const nextType =
       next > 0 ? CameraType.perspective : CameraType.orthographic;
     this.#fov = next;
