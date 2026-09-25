@@ -74,20 +74,33 @@ export enum ImageFormat {
   webp = "image/webp",
 }
 
-/** Options for `RendererBase.capture`. */
+export function isImageFormat(value: unknown): value is ImageFormat {
+  return (
+    // @ts-expect-error TS2345: Argument of type string is not assignable to parameter of type ImageFormat
+    typeof value === "string" && Object.values(ImageFormat).includes(value)
+  );
+}
+
+export type ImageFormatOptions =
+  { type: ImageFormat.png } | { type: ImageFormat.webp; quality: number };
+
+/**
+ * Options for `RendererBase.capture`. Every field is required: the caller
+ * specifies the output dimensions, anti-aliasing and format explicitly.
+ */
 export interface CaptureOptions {
-  /** Output width in pixels; defaults to the current viewport width. */
-  width?: number;
-  /** Output height in pixels; defaults to the current viewport height. */
-  height?: number;
+  /** Output width in pixels. */
+  width: number;
+  /** Output height in pixels. */
+  height: number;
   /**
    * Anti-aliasing for this capture. `ssaa` honors its `level` (2^level
-   * samples); the other modes ignore it. Defaults to `{ mode: AAMode.fxaa }`.
+   * samples); the other modes ignore it.
    */
-  antiAliasing?: AAOptions;
+  antiAliasing: AAOptions;
   /**
-   * Output format. `quality` (0–1) applies to lossy formats (webp). Defaults
-   * to `{ type: ImageFormat.png }`.
+   * Output format. `quality` (0–1) applies to the lossy `webp` variant; `png`
+   * is lossless and carries no quality.
    */
-  format?: { type: ImageFormat; quality?: number };
+  format: ImageFormatOptions;
 }

@@ -29,7 +29,7 @@ import {
 import { ParameterPanel } from "./ui";
 import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
-import { isAAMode } from "./types";
+import { ImageFormat, isAAMode } from "./types";
 
 // Surface bootstrap errors for headless verification / debugging.
 window.addEventListener("error", (e) => {
@@ -940,6 +940,7 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
         width: w,
         height: h,
         antiAliasing: { mode: AAMode.ssaa, level: ssaaLevel },
+        format: { type: ImageFormat.png },
       });
       callback(pngBlob);
       showError(null);

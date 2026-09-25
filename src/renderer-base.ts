@@ -208,16 +208,14 @@ export abstract class RendererBase {
   }
 
   /**
-   * Render a capture and return it as a blob. Dimensions default to the
-   * current viewport. Subclasses reshape the camera (`reshapeForCapture`) and
-   * may post-process (`encodeCapture`).
+   * Render a capture at the given dimensions and return it as a blob.
+   * Subclasses reshape the camera (`reshapeForCapture`) and may post-process
+   * (`encodeCapture`).
    */
-  async capture(options: CaptureOptions = {}): Promise<Blob> {
-    const viewport = new Vector2();
-    this.renderer.getSize(viewport);
-    const width = Math.max(1, Math.round(options.width ?? viewport.width));
-    const height = Math.max(1, Math.round(options.height ?? viewport.height));
-    const aa = options.antiAliasing ?? { mode: AAMode.fxaa };
+  async capture(options: CaptureOptions): Promise<Blob> {
+    const width = Math.max(1, Math.round(options.width));
+    const height = Math.max(1, Math.round(options.height));
+    const aa = options.antiAliasing;
 
     const restoreShape = this.reshapeForCapture(width, height);
     const raw = await this.renderCapture(width, height, aa);
@@ -274,9 +272,9 @@ export abstract class RendererBase {
     height: number,
     options: CaptureOptions,
   ): Promise<Blob> {
-    const format = options.format?.type ?? ImageFormat.png;
-    const quality = options.format?.quality;
-    if (format === ImageFormat.png && quality === undefined) return raw;
+    // PNG is lossless: the raw capture is already a PNG, so pass it through.
+    if (options.format.type === ImageFormat.png) return raw;
+    const quality = options.format.quality;
 
     const bitmap = await createImageBitmap(raw);
     const canvas = document.createElement("canvas");
@@ -287,7 +285,7 @@ export abstract class RendererBase {
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error("capture encoding failed"))),
-        format,
+        ImageFormat.webp,
         quality,
       );
     });
