@@ -22,7 +22,7 @@ import {
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 export const DEFAULT_FOV = 90;
 
-/** Dependencies produced by `createAsyncDeps` and consumed by the constructor. */
+/** Dependencies produced by `prepareDeps` and consumed by the constructor. */
 export interface RendererBaseDeps {
   container: HTMLElement;
   /** Already `init()`-ed WebGPU renderer. */
@@ -34,7 +34,7 @@ export interface RendererBaseDeps {
 /**
  * Shared renderer core: WebGPU renderer, scene, camera, and the AA
  * `RenderPipeline`. Construction is deferred — subclasses implement
- * `createAsyncDeps` (which creates and awaits the async deps) and a
+ * `prepareDeps` (which creates and awaits the async deps) and a
  * constructor that takes exactly those deps; callers use the inherited
  * `create()`. Concrete scene content (mesh, lights, overlays) belongs to
  * subclasses.
@@ -56,7 +56,7 @@ export abstract class RendererBase {
    * Create and await every object required to construct the renderer
    * synchronously. Subclasses narrow the argument list.
    */
-  protected static async createAsyncDeps(
+  protected static async prepareDeps(
     ...args: any[]
   ): Promise<RendererBaseDeps> {
     const [container] = args as [HTMLElement];
@@ -90,16 +90,16 @@ export abstract class RendererBase {
     this.#rebuildChains();
   }
 
-  /** Await `createAsyncDeps` and construct `this` (the concrete subclass). */
+  /** Await `prepareDeps` and construct `this` (the concrete subclass). */
   static async create<T extends RendererBase>(
     this: { prototype: T },
     ...args: any[]
   ): Promise<T> {
     const ctor = this as unknown as {
-      createAsyncDeps(...a: any[]): Promise<any>;
+      prepareDeps(...a: any[]): Promise<any>;
       new (deps: any): T;
     };
-    return new ctor(await ctor.createAsyncDeps(...args));
+    return new ctor(await ctor.prepareDeps(...args));
   }
 
   /** The current scene camera (changes when `setCamera` is called). */

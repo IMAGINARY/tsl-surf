@@ -133,11 +133,11 @@ export class BasicRenderer extends RendererBase {
   /** Background color+alpha; alpha < 1 blends with the page behind the canvas. */
   #background: RGBA = [1, 1, 1, 1];
 
-  protected static async createAsyncDeps(
+  protected static async prepareDeps(
     container: HTMLElement,
     options: Partial<BasicRendererOptions> = {},
   ): Promise<BasicRendererDeps> {
-    const base = await super.createAsyncDeps(container);
+    const base = await super.prepareDeps(container);
     const optionsWithDefault: BasicRendererOptions = {
       ...DEFAULT_BASIC_RENDERER_OPTIONS,
       ...options,

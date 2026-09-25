@@ -55,13 +55,13 @@ export class ScreenRenderer extends RendererBase {
   #bgColor = new Color(0xffffff);
   #bgAlpha = 0;
 
-  protected static async createAsyncDeps(
+  protected static async prepareDeps(
     container: HTMLElement,
     initialMaterial: Material,
     materialParams: MaterialParams,
     opts: { cameraType?: CameraType } = {},
   ): Promise<ScreenRendererDeps> {
-    const base = await super.createAsyncDeps(container);
+    const base = await super.prepareDeps(container);
     return {
       ...base,
       cameraType: opts.cameraType,
