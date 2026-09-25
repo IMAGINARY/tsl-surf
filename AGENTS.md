@@ -300,7 +300,11 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   immutable `AAOptions` (`{mode}` or `{mode: ssaa, level}`): `getAA()` returns
   a copy, `setAA(options)` is value-level (an outputNode swap on mode change /
   a `sampleLevel` write on level change, read per render in `updateBefore`).
-  The UI change handlers call `setAA`; the render loop does not. All chains end
+  The UI change handlers call `setAA`; the render loop does not. `setCamera`
+  is value-level too: the AA pass nodes read their `camera` reference per
+  frame (`updateBefore`), so swapping the camera writes the two pass-node
+  camera refs — `buildAAPasses` runs once and never rebuilds on a camera
+  change. All chains end
   in `renderOutput` and the pipeline keeps `outputColorTransform = false`
   because FXAA requires sRGB input — do not "fix" that asymmetry.
   `capture` (shared `RendererBase` in `renderer-base.ts`) applies the requested

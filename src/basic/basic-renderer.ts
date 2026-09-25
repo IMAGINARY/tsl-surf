@@ -244,7 +244,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls.noPan = true;
     this.#controls.addEventListener("change", this.#requestRender);
 
-    this.setAA({ mode: AAMode.fxaa });
+    this.setAntiAliasing({ mode: AAMode.fxaa });
     this.setRotation(options.rotation);
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take

@@ -693,7 +693,7 @@ function applyAAUIState(): void {
 }
 aaSelect.addEventListener("change", () => {
   applyAAUIState();
-  screen.setAA(currentAA());
+  screen.setAntiAliasing(currentAA());
   requestRender();
 });
 ssaaLevelInput.max = String(SSAA_SAMPLE_LEVEL_MAX);
@@ -701,12 +701,12 @@ ssaaLevelInput.addEventListener("input", () => {
   const level = toSSAALevel(Number(ssaaLevelInput.value));
   ssaaLevelInput.value = String(level);
   ssaaLevelVal.textContent = ssaaLevelText();
-  screen.setAA(currentAA());
+  screen.setAntiAliasing(currentAA());
   requestRender();
 });
 ssaaLevelVal.textContent = ssaaLevelText();
 applyAAUIState();
-screen.setAA(currentAA());
+screen.setAntiAliasing(currentAA());
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy

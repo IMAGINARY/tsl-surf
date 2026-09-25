@@ -5,7 +5,12 @@ import {
   Scene,
   Vector2,
 } from "three";
-import { RenderPipeline, WebGPURenderer, type Node } from "three/webgpu";
+import {
+  RenderPipeline,
+  WebGPURenderer,
+  type Node,
+  type PassNode,
+} from "three/webgpu";
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
@@ -30,6 +35,13 @@ function sameAA(a: AAOptions, b: AAOptions): boolean {
   return true;
 }
 
+/** Pass nodes and per-mode output chains produced by `buildAAPasses`. */
+interface AAPassSet {
+  scenePass: PassNode;
+  ssaaNode: ReturnType<typeof ssaaPass>;
+  byMode: Record<AAMode, Node>;
+}
+
 /** Dependencies produced by `prepareDeps` and consumed by the constructor. */
 export interface RendererBaseDeps {
   container: HTMLElement;
@@ -52,8 +64,7 @@ export abstract class RendererBase {
   readonly scene: Scene;
   protected _camera: PerspectiveCamera | OrthographicCamera;
 
-  #ssaaNode!: ReturnType<typeof ssaaPass>;
-  #aaChains!: Record<AAMode, Node>;
+  #aaSet!: AAPassSet;
   #aa: AAOptions = { mode: AAMode.fxaa };
   #disposed = false;
 
@@ -92,7 +103,8 @@ export abstract class RendererBase {
     // color transform stays off.
     this.renderPipeline = new RenderPipeline(this.renderer);
     this.renderPipeline.outputColorTransform = false;
-    this.#rebuildChains();
+    this.#aaSet = RendererBase.buildAAPasses(this.scene, this._camera);
+    this.#applyOutputChain();
   }
 
   /** The current scene camera (changes when `setCamera` is called). */
@@ -104,14 +116,18 @@ export abstract class RendererBase {
     return this.#disposed;
   }
 
-  /** Replace the scene camera and rebuild the AA chains that bind it. */
+  /**
+   * Replace the scene camera. Value-level: the AA pass nodes read their
+   * `camera` reference every frame, so no chain rebuild is needed.
+   */
   setCamera(camera: PerspectiveCamera | OrthographicCamera): void {
     this._camera = camera;
-    this.#rebuildChains();
+    this.#aaSet.scenePass.camera = camera;
+    this.#aaSet.ssaaNode.camera = camera;
   }
 
   /** Current AA options (a copy; mutating it does not affect the renderer). */
-  getAA(): AAOptions {
+  getAntiAliasing(): AAOptions {
     return cloneAA(this.#aa);
   }
 
@@ -120,16 +136,14 @@ export abstract class RendererBase {
    * mode changes, and updates the SSAA node's sampleLevel when the level
    * changes — no rebuild.
    */
-  setAA(options: AAOptions): void {
+  setAntiAliasing(options: AAOptions): void {
     const prev = this.#aa;
     if (sameAA(options, prev)) return;
     const next = cloneAA(options);
     this.#aa = next;
-    if (next.mode === AAMode.ssaa) this.#ssaaNode.sampleLevel = next.level;
-    if (next.mode !== prev.mode) {
-      this.renderPipeline.outputNode = this.#aaChains[next.mode];
-      this.renderPipeline.needsUpdate = true;
-    }
+    if (next.mode === AAMode.ssaa)
+      this.#aaSet.ssaaNode.sampleLevel = next.level;
+    if (next.mode !== prev.mode) this.#applyOutputChain();
   }
 
   /** Resize the drawing buffer (CSS sizing is the caller's concern). */
@@ -216,11 +230,11 @@ export abstract class RendererBase {
     const prevSize = new Vector2();
     this.renderer.getSize(prevSize);
     const prevRatio = this.renderer.getPixelRatio();
-    const prevAA = this.getAA();
+    const prevAA = this.getAntiAliasing();
 
     const restoreShape = this.reshapeForCapture(width, height);
     this.renderer.setDrawingBufferSize(width, height, 1);
-    this.setAA(aa);
+    this.setAntiAliasing(aa);
     this.renderFrame();
 
     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -237,7 +251,7 @@ export abstract class RendererBase {
       prevSize.height,
       prevRatio,
     );
-    this.setAA(prevAA);
+    this.setAntiAliasing(prevAA);
     // Re-render the true view once the capture camera shape is restored.
     this.renderFrame();
     return blob;
@@ -258,27 +272,42 @@ export abstract class RendererBase {
     this.renderer.dispose();
   }
 
-  #rebuildChains(): void {
-    const scenePass = pass(this.scene, this._camera);
+  /**
+   * Build the pass nodes and the three prebuilt output chains (one per AA
+   * mode) for `scene` and `camera`. Pure: the caller installs the result and
+   * owns the pipeline wiring. Pass nodes track their camera reference per
+   * frame, so a camera swap never needs a rebuild.
+   */
+  private static buildAAPasses(
+    scene: Scene,
+    camera: PerspectiveCamera | OrthographicCamera,
+  ): AAPassSet {
+    const scenePass = pass(scene, camera);
     const sceneTexture = scenePass.getTextureNode();
-    this.#ssaaNode = ssaaPass(this.scene, this._camera);
-    if (this.#aa.mode === AAMode.ssaa)
-      this.#ssaaNode.sampleLevel = this.#aa.level;
+    const ssaaNode = ssaaPass(scene, camera);
     // HalfFloatType accumulation (PassNode) makes three's "unbiased" rounding
     // trick a no-op in practice, and its unequal per-sample weights visibly
     // fatten sub-pixel highlights. Equal weights keep them tight.
-    this.#ssaaNode.unbiased = false;
-    this.#aaChains = {
-      [AAMode.off]: renderOutput(scenePass),
-      // Keep `renderOutput` at the end of the chain: feeding it to FXAA makes
-      // `convertToTexture` wrap it in a Render To Texture (RTT), and a nested
-      // `renderOutput` renders black whenever `scene.background` is null
-      // (clear-color path). Ending with `renderOutput` keeps every chain
-      // RTT-free and preserves background alpha.
-      [AAMode.fxaa]: renderOutput(fxaa(sceneTexture)),
-      [AAMode.ssaa]: renderOutput(this.#ssaaNode),
+    ssaaNode.unbiased = false;
+    return {
+      scenePass,
+      ssaaNode,
+      byMode: {
+        [AAMode.off]: renderOutput(scenePass),
+        // Keep `renderOutput` at the end of the chain: feeding it to FXAA
+        // makes `convertToTexture` wrap it in a Render To Texture (RTT), and a
+        // nested `renderOutput` renders black whenever `scene.background` is
+        // null (clear-color path). Ending with `renderOutput` keeps every
+        // chain RTT-free and preserves background alpha.
+        [AAMode.fxaa]: renderOutput(fxaa(sceneTexture)),
+        [AAMode.ssaa]: renderOutput(ssaaNode),
+      },
     };
-    this.renderPipeline.outputNode = this.#aaChains[this.#aa.mode];
+  }
+
+  /** Point the pipeline at the current AA mode's output chain. */
+  #applyOutputChain(): void {
+    this.renderPipeline.outputNode = this.#aaSet.byMode[this.#aa.mode];
     this.renderPipeline.needsUpdate = true;
   }
 }
