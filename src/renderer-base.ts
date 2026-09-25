@@ -107,7 +107,7 @@ export abstract class RendererBase {
   }
 
   /** The current scene camera (changes when `setCamera` is called). */
-  get camera(): PerspectiveCamera | OrthographicCamera {
+  getCamera(): PerspectiveCamera | OrthographicCamera {
     return this._camera;
   }
 

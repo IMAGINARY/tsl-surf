@@ -244,7 +244,7 @@ export class BasicRenderer extends RendererBase {
     this.scene.add(this.#ambient);
 
     this.#controls = new TrackballControls(
-      this.camera,
+      this.getCamera(),
       this.renderer.domElement,
     );
     this.#controls.target.set(0, 0, 0);
@@ -400,7 +400,7 @@ export class BasicRenderer extends RendererBase {
 
   /** Surface rotation (a three.js `Quaternion`; the returned value is a clone). */
   getRotation(): Quaternion {
-    return this.camera.quaternion.clone().invert();
+    return this.getCamera().quaternion.clone().invert();
   }
 
   /**
@@ -411,7 +411,7 @@ export class BasicRenderer extends RendererBase {
   setRotation(rotation: Quaternion): void {
     const q = rotation.clone().normalize();
     const camQ = q.invert();
-    const camera = this.camera;
+    const camera = this.getCamera();
     const distance = camera.position.length() || INITIAL_DISTANCE;
     camera.position
       .copy(new Vector3(0, 0, distance).applyQuaternion(camQ))
@@ -509,7 +509,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls.update();
     // Fold TrackballControls' dolly/zoom into the surface-zoom uniform and
     // restore the fitted camera, so the clip sphere keeps filling the viewport.
-    const camera = this.camera;
+    const camera = this.getCamera();
     if (camera instanceof OrthographicCamera) {
       const zoom = camera.zoom;
       if (Math.abs(zoom - 1) > 1e-6) {
@@ -549,7 +549,7 @@ export class BasicRenderer extends RendererBase {
 
   /** Write the current projection into the camera (no fit). */
   #applyProjection(aspect: number = this.#viewportAspect()): void {
-    const camera = this.camera;
+    const camera = this.getCamera();
     if (camera instanceof PerspectiveCamera) {
       camera.fov = this.#fov;
       camera.aspect = aspect;
@@ -568,7 +568,7 @@ export class BasicRenderer extends RendererBase {
 
   /** Move the camera so the unit-sphere clip is as large as possible. */
   #applyFit(aspect: number = this.#viewportAspect()): void {
-    const camera = this.camera;
+    const camera = this.getCamera();
     if (camera instanceof PerspectiveCamera) {
       // Sphere-tangent-to-view-cone distance, tight axis.
       const halfFovY = (this.#fov * Math.PI) / 360;

@@ -653,7 +653,7 @@ panel.setValue("a", 1);
 function applyCompareLayout(): void {
   screen.mesh.position.set(referenceInput.checked ? -1.4 : 0, 0, 0);
 }
-const controls = new TrackballControls(screen.camera, view);
+const controls = new TrackballControls(screen.getCamera(), view);
 controls.target.set(0, 0, 0);
 
 // FPS meter: stats.js (mrdoob, the de-facto standard with three.js).
@@ -715,7 +715,7 @@ screen.setAntiAliasing(currentAA());
 // marker shares its position with the matching DirectionalLight, so moving it
 // updates the real rig (value-level change, no rebuild).
 const tcontrols = new TransformControls(
-  screen.camera,
+  screen.getCamera(),
   screen.renderer.domElement,
 );
 const tcontrolsHelper = tcontrols.getHelper();
@@ -759,7 +759,7 @@ screen.renderer.domElement.addEventListener("pointerdown", (e) => {
     ((e.clientX - rect.left) / rect.width) * 2 - 1,
     -((e.clientY - rect.top) / rect.height) * 2 + 1,
   );
-  raycaster.setFromCamera(pointer, screen.camera);
+  raycaster.setFromCamera(pointer, screen.getCamera());
   const hits = raycaster.intersectObjects(
     screen.lightMarkers.filter((m) => m.visible),
   );

@@ -100,7 +100,7 @@ export class ScreenRenderer extends RendererBase {
     this.#clipEdges.visible = false;
     mesh.add(this.#clipEdges);
 
-    this.scene.add(this.camera);
+    this.scene.add(this.getCamera());
 
     // The real directional rig that feeds the stock lighting pipeline
     // (lights() + PhysicalLightingModel). Direction = from light.position
@@ -161,9 +161,9 @@ export class ScreenRenderer extends RendererBase {
     // ~top/left/right, echoing the classic SUFER Barth screenshot. Up must be
     // perpendicular to the view direction or TrackballControls re-rolls on the
     // first drag.
-    this.camera.position.set(0.9779, 0.4235, 1.1935);
-    this.camera.up.set(-0.1678, 0.9643, -0.2047);
-    this.camera.lookAt(0, 0, 0);
+    this.getCamera().position.set(0.9779, 0.4235, 1.1935);
+    this.getCamera().up.set(-0.1678, 0.9643, -0.2047);
+    this.getCamera().lookAt(0, 0, 0);
 
     this.resize();
   }
@@ -216,7 +216,7 @@ export class ScreenRenderer extends RendererBase {
     const h = this.#container.clientHeight;
     this.renderer.setSize(w, h, false);
     const aspect = h > 0 ? w / h : 1;
-    const camera = this.camera;
+    const camera = this.getCamera();
     if (camera instanceof OrthographicCamera) {
       const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
       const halfWidth = halfHeight * aspect;
@@ -233,7 +233,7 @@ export class ScreenRenderer extends RendererBase {
   }
 
   protected reshapeForCapture(width: number, height: number): () => void {
-    const camera = this.camera;
+    const camera = this.getCamera();
     const aspect = height > 0 ? width / height : 1;
     if (camera instanceof OrthographicCamera) {
       const prev = {
