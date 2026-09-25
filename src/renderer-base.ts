@@ -10,12 +10,7 @@ import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import { CameraType } from "./rt/types";
-import {
-  AAMode,
-  ImageFormat,
-  type AAOptions,
-  type CaptureOptions,
-} from "./types";
+import { AAMode, type AAOptions, type CaptureOptions } from "./types";
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 export const DEFAULT_FOV = 90;
@@ -208,21 +203,43 @@ export abstract class RendererBase {
   }
 
   /**
-   * Render a capture at the given dimensions and return it as a blob.
-   * Subclasses reshape the camera (`reshapeForCapture`) and may post-process
-   * (`encodeCapture`).
+   * Render a capture at the given dimensions and return it as a blob in the
+   * requested format. Subclasses reshape the camera (`reshapeForCapture`).
    */
   async capture(options: CaptureOptions): Promise<Blob> {
     const width = Math.max(1, Math.round(options.width));
     const height = Math.max(1, Math.round(options.height));
     const aa = options.antiAliasing;
+    const format = options.format;
+
+    const prevSize = new Vector2();
+    this.renderer.getSize(prevSize);
+    const prevRatio = this.renderer.getPixelRatio();
+    const prevAA = this.getAA();
 
     const restoreShape = this.reshapeForCapture(width, height);
-    const raw = await this.renderCapture(width, height, aa);
+    this.renderer.setDrawingBufferSize(width, height, 1);
+    this.setAA(aa);
+    this.renderFrame();
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      this.renderer.domElement.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("capture failed"))),
+        format.type,
+        "quality" in format ? format.quality : undefined,
+      );
+    });
+
     restoreShape();
+    this.renderer.setDrawingBufferSize(
+      prevSize.width,
+      prevSize.height,
+      prevRatio,
+    );
+    this.setAA(prevAA);
     // Re-render the true view once the capture camera shape is restored.
     this.renderFrame();
-    return this.encodeCapture(raw, width, height, options);
+    return blob;
   }
 
   /** Reshape the camera for a `width`×`height` capture; returns a restore fn. */
@@ -230,66 +247,6 @@ export abstract class RendererBase {
     width: number,
     height: number,
   ): () => void;
-
-  /** Save renderer AA/size state, render at `width`×`height`, return a PNG. */
-  protected async renderCapture(
-    width: number,
-    height: number,
-    aa: AAOptions,
-  ): Promise<Blob> {
-    const prevSize = new Vector2();
-    this.renderer.getSize(prevSize);
-    const prevRatio = this.renderer.getPixelRatio();
-    const prevAA = this.getAA();
-
-    this.renderer.setDrawingBufferSize(width, height, 1);
-    this.setAA(aa);
-    this.renderFrame();
-
-    const raw = await new Promise<Blob>((resolve, reject) => {
-      this.renderer.domElement.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("capture failed"))),
-        ImageFormat.png,
-      );
-    });
-
-    this.renderer.setDrawingBufferSize(
-      prevSize.width,
-      prevSize.height,
-      prevRatio,
-    );
-    this.setAA(prevAA);
-    return raw;
-  }
-
-  /**
-   * Post-process the raw PNG capture. Base implementation returns it as-is for
-   * PNG, or re-encodes it into the requested format.
-   */
-  protected async encodeCapture(
-    raw: Blob,
-    width: number,
-    height: number,
-    options: CaptureOptions,
-  ): Promise<Blob> {
-    // PNG is lossless: the raw capture is already a PNG, so pass it through.
-    if (options.format.type === ImageFormat.png) return raw;
-    const quality = options.format.quality;
-
-    const bitmap = await createImageBitmap(raw);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("capture encoding failed"))),
-        ImageFormat.webp,
-        quality,
-      );
-    });
-  }
 
   /** Stop the render loop and release GPU resources. */
   dispose(): void {
