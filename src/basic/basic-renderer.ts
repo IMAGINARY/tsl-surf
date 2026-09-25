@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   Color,
   DirectionalLight,
+  LinearSRGBColorSpace,
   Mesh,
   OrthographicCamera,
   PerspectiveCamera,
@@ -17,15 +18,36 @@ import { CameraType } from "../rt/types";
 import { MaterialParams } from "../rt/material";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
-import { ParseError } from "../expression/errors";
+import { ParseError, ErrorCode } from "../expression/errors";
 import { RendererBase, type RendererBaseDeps } from "../renderer-base";
 import {
   analyzeSurface,
   buildSurfaceMaterial,
   type AnalyzedSurface,
 } from "./build";
-import { type Quaternion4, type RGBA, type SetEquationResult } from "./types";
 import { AAMode } from "../types";
+
+/** Successful `setSurfaceEquation` result. */
+export interface SetEquationSuccess {
+  ok: true;
+  /** Names of the free parameters found in the expression, in evaluation order. */
+  parameters: string[];
+}
+
+/** Failed `setSurfaceEquation` result — the parse error and its position. */
+export interface SetEquationFailure {
+  ok: false;
+  /** Machine-readable error code (see `ErrorCode`). */
+  code: ErrorCode;
+  /** Human-readable message; when `pos` is present it carries a caret snippet. */
+  message: string;
+  /** Zero-based offset of the failure in the source string, if known. */
+  pos?: number;
+  /** The source string the error refers to, if known. */
+  input?: string;
+}
+
+export type SetEquationResult = SetEquationSuccess | SetEquationFailure;
 
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
@@ -50,18 +72,24 @@ const DIRECTIONAL_LIGHTS: {
 /** jsurf front-material ambient intensity, as a grey fill. */
 const AMBIENT_LIGHT: [number, number, number] = [0.4, 0.4, 0.4];
 
-/** Construction options for {@link BasicRenderer}. */
+/**
+ * Construction options for {@link BasicRenderer}. Colors are three.js `Color`
+ * values in linear working space (build them with `cssToColor`); `rotation` is
+ * a three.js `Quaternion`. Both are treated as opaque.
+ */
 export interface BasicRendererOptions {
   equation: string;
   parameters: Record<string, number>;
-  frontColor: RGBA;
-  backColor: RGBA;
-  zoom: number;
-  rotation: Quaternion4;
+  frontColor: Color;
+  backColor: Color;
+  /** Front/back opacity in [0, 1], shared by both sides. */
+  opacity: number;
+  bgColor: Color;
+  bgOpacity: number;
   /** Camera fov in degrees; 0 selects the orthographic camera. */
   fov: number;
-  /** Background color+alpha (linear RGB, alpha in [0,1]). */
-  background: RGBA;
+  zoom: number;
+  rotation: Quaternion;
 }
 
 /** Default {@link BasicRendererOptions}, inlined from the jsurf example. */
@@ -69,15 +97,29 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
   equation:
     "(b-0.5)*(x+y+z-1)^2+(a-0.5)*(x+y+z+3)^2+x^3+y^3+z^3+1-0.25*(x+y+z+1)^3",
   parameters: { a: 0.5, b: 0.5 },
-  frontColor: [0.7058824, 0.47843137, 0.45882353, 1],
-  backColor: [0.8392157, 0.06666667, 0.24705882, 1],
-  zoom: 0.66,
-  rotation: [
-    0.6704339210541185, 0.029780515085823554, -0.6057037759388971,
-    -0.4275002069545708,
-  ],
+  frontColor: new Color().setRGB(
+    0.7058824,
+    0.47843137,
+    0.45882353,
+    LinearSRGBColorSpace,
+  ),
+  backColor: new Color().setRGB(
+    0.8392157,
+    0.06666667,
+    0.24705882,
+    LinearSRGBColorSpace,
+  ),
+  opacity: 1,
+  bgColor: new Color("white"),
+  bgOpacity: 1,
   fov: 0,
-  background: [1, 1, 1, 1],
+  zoom: 0.66,
+  rotation: new Quaternion(
+    0.6704339210541185,
+    0.029780515085823554,
+    -0.6057037759388971,
+    -0.4275002069545708,
+  ),
 };
 
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
@@ -92,8 +134,8 @@ function defaultParameterValue(name: string): number {
 }
 
 /**
- * A self-contained implicit-surface renderer with a minimal, three-free public
- * API. It builds its own Three.js scene (box proxy + jsurf light rig) through
+ * A self-contained implicit-surface renderer with a small public API. It
+ * builds its own Three.js scene (box proxy + jsurf light rig) through
  * {@link RendererBase} — same ray-tracing parts, stock lighting and AA render
  * pipeline — and adds the single-surface ergonomics: a mutable equation,
  * parameter uniforms, front/back colors, surface zoom/rotation, an on-demand
@@ -136,13 +178,13 @@ export class BasicRenderer extends RendererBase {
       ...options,
     };
 
+    const { frontColor, backColor, opacity } = optionsWithDefault;
+
     const materialParams = new MaterialParams();
-    const front = optionsWithDefault.frontColor;
-    materialParams.baseColor.value.setRGB(front[0], front[1], front[2]);
-    materialParams.setAlpha(front[3]);
-    const back = optionsWithDefault.backColor;
-    materialParams.backBaseColor.value.setRGB(back[0], back[1], back[2]);
-    materialParams.setBackAlpha(back[3]);
+    materialParams.baseColor.value.set(frontColor);
+    materialParams.setAlpha(opacity);
+    materialParams.backBaseColor.value.set(backColor);
+    materialParams.setBackAlpha(opacity);
 
     const deps: BasicRendererDeps = {
       options: optionsWithDefault,
@@ -213,7 +255,8 @@ export class BasicRenderer extends RendererBase {
     canvas.style.width = "100%";
     canvas.style.height = "100%";
 
-    this.setBackground(options.background);
+    this.setBackgroundColor(options.bgColor);
+    this.setBackgroundOpacity(options.bgOpacity);
     this.#rebuild(this.#analyzed);
     this.setSize(container.clientWidth, container.clientHeight);
     this.renderer.setAnimationLoop(this.#tick);
@@ -285,47 +328,50 @@ export class BasicRenderer extends RendererBase {
 
   // --- materials ------------------------------------------------------------
 
-  /** Front-side color as `[r, g, b, a]` (components in [0, 1]). */
-  getFrontColor(): RGBA {
-    const c = this.#materialParams.baseColor.value;
-    return [c.r, c.g, c.b, this.#materialParams.alpha.value];
+  /** Front-side color (linear working space); the returned `Color` is a clone. */
+  getFrontColor(): Color {
+    return this.#materialParams.baseColor.value.clone();
   }
 
-  setFrontColor(color: RGBA): void {
-    this.#materialParams.baseColor.value.setRGB(color[0], color[1], color[2]);
-    this.#materialParams.setAlpha(color[3]);
+  /** Set the front-side color; opacity is set separately via `setOpacity`. */
+  setFrontColor(color: Color): void {
+    this.#materialParams.baseColor.value.set(color);
     this.#requestRender();
   }
 
-  /** Back-side color as `[r, g, b, a]` (components in [0, 1]). */
-  getBackColor(): RGBA {
-    const c = this.#materialParams.backBaseColor.value;
-    return [c.r, c.g, c.b, this.#materialParams.backAlpha.value];
+  /** Back-side color (linear working space); the returned `Color` is a clone. */
+  getBackColor(): Color {
+    return this.#materialParams.backBaseColor.value.clone();
   }
 
-  setBackColor(color: RGBA): void {
-    this.#materialParams.backBaseColor.value.setRGB(
-      color[0],
-      color[1],
-      color[2],
-    );
-    this.#materialParams.setBackAlpha(color[3]);
+  /** Set the back-side color; opacity is set separately via `setOpacity`. */
+  setBackColor(color: Color): void {
+    this.#materialParams.backBaseColor.value.set(color);
     this.#requestRender();
   }
 
-  // --- background -----------------------------------------------------------
-
-  /** Background as `[r, g, b, a]` (linear RGB, alpha in [0, 1]). */
-  getBackground(): RGBA {
-    const c = this._backgroundColor;
-    return [c.r, c.g, c.b, this._backgroundAlpha];
+  /** Surface opacity in [0, 1]; shared by the front and back sides. */
+  getOpacity(): number {
+    return this.#materialParams.alpha.value;
   }
 
-  setBackground(color: RGBA): void {
-    this.setBackgroundColor(
-      new Color().setRGB(color[0], color[1], color[2]),
-      color[3],
-    );
+  /** Set the surface opacity (clamped to [0, 1]); independent of the colors. */
+  setOpacity(opacity: number): void {
+    const clampedOpacity = Math.max(0, Math.min(opacity, 1));
+    this.#materialParams.alpha.value = clampedOpacity;
+    this.#materialParams.backAlpha.value = clampedOpacity;
+    this.#requestRender();
+  }
+
+  /** Set the scene background color (linear working space). */
+  setBackgroundColor(color: Color) {
+    super.setBackgroundColor(color);
+    this.#requestRender();
+  }
+
+  /** Set the background opacity in [0, 1]; independent of the color. */
+  setBackgroundOpacity(opacity: number) {
+    super.setBackgroundOpacity(opacity);
     this.#requestRender();
   }
 
@@ -341,10 +387,9 @@ export class BasicRenderer extends RendererBase {
     this.#requestRender();
   }
 
-  /** Surface rotation as a quaternion `[x, y, z, w]`. */
-  getRotation(): Quaternion4 {
-    const q = this.camera.quaternion.clone().invert();
-    return [q.x, q.y, q.z, q.w];
+  /** Surface rotation (a three.js `Quaternion`; the returned value is a clone). */
+  getRotation(): Quaternion {
+    return this.camera.quaternion.clone().invert();
   }
 
   /**
@@ -352,13 +397,8 @@ export class BasicRenderer extends RendererBase {
    * oriented to its inverse (rotating the camera is equivalent to rotating
    * the surface the other way).
    */
-  setRotation(rotation: Quaternion4): void {
-    const q = new Quaternion(
-      rotation[0],
-      rotation[1],
-      rotation[2],
-      rotation[3],
-    ).normalize();
+  setRotation(rotation: Quaternion): void {
+    const q = rotation.clone().normalize();
     const camQ = q.invert();
     const camera = this.camera;
     const distance = camera.position.length() || INITIAL_DISTANCE;

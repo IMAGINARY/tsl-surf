@@ -4,7 +4,7 @@ import { MeshBasicNodeMaterial, BackSide } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
-import { Raycaster, Vector2, type Mesh } from "three";
+import { Color, Raycaster, Vector2, type Mesh } from "three";
 
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
@@ -862,7 +862,8 @@ lightInputs.forEach((input, i) =>
 function applyBackground(): void {
   const a = Number(bgOpacityInput.value);
   bgOpacityVal.textContent = a.toFixed(2);
-  screen.setBackground(bgColorInput.value, a);
+  screen.setBackgroundColor(new Color(bgColorInput.value));
+  screen.setBackgroundOpacity(a);
   requestRender();
 }
 bgColorInput.addEventListener("input", applyBackground);

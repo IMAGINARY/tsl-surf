@@ -92,7 +92,6 @@ export abstract class RendererBase {
     // color transform stays off.
     this.renderPipeline = new RenderPipeline(this.renderer);
     this.renderPipeline.outputColorTransform = false;
-    this.applyBackground();
     this.#rebuildChains();
   }
 
@@ -143,22 +142,24 @@ export abstract class RendererBase {
    * space). Value-level: mutates the renderer clear state only. Alpha < 1
    * blends with the page behind the alpha canvas.
    */
-  protected setBackgroundColor(color: Color, alpha: number): void {
-    this._backgroundColor.copy(color);
-    this._backgroundAlpha = Math.min(1, Math.max(0, alpha));
-    this.applyBackground();
+  public setBackgroundColor(color: Color): void {
+    const opacity = this.getBackgroundOpacity();
+    this.renderer.setClearColor(color, opacity);
   }
 
-  /**
-   * Apply the stored background via the renderer clear color, keeping
-   * `scene.background` null. A `Color`-shaped `scene.background` forces
-   * `alpha = 1`, and a `backgroundNode` loses alpha, so the clear color is
-   * the only alpha-preserving path.
-   */
-  protected applyBackground(): void {
-    this.renderer.setClearColor(this._backgroundColor, this._backgroundAlpha);
-    this.scene.background = null;
-    this.renderer.domElement.style.background = "transparent";
+  public setBackgroundOpacity(opacity: number): void {
+    const clampedOpacity = Math.min(1, Math.max(0, opacity));
+    this.renderer.setClearAlpha(clampedOpacity);
+  }
+
+  public getBackgroundColor(): Color {
+    const color = new Color();
+    this.renderer.getClearColor(color);
+    return color;
+  }
+
+  public getBackgroundOpacity(): number {
+    return this.renderer.getClearAlpha();
   }
 
   /** Render one frame through the AA pipeline (never `renderer.render`). */

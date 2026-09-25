@@ -71,6 +71,30 @@ Examples to try: `n=6; x^n+y^n+z^n-1` (superellipsoid), `x^2+y^2+z^2+x*y*z-4*a`,
 negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
 `sin(4*x)+y^2+z^2-0.5`, `x^2+y^2+tanh(3*z)-z` or `(x^2+y^2-0.3)/(z^2+0.1)-1`.
 
+## Programmatic API
+
+Besides the full app (`index.html` / `src/main.ts`), the repo ships a
+self-contained renderer with a small public API: `BasicRenderer` does the
+rendering and `BasicUI` wraps it in a sized DOM `div`. `basic.html` /
+`src/basic-main.ts` is a complete, runnable example (equation box, color and
+opacity controls, capture button).
+
+```ts
+import { BasicUI, cssToColor } from "./basic";
+
+const ui = await BasicUI.createBasicUI({ equation: "x^2+y^2+z^2-1" });
+document.body.append(ui.domElement);
+
+ui.renderer.setFrontColor(cssToColor("#b37a75"));
+ui.renderer.setOpacity(0.8);
+ui.renderer.setBackgroundColor(cssToColor("white"));
+```
+
+Colors and rotations are plain three.js `Color` / `Quaternion` values — the
+API intentionally exposes them rather than hiding them behind wrapper types.
+Treat both as opaque: build colors from CSS strings with `cssToColor` and read
+them back with `colorToCss`, leaving the three.js color API untouched.
+
 ## How it works
 
 The surface is proxied by a bounding box (`BoxGeometry(2,2,2)`) rendered with

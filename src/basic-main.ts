@@ -1,4 +1,4 @@
-import { BasicUI } from "./basic";
+import { BasicUI, cssToColor, colorToCss } from "./basic";
 import type { SetEquationResult } from "./basic";
 import { AAMode, ImageFormat } from "./types";
 
@@ -98,7 +98,7 @@ equationInput.addEventListener("keydown", (e) => {
 });
 applyEquation();
 
-// --- colors & opacity -------------------------------------------------------
+// --- material and background colors & opacities -------------------------------------------------------
 const frontColorInput = document.getElementById(
   "front-color",
 ) as HTMLInputElement;
@@ -108,58 +108,45 @@ const backColorInput = document.getElementById(
 const opacityInput = document.getElementById("opacity") as HTMLInputElement;
 const opacityVal = document.getElementById("opacity-val")!;
 
-// The renderer works in linear space; <input type="color"> is sRGB.
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
-const linearToSrgb = (c: number): number =>
-  c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-const srgbToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-
-function linearRgbToHex(r: number, g: number, b: number): string {
-  const hex = (c: number): string =>
-    Math.round(clamp01(linearToSrgb(c)) * 255)
-      .toString(16)
-      .padStart(2, "0");
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
-}
-
-function hexToLinearRgb(hex: string): [number, number, number] {
-  const match = /^#?([0-9a-f]{6})$/i.exec(hex);
-  const n = match ? parseInt(match[1], 16) : 0;
-  return [
-    srgbToLinear(((n >> 16) & 255) / 255),
-    srgbToLinear(((n >> 8) & 255) / 255),
-    srgbToLinear((n & 255) / 255),
-  ];
-}
+const bgColorInput = document.getElementById("bg-color") as HTMLInputElement;
+const bgOpacityInput = document.getElementById(
+  "bg-opacity",
+) as HTMLInputElement;
+const bgOpacityVal = document.getElementById("bg-opacity-val")!;
 
 function syncColorInputs(): void {
-  const front = renderer.getFrontColor();
-  const back = renderer.getBackColor();
-  frontColorInput.value = linearRgbToHex(front[0], front[1], front[2]);
-  backColorInput.value = linearRgbToHex(back[0], back[1], back[2]);
-  opacityInput.value = String(front[3]);
-  opacityVal.textContent = front[3].toFixed(2);
+  frontColorInput.value = colorToCss(renderer.getFrontColor());
+  console.log(colorToCss(renderer.getFrontColor()));
+  backColorInput.value = colorToCss(renderer.getBackColor());
+  bgColorInput.value = colorToCss(renderer.getBackgroundColor());
+  const opacity = renderer.getOpacity();
+  opacityInput.value = String(opacity);
+  opacityVal.textContent = opacity.toFixed(2);
+  const bgOpacity = renderer.getBackgroundOpacity();
+  bgOpacityInput.value = String(bgOpacity);
+  bgOpacityVal.textContent = bgOpacity.toFixed(2);
 }
 syncColorInputs();
 
-frontColorInput.addEventListener("input", () => {
-  const a = renderer.getFrontColor()[3];
-  const [r, g, b] = hexToLinearRgb(frontColorInput.value);
-  renderer.setFrontColor([r, g, b, a]);
-});
-backColorInput.addEventListener("input", () => {
-  const a = renderer.getBackColor()[3];
-  const [r, g, b] = hexToLinearRgb(backColorInput.value);
-  renderer.setBackColor([r, g, b, a]);
-});
+frontColorInput.addEventListener("input", () =>
+  renderer.setFrontColor(cssToColor(frontColorInput.value)),
+);
+backColorInput.addEventListener("input", () =>
+  renderer.setBackColor(cssToColor(backColorInput.value)),
+);
 opacityInput.addEventListener("input", () => {
-  const a = Number(opacityInput.value);
-  opacityVal.textContent = a.toFixed(2);
-  const [fr, fg, fb] = renderer.getFrontColor();
-  renderer.setFrontColor([fr, fg, fb, a]);
-  const [br, bg, bb] = renderer.getBackColor();
-  renderer.setBackColor([br, bg, bb, a]);
+  const opacity = Number(opacityInput.value);
+  opacityVal.textContent = opacity.toFixed(2);
+  renderer.setOpacity(opacity);
+});
+
+bgColorInput.addEventListener("input", () => {
+  renderer.setBackgroundColor(cssToColor(bgColorInput.value));
+});
+bgOpacityInput.addEventListener("input", () => {
+  const opacity = Number(bgOpacityInput.value);
+  bgOpacityVal.textContent = opacity.toFixed(2);
+  renderer.setBackgroundOpacity(opacity);
 });
 
 // --- camera fov (0 = orthographic) -----------------------------------------
@@ -178,30 +165,6 @@ fovInput.addEventListener("input", () => {
 syncFov();
 
 // --- background -------------------------------------------------------------
-const bgColorInput = document.getElementById("bg-color") as HTMLInputElement;
-const bgOpacityInput = document.getElementById(
-  "bg-opacity",
-) as HTMLInputElement;
-const bgOpacityVal = document.getElementById("bg-opacity-val")!;
-
-function syncBackground(): void {
-  const [r, g, b, a] = renderer.getBackground();
-  bgColorInput.value = linearRgbToHex(r, g, b);
-  bgOpacityInput.value = String(a);
-  bgOpacityVal.textContent = a.toFixed(2);
-}
-bgColorInput.addEventListener("input", () => {
-  const a = renderer.getBackground()[3];
-  const [r, g, b] = hexToLinearRgb(bgColorInput.value);
-  renderer.setBackground([r, g, b, a]);
-});
-bgOpacityInput.addEventListener("input", () => {
-  const a = Number(bgOpacityInput.value);
-  const [r, g, b] = renderer.getBackground();
-  renderer.setBackground([r, g, b, a]);
-  bgOpacityVal.textContent = a.toFixed(2);
-});
-syncBackground();
 
 // --- capture ----------------------------------------------------------------
 const captureButton = document.getElementById("capture") as HTMLButtonElement;

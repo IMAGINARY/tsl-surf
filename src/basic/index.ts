@@ -1,15 +1,19 @@
 /**
- * Self-contained implicit-surface renderer with a minimal, three-free public
- * API: {@link BasicRenderer} does the rendering, {@link BasicUI} wraps it in a
- * DOM div. See `basic.html` / `src/basic-main.ts` for a usage example.
+ * Self-contained implicit-surface renderer with a small public API:
+ * {@link BasicRenderer} does the rendering, {@link BasicUI} wraps it in a DOM
+ * div. See `basic.html` / `src/basic-main.ts` for a usage example.
+ *
+ * The API exposes three.js `Color` and `Quaternion` values directly (hiding
+ * them behind wrapper types proved more awkward than useful). Treat both as
+ * opaque: build colors from CSS strings with `cssToColor` and read them back
+ * with `colorToCss`, so callers need not touch the three.js color API.
  */
 export { BasicRenderer } from "./basic-renderer";
 export type { BasicRendererOptions } from "./basic-renderer";
 export { BasicUI } from "./basic-ui";
 export type {
-  Quaternion4,
-  RGBA,
   SetEquationFailure,
   SetEquationResult,
   SetEquationSuccess,
-} from "./types";
+} from "./basic-renderer";
+export { cssToColor, colorToCss } from "./utils";

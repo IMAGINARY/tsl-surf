@@ -336,6 +336,14 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `vec3(colorNode)` (no overload for `Node<"color">`); use the `.rgb` swizzle.
   If `@types/three` changes, re-run `npm run typecheck` — these casts may
   become unnecessary or new gaps may appear.
+- **The basic renderer API intentionally exposes three.js `Color`/`Quaternion`.**
+  `BasicRenderer`/`BasicUI` (`src/basic/`) do not hide the three types: options
+  and getters/setters take/return `Color` and `Quaternion` directly. Opacity is
+  a separate setter from color (`setFrontColor` + `setOpacity`, not a packed
+  RGBA). Consumers use `cssToColor`/`colorToCss` (`src/basic/utils.ts`,
+  re-exported from `src/basic/index.ts`) so they can treat the types as opaque.
+  Do not reintroduce tuple wrappers (`RGBA`, `Quaternion4`) or a "three-free"
+  façade.
 - TSL nodes are immutable graph expressions; state changes go through `.toVar()`
   - `.assign()`/`.addAssign()`.
 - Use `render()` with awaited `renderer.init()`, not the deprecated

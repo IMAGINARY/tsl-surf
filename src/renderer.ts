@@ -174,15 +174,6 @@ export class ScreenRenderer extends RendererBase {
     return new ScreenRenderer(deps, superDeps);
   }
 
-  /**
-   * Set the background color+alpha (`color` any CSS/three color string).
-   * Value-level: delegates to the base, which drives the renderer clear
-   * state. Alpha < 1 blends with the page behind the alpha canvas.
-   */
-  setBackground(color: string, alpha: number): void {
-    this.setBackgroundColor(new Color(color), alpha);
-  }
-
   setMaterial(material: Material): void {
     this.mesh.material = material;
   }
