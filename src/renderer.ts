@@ -16,11 +16,7 @@ import { MeshStandardNodeMaterial } from "three/webgpu";
 import { DEFAULT_LIGHTS, AMBIENT } from "./rt/shade";
 import { CameraType } from "./rt/types";
 import type { MaterialParams } from "./rt/material";
-import {
-  RendererBase,
-  createLightRig,
-  type RendererBaseDeps,
-} from "./renderer-base";
+import { RendererBase, type RendererBaseDeps } from "./renderer-base";
 
 export { CameraType };
 export { AAMode, SSAA_SAMPLE_LEVEL_MAX } from "./types";
@@ -108,13 +104,18 @@ export class ScreenRenderer extends RendererBase {
     // toward the origin (target). The marker at index i sits at the same point
     // as lights[i].position, so the gizmo moves the marker and the light
     // together. Position/color are value-level — no shader rebuild.
-    const rig = createLightRig(DEFAULT_LIGHTS, AMBIENT);
-    this.lights = rig.lights;
-    this.ambient = rig.ambient;
-    for (const light of this.lights) {
-      this.scene.add(light);
-      this.scene.add(light.target);
-    }
+    this.lights = DEFAULT_LIGHTS.map((spec) => {
+      const light = new DirectionalLight(new Color(...spec.color));
+      const len = Math.hypot(...spec.dir) || 1;
+      light.position.set(
+        (spec.dir[0] / len) * 1.6,
+        (spec.dir[1] / len) * 1.6,
+        (spec.dir[2] / len) * 1.6,
+      );
+      this.scene.add(light, light.target);
+      return light;
+    });
+    this.ambient = new AmbientLight(new Color(...AMBIENT));
     this.scene.add(this.ambient);
 
     const markerGeo = new SphereGeometry(0.07, 16, 12);

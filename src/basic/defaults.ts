@@ -1,4 +1,4 @@
-import type { RGBA } from "./types";
+import type { Quaternion4, RGBA } from "./types";
 
 /**
  * Initial scene state, taken from the jsurf example `record_cayleycubic`
@@ -8,8 +8,8 @@ import type { RGBA } from "./types";
  * The jsurf file stores a diffuse/specular/shininess material model and an
  * orthographic camera; here the surface colors map to front/back albedos, the
  * three enabled directional lights map to the world-space rig consumed by the
- * stock lighting pipeline, and the object rotation matrix is converted to a
- * quaternion by the renderer.
+ * stock lighting pipeline, and the object rotation matrix is exposed as a
+ * quaternion ({@link DEFAULT_ROTATION}).
  */
 
 /** Cayley cubic nodal surface (jsurf `surface_equation`). */
@@ -29,13 +29,14 @@ export const DEFAULT_BACK_COLOR: RGBA = [0.8392157, 0.06666667, 0.24705882, 1];
 export const DEFAULT_ZOOM = 0.66;
 
 /**
- * jsurf `rotation_matrix`, row-major 4×4. Converting to a quaternion and
- * inverting it yields the initial camera orientation (the camera orbits, so
- * the surface's apparent rotation is the inverse of the camera's).
+ * jsurf `rotation_matrix` (row-major 4×4) converted once to a quaternion with
+ * Three's `Quaternion.setFromRotationMatrix`. Inverting it yields the initial
+ * camera orientation (the camera orbits, so the surface's apparent rotation is
+ * the inverse of the camera's).
  */
-export const DEFAULT_ROTATION_MATRIX: readonly number[] = [
-  0.26447517, -0.47794443, -0.8376317, 0.0, 0.5578079, -0.6327149, 0.5371454,
-  0.0, -0.78670573, -0.60929716, 0.0992635, 0.0, 0.0, 0.0, 0.0, 1.0,
+export const DEFAULT_ROTATION: Quaternion4 = [
+  0.6704339210541185, 0.029780515085823554, -0.6057037759388971,
+  -0.4275002069545708,
 ];
 
 /**

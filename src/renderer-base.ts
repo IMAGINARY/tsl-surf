@@ -1,7 +1,5 @@
 import {
-  AmbientLight,
   Color,
-  DirectionalLight,
   OrthographicCamera,
   PerspectiveCamera,
   Scene,
@@ -23,34 +21,6 @@ import {
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 export const DEFAULT_FOV = 90;
-
-/** A directional light spec: `dir` points toward the light; color is linear. */
-export interface LightSpec {
-  dir: [number, number, number];
-  color: [number, number, number];
-}
-
-/**
- * Build a real directional rig + ambient fill for the stock lighting model.
- * The marker at index i sits at lights[i].position; positions/colors are
- * value-level (mutating them never rebuilds the shader).
- */
-export function createLightRig(
-  lights: readonly LightSpec[],
-  ambient: readonly [number, number, number],
-): { lights: DirectionalLight[]; ambient: AmbientLight } {
-  const rig = lights.map((light) => {
-    const dl = new DirectionalLight(new Color(...light.color));
-    const l = Math.hypot(...light.dir) || 1;
-    dl.position.set(
-      (light.dir[0] / l) * 1.6,
-      (light.dir[1] / l) * 1.6,
-      (light.dir[2] / l) * 1.6,
-    );
-    return dl;
-  });
-  return { lights: rig, ambient: new AmbientLight(new Color(...ambient)) };
-}
 
 /** Dependencies produced by `createAsyncDeps` and consumed by the constructor. */
 export interface RendererBaseDeps {

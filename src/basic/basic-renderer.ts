@@ -18,11 +18,7 @@ import { MaterialParams } from "../rt/material";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError } from "../expression/errors";
-import {
-  RendererBase,
-  createLightRig,
-  type RendererBaseDeps,
-} from "../renderer-base";
+import { RendererBase, type RendererBaseDeps } from "../renderer-base";
 import {
   analyzeSurface,
   buildSurfaceMaterial,
@@ -43,7 +39,7 @@ import {
   DEFAULT_FRONT_COLOR,
   DEFAULT_LIGHTS,
   DEFAULT_PARAMETERS,
-  DEFAULT_ROTATION_MATRIX,
+  DEFAULT_ROTATION,
   DEFAULT_ZOOM,
 } from "./defaults";
 
@@ -173,13 +169,18 @@ export class BasicRenderer extends RendererBase {
     this.scene.add(this.#mesh);
 
     // jsurf initial light rig (value-level color/position edits, no rebuild).
-    const rig = createLightRig(DEFAULT_LIGHTS, DEFAULT_AMBIENT);
-    this.#lights = rig.lights;
-    this.#ambient = rig.ambient;
-    for (const light of this.#lights) {
-      this.scene.add(light);
-      this.scene.add(light.target);
-    }
+    this.#lights = DEFAULT_LIGHTS.map((spec) => {
+      const light = new DirectionalLight(new Color(...spec.color));
+      const len = Math.hypot(...spec.dir) || 1;
+      light.position.set(
+        (spec.dir[0] / len) * 1.6,
+        (spec.dir[1] / len) * 1.6,
+        (spec.dir[2] / len) * 1.6,
+      );
+      this.scene.add(light, light.target);
+      return light;
+    });
+    this.#ambient = new AmbientLight(new Color(...DEFAULT_AMBIENT));
     this.scene.add(this.#ambient);
 
     this.#controls = new TrackballControls(
@@ -195,11 +196,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls.addEventListener("change", this.#requestRender);
 
     this.setAA(AAMode.fxaa);
-    this.setRotation(
-      options.rotation
-        ? options.rotation
-        : quaternionFromMatrix(DEFAULT_ROTATION_MATRIX),
-    );
+    this.setRotation(options.rotation ?? DEFAULT_ROTATION);
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
     // its drawing-buffer size (× devicePixelRatio) as its CSS size and overflow
@@ -629,34 +626,4 @@ export class BasicRenderer extends RendererBase {
       cameraType: this.#cameraType,
     });
   }
-}
-
-/** Build a quaternion from a row-major 4×4 rotation matrix. */
-function quaternionFromMatrix(m: readonly number[]): Quaternion4 {
-  const q = new Quaternion();
-  const te = m;
-  const m00 = te[0],
-    m01 = te[1],
-    m02 = te[2],
-    m10 = te[4],
-    m11 = te[5],
-    m12 = te[6],
-    m20 = te[8],
-    m21 = te[9],
-    m22 = te[10];
-  const trace = m00 + m11 + m22;
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1.0);
-    q.set((m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s);
-  } else if (m00 > m11 && m00 > m22) {
-    const s = 2.0 * Math.sqrt(1.0 + m00 - m11 - m22);
-    q.set(0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s);
-  } else if (m11 > m22) {
-    const s = 2.0 * Math.sqrt(1.0 + m11 - m00 - m22);
-    q.set((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s);
-  } else {
-    const s = 2.0 * Math.sqrt(1.0 + m22 - m00 - m11);
-    q.set((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s);
-  }
-  return [q.x, q.y, q.z, q.w];
 }
