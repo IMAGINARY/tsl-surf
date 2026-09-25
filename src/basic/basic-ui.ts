@@ -24,7 +24,9 @@ export class BasicUI {
   }
 
   /** Create the wrapper and the renderer it owns. */
-  static async create(options: BasicRendererOptions = {}): Promise<BasicUI> {
+  static async create(
+    options: Partial<BasicRendererOptions> = {},
+  ): Promise<BasicUI> {
     const domElement = document.createElement("div");
     domElement.style.position = "relative";
     domElement.style.width = "100%";

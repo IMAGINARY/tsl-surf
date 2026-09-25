@@ -10,7 +10,7 @@ import {
   Vector3,
 } from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
-import { float, uniform } from "three/tsl";
+import { uniform } from "three/tsl";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { CameraType } from "../rt/types";
@@ -32,17 +32,6 @@ import {
   type RGBA,
   type SetEquationResult,
 } from "./types";
-import {
-  DEFAULT_AMBIENT,
-  DEFAULT_BACK_COLOR,
-  DEFAULT_EQUATION,
-  DEFAULT_FRONT_COLOR,
-  DEFAULT_LIGHTS,
-  DEFAULT_PARAMETERS,
-  DEFAULT_ROTATION,
-  DEFAULT_ZOOM,
-} from "./defaults";
-
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
 /** Bisection runtime-loop bound. */
@@ -53,25 +42,53 @@ const TOLERANCE = 1e-4;
 /** Initial camera distance before the first `setSize` fit. */
 const INITIAL_DISTANCE = 2;
 
+/** jsurf` enabled lights 0,1,2 as world-space directions with intensities folded into the color. */
+const DIRECTIONAL_LIGHTS: {
+  dir: [number, number, number];
+  color: [number, number, number];
+}[] = [
+  { dir: [-100, 100, 100], color: [0.5, 0.5, 0.5] },
+  { dir: [100, 100, 100], color: [0.7, 0.7, 0.7] },
+  { dir: [0, -100, 100], color: [0.3, 0.3, 0.3] },
+];
+
+/** jsurf front-material ambient intensity, as a grey fill. */
+const AMBIENT_LIGHT: [number, number, number] = [0.4, 0.4, 0.4];
+
 /** Construction options for {@link BasicRenderer}. */
 export interface BasicRendererOptions {
-  equation?: string;
-  parameters?: Record<string, number>;
-  frontColor?: RGBA;
-  backColor?: RGBA;
-  zoom?: number;
-  rotation?: Quaternion4;
-  /** Initial camera fov in degrees; 0 selects the orthographic camera. */
-  fov?: number;
-  /** Background color+alpha (linear RGB, alpha in [0,1]); defaults to white. */
-  background?: RGBA;
+  equation: string;
+  parameters: Record<string, number>;
+  frontColor: RGBA;
+  backColor: RGBA;
+  zoom: number;
+  rotation: Quaternion4;
+  /** Camera fov in degrees; 0 selects the orthographic camera. */
+  fov: number;
+  /** Background color+alpha (linear RGB, alpha in [0,1]). */
+  background: RGBA;
 }
+
+/** Default {@link BasicRendererOptions}, inlined from the jsurf example. */
+const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
+  equation:
+    "(b-0.5)*(x+y+z-1)^2+(a-0.5)*(x+y+z+3)^2+x^3+y^3+z^3+1-0.25*(x+y+z+1)^3",
+  parameters: { a: 0.5, b: 0.5 },
+  frontColor: [0.7058824, 0.47843137, 0.45882353, 1],
+  backColor: [0.8392157, 0.06666667, 0.24705882, 1],
+  zoom: 0.66,
+  rotation: [
+    0.6704339210541185, 0.029780515085823554, -0.6057037759388971,
+    -0.4275002069545708,
+  ],
+  fov: 0,
+  background: [1, 1, 1, 1],
+};
 
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
 interface BasicRendererDeps extends RendererBaseDeps {
   options: BasicRendererOptions;
   materialParams: MaterialParams;
-  placeholder: MeshBasicNodeMaterial;
 }
 
 /** Initial parameter value convention (matches the app's parameter panel). */
@@ -118,30 +135,30 @@ export class BasicRenderer extends RendererBase {
 
   protected static async createAsyncDeps(
     container: HTMLElement,
-    options: BasicRendererOptions = {},
+    options: Partial<BasicRendererOptions> = {},
   ): Promise<BasicRendererDeps> {
     const base = await super.createAsyncDeps(container);
+    const optionsWithDefault: BasicRendererOptions = {
+      ...DEFAULT_BASIC_RENDERER_OPTIONS,
+      ...options,
+    };
 
     const materialParams = new MaterialParams();
-    const front = options.frontColor ?? DEFAULT_FRONT_COLOR;
+    const front = optionsWithDefault.frontColor;
     materialParams.baseColor.value.setRGB(front[0], front[1], front[2]);
     materialParams.setAlpha(front[3]);
-    const back = options.backColor ?? DEFAULT_BACK_COLOR;
+    const back = optionsWithDefault.backColor;
     materialParams.backBaseColor.value.setRGB(back[0], back[1], back[2]);
     materialParams.setBackAlpha(back[3]);
-
-    const placeholder = new MeshBasicNodeMaterial();
-    placeholder.colorNode = float(0);
 
     return {
       ...base,
       cameraType:
-        (options.fov ?? 0) > 0
+        optionsWithDefault.fov > 0
           ? CameraType.perspective
           : CameraType.orthographic,
-      options,
+      options: optionsWithDefault,
       materialParams,
-      placeholder,
     };
   }
 
@@ -150,26 +167,24 @@ export class BasicRenderer extends RendererBase {
     const options = deps.options;
 
     this.#materialParams = deps.materialParams;
-    this.#fov = Math.max(0, options.fov ?? 0);
-    this.#background = options.background ?? [1, 1, 1, 1];
+    this.#fov = Math.max(0, options.fov);
+    this.#background = options.background;
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
-    this.#equation = options.equation ?? DEFAULT_EQUATION;
+    this.#equation = options.equation;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
 
-    for (const [name, value] of Object.entries(
-      options.parameters ?? DEFAULT_PARAMETERS,
-    ))
+    for (const [name, value] of Object.entries(options.parameters))
       this.#paramValues.set(name, value);
 
-    this.#zoomU = uniform(options.zoom ?? DEFAULT_ZOOM);
+    this.#zoomU = uniform(options.zoom);
     this.#toleranceU = uniform(TOLERANCE);
 
-    this.#mesh = new Mesh(new BoxGeometry(2, 2, 2), deps.placeholder);
+    this.#mesh = new Mesh(new BoxGeometry(2, 2, 2));
     this.scene.add(this.#mesh);
 
     // jsurf initial light rig (value-level color/position edits, no rebuild).
-    this.#lights = DEFAULT_LIGHTS.map((spec) => {
+    this.#lights = DIRECTIONAL_LIGHTS.map((spec) => {
       const light = new DirectionalLight(new Color(...spec.color));
       const len = Math.hypot(...spec.dir) || 1;
       light.position.set(
@@ -180,7 +195,7 @@ export class BasicRenderer extends RendererBase {
       this.scene.add(light, light.target);
       return light;
     });
-    this.#ambient = new AmbientLight(new Color(...DEFAULT_AMBIENT));
+    this.#ambient = new AmbientLight(new Color(...AMBIENT_LIGHT));
     this.scene.add(this.#ambient);
 
     this.#controls = new TrackballControls(
@@ -196,7 +211,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls.addEventListener("change", this.#requestRender);
 
     this.setAA(AAMode.fxaa);
-    this.setRotation(options.rotation ?? DEFAULT_ROTATION);
+    this.setRotation(options.rotation);
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
     // its drawing-buffer size (× devicePixelRatio) as its CSS size and overflow
