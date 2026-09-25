@@ -26,8 +26,6 @@ import {
 } from "./build";
 import {
   AAMode,
-  ImageFormat,
-  type CaptureOptions,
   type Quaternion4,
   type RGBA,
   type SetEquationResult,
@@ -130,8 +128,6 @@ export class BasicRenderer extends RendererBase {
   #viewportHeight = 1;
   /** Camera distance that makes the clip sphere touch the tight viewport axis. */
   #fitDistance = INITIAL_DISTANCE;
-  /** Background color+alpha; alpha < 1 blends with the page behind the canvas. */
-  #background: RGBA = [1, 1, 1, 1];
 
   protected static async prepareBasicRendererDeps(
     container: HTMLElement,
@@ -166,7 +162,6 @@ export class BasicRenderer extends RendererBase {
 
     this.#materialParams = materialParams;
     this.#fov = Math.max(0, options.fov);
-    this.#background = options.background;
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     if (this.#cameraType !== CameraType.perspective)
@@ -221,7 +216,7 @@ export class BasicRenderer extends RendererBase {
     canvas.style.width = "100%";
     canvas.style.height = "100%";
 
-    this.#applyBackground();
+    this.setBackground(options.background);
     this.#rebuild(this.#analyzed);
     this.setSize(container.clientWidth, container.clientHeight);
     this.renderer.setAnimationLoop(this.#tick);
@@ -325,17 +320,16 @@ export class BasicRenderer extends RendererBase {
 
   /** Background as `[r, g, b, a]` (linear RGB, alpha in [0, 1]). */
   getBackground(): RGBA {
-    return [
-      this.#background[0],
-      this.#background[1],
-      this.#background[2],
-      this.#background[3],
-    ];
+    const c = this._backgroundColor;
+    return [c.r, c.g, c.b, this._backgroundAlpha];
   }
 
   setBackground(color: RGBA): void {
-    this.#background = [color[0], color[1], color[2], color[3]];
-    this.#applyBackground();
+    this.setBackgroundColor(
+      new Color().setRGB(color[0], color[1], color[2]),
+      color[3],
+    );
+    this.#requestRender();
   }
 
   // --- view -----------------------------------------------------------------
@@ -443,34 +437,6 @@ export class BasicRenderer extends RendererBase {
       this.#applyFit();
       this.#controls.handleResize();
     };
-  }
-
-  /** Draw `raw` over the background color and re-encode as the requested format. */
-  protected async encodeCapture(
-    raw: Blob,
-    width: number,
-    height: number,
-    options: CaptureOptions,
-  ): Promise<Blob> {
-    const format = options.format?.type ?? ImageFormat.png;
-    const quality = options.format?.quality;
-    const bitmap = await createImageBitmap(raw);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d")!;
-    const [r, g, b] = this.#background;
-    ctx.fillStyle = new Color().setRGB(r, g, b).getStyle();
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("capture encoding failed"))),
-        format,
-        quality,
-      );
-    });
   }
 
   /** Stop the render loop and release GPU resources. */
@@ -585,24 +551,6 @@ export class BasicRenderer extends RendererBase {
     this.#controls.addEventListener("change", this.#requestRender);
     this.setRotation(rotation);
     this.#controls.handleResize();
-  }
-
-  /**
-   * Apply the background. The render pipeline fills the frame from
-   * `scene.background` (the clear color is ignored, and a `backgroundNode`
-   * loses alpha), so opacity is resolved here by blending the background
-   * color over the page base (white) and writing an opaque scene background.
-   */
-  #applyBackground(): void {
-    const [r, g, b, a] = this.#background;
-    const alpha = Math.min(1, Math.max(0, a));
-    const color = new Color(1, 1, 1).lerp(new Color().setRGB(r, g, b), alpha);
-    this.scene.background = color;
-    (this.scene as unknown as { backgroundNode: unknown }).backgroundNode =
-      null;
-    this.renderer.setClearColor(color, 1);
-    this.renderer.domElement.style.backgroundColor = "";
-    this.#requestRender();
   }
 
   #rebuild(analyzed: AnalyzedSurface): void {

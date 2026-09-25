@@ -52,8 +52,6 @@ export class ScreenRenderer extends RendererBase {
   #clipEdges: LineSegments;
   #refMaterial: MeshStandardNodeMaterial;
   #reference: Mesh;
-  #bgColor = new Color(0xffffff);
-  #bgAlpha = 0;
 
   protected static async prepareScreenRendererDeps(
     container: HTMLElement,
@@ -171,14 +169,12 @@ export class ScreenRenderer extends RendererBase {
   }
 
   /**
-   * Set the renderer background (clear color + alpha). Value-level: mutates
-   * the renderer clear state only. Alpha < 1 blends with the page behind the
-   * canvas (the canvas has alpha:true).
+   * Set the background color+alpha (`color` any CSS/three color string).
+   * Value-level: delegates to the base, which drives the renderer clear
+   * state. Alpha < 1 blends with the page behind the alpha canvas.
    */
   setBackground(color: string, alpha: number): void {
-    this.#bgColor.set(color);
-    this.#bgAlpha = Math.min(1, Math.max(0, alpha));
-    this.renderer.setClearColor(this.#bgColor, this.#bgAlpha);
+    this.setBackgroundColor(new Color(color), alpha);
   }
 
   setMaterial(material: Material): void {

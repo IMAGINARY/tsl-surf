@@ -50,6 +50,11 @@ export abstract class RendererBase {
   #ssaaLevel = SSAA_SAMPLE_LEVEL_DEFAULT;
   #disposed = false;
 
+  /** Background color (linear working space); `scene.background` stays null so alpha survives. */
+  protected readonly _backgroundColor = new Color(0xffffff);
+  /** Background alpha in [0,1]; <1 lets the page show through the alpha canvas. */
+  protected _backgroundAlpha = 0;
+
   /**
    * Create and await every object required to construct the renderer
    * synchronously. Subclasses narrow the argument list.
@@ -80,6 +85,7 @@ export abstract class RendererBase {
     // color transform stays off.
     this.renderPipeline = new RenderPipeline(this.renderer);
     this.renderPipeline.outputColorTransform = false;
+    this.applyBackground();
     this.#rebuildChains();
   }
 
@@ -122,6 +128,29 @@ export abstract class RendererBase {
   /** Resize the drawing buffer (CSS sizing is the caller's concern). */
   setSize(width: number, height: number): void {
     this.renderer.setSize(width, height, false);
+  }
+
+  /**
+   * Set the scene background color+alpha (`color` is stored in linear working
+   * space). Value-level: mutates the renderer clear state only. Alpha < 1
+   * blends with the page behind the alpha canvas.
+   */
+  protected setBackgroundColor(color: Color, alpha: number): void {
+    this._backgroundColor.copy(color);
+    this._backgroundAlpha = Math.min(1, Math.max(0, alpha));
+    this.applyBackground();
+  }
+
+  /**
+   * Apply the stored background via the renderer clear color, keeping
+   * `scene.background` null. A `Color`-shaped `scene.background` forces
+   * `alpha = 1`, and a `backgroundNode` loses alpha, so the clear color is
+   * the only alpha-preserving path.
+   */
+  protected applyBackground(): void {
+    this.renderer.setClearColor(this._backgroundColor, this._backgroundAlpha);
+    this.scene.background = null;
+    this.renderer.domElement.style.background = "transparent";
   }
 
   /** Render one frame through the AA pipeline (never `renderer.render`). */
@@ -268,6 +297,7 @@ export abstract class RendererBase {
 
   #rebuildChains(): void {
     const scenePass = pass(this.scene, this._camera);
+    const sceneTexture = scenePass.getTextureNode();
     this.#ssaaNode = ssaaPass(this.scene, this._camera);
     this.#ssaaNode.sampleLevel = this.#ssaaLevel;
     // HalfFloatType accumulation (PassNode) makes three's "unbiased" rounding
@@ -276,7 +306,12 @@ export abstract class RendererBase {
     this.#ssaaNode.unbiased = false;
     this.#aaChains = {
       [AAMode.off]: renderOutput(scenePass),
-      [AAMode.fxaa]: fxaa(renderOutput(scenePass)),
+      // Keep `renderOutput` at the end of the chain: feeding it to FXAA makes
+      // `convertToTexture` wrap it in a Render To Texture (RTT), and a nested
+      // `renderOutput` renders black whenever `scene.background` is null
+      // (clear-color path). Ending with `renderOutput` keeps every chain
+      // RTT-free and preserves background alpha.
+      [AAMode.fxaa]: renderOutput(fxaa(sceneTexture)),
       [AAMode.ssaa]: renderOutput(this.#ssaaNode),
     };
     this.renderPipeline.outputNode = this.#aaChains[this.#aaMode];
