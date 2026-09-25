@@ -14,11 +14,10 @@ import {
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
-import { CameraType } from "./rt/types";
 import { AAMode, type AAOptions, type CaptureOptions } from "./types";
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
-export const DEFAULT_FOV = 90;
+const DEFAULT_FOV = 90;
 
 /** Structural copy of an {@link AAOptions}; keeps internals immutable. */
 function cloneAA(aa: AAOptions): AAOptions {
@@ -96,7 +95,7 @@ export abstract class RendererBase {
   protected constructor(deps: RendererBaseDeps) {
     this.renderer = deps.renderer;
     this.scene = new Scene();
-    this._camera = this.createCamera(CameraType.perspective, 1, DEFAULT_FOV);
+    this._camera = new PerspectiveCamera(DEFAULT_FOV, 1, 0.01, 100);
     // One RenderPipeline, three prebuilt output chains hot-swapped via
     // outputNode (value-level; each chain compiles its quad program once, then
     // caches). All chains end in `renderOutput` (tone mapping + sRGB), so the
@@ -179,42 +178,6 @@ export abstract class RendererBase {
   /** Render one frame through the AA pipeline (never `renderer.render`). */
   protected renderFrame(): void {
     this.renderPipeline.render();
-  }
-
-  /** Create a camera of `type`; the orthographic frustum fits `aspect`. */
-  protected createCamera(
-    type: CameraType,
-    aspect: number,
-    fov: number,
-  ): PerspectiveCamera | OrthographicCamera {
-    return type === CameraType.orthographic
-      ? new OrthographicCamera(-aspect, aspect, 1, -1, 0.01, 100)
-      : new PerspectiveCamera(fov, aspect, 0.01, 100);
-  }
-
-  /** Narrow a screen camera to its orthographic form (flags differ per class). */
-  protected isOrthographic(
-    camera: PerspectiveCamera | OrthographicCamera,
-  ): camera is OrthographicCamera {
-    return (camera as OrthographicCamera).isOrthographicCamera === true;
-  }
-
-  /**
-   * Fit an orthographic frustum so the unit-sphere clip fills the viewport,
-   * touching the tighter axis (landscape → top/bottom, portrait → left/right).
-   */
-  protected applyOrthoFrustum(
-    camera: OrthographicCamera,
-    aspect: number,
-  ): void {
-    const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
-    const halfWidth = halfHeight * aspect;
-    camera.left = -halfWidth;
-    camera.right = halfWidth;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.zoom = 1;
-    camera.updateProjectionMatrix();
   }
 
   /**

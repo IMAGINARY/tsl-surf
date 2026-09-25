@@ -8,6 +8,7 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
+  OrthographicCamera,
   SphereGeometry,
   WireframeGeometry,
 } from "three";
@@ -215,18 +216,26 @@ export class ScreenRenderer extends RendererBase {
     const h = this.#container.clientHeight;
     this.renderer.setSize(w, h, false);
     const aspect = h > 0 ? w / h : 1;
-    if (this.isOrthographic(this.camera)) {
-      this.applyOrthoFrustum(this.camera, aspect);
+    const camera = this.camera;
+    if (camera instanceof OrthographicCamera) {
+      const halfHeight = aspect >= 1 ? 1 : 1 / aspect;
+      const halfWidth = halfHeight * aspect;
+      camera.left = -halfWidth;
+      camera.right = halfWidth;
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.zoom = 1;
+      camera.updateProjectionMatrix();
     } else {
-      this.camera.aspect = aspect;
-      this.camera.updateProjectionMatrix();
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
     }
   }
 
   protected reshapeForCapture(width: number, height: number): () => void {
     const camera = this.camera;
     const aspect = height > 0 ? width / height : 1;
-    if (this.isOrthographic(camera)) {
+    if (camera instanceof OrthographicCamera) {
       const prev = {
         left: camera.left,
         right: camera.right,

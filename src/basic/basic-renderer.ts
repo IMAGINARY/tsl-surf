@@ -215,7 +215,7 @@ export class BasicRenderer extends RendererBase {
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     if (this.#cameraType !== CameraType.perspective)
-      this.setCamera(this.createCamera(this.#cameraType, 1, this.#fov));
+      this.setCamera(this.#createCamera(this.#cameraType, 1, this.#fov));
     this.#equation = options.equation;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
 
@@ -595,11 +595,22 @@ export class BasicRenderer extends RendererBase {
   }
 
   /** Swap the camera object (projection type change) and rebind controls. */
+  /** Create a camera of `type`; the orthographic frustum fits `aspect`. */
+  #createCamera(
+    type: CameraType,
+    aspect: number,
+    fov: number,
+  ): PerspectiveCamera | OrthographicCamera {
+    return type === CameraType.orthographic
+      ? new OrthographicCamera(-aspect, aspect, 1, -1, 0.01, 100)
+      : new PerspectiveCamera(fov, aspect, 0.01, 100);
+  }
+
   #swapCamera(): void {
     const rotation = this.getRotation();
     const aspect = this.#viewportAspect();
     this.#controls.dispose();
-    const camera = this.createCamera(this.#cameraType, aspect, this.#fov);
+    const camera = this.#createCamera(this.#cameraType, aspect, this.#fov);
     this.setCamera(camera);
     this.#controls = new TrackballControls(camera, this.renderer.domElement);
     this.#controls.target.set(0, 0, 0);
