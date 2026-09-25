@@ -211,7 +211,9 @@ captureButton.addEventListener("click", async () => {
   const win = window.open("", "_blank");
   captureButton.disabled = true;
   try {
-    const blob = await renderer.captureImage(1024, {
+    const blob = await renderer.capture({
+      width: 1024,
+      height: 1024,
       antiAliasing: { type: AAMode.ssaa, level: 4 },
       format: { type: ImageFormat.png },
     });
@@ -249,7 +251,9 @@ window.captureBasic = (
   mode = AAMode.ssaa,
   format = ImageFormat.png,
 ) =>
-  renderer.captureImage(size, {
+  renderer.capture({
+    width: size,
+    height: size,
     antiAliasing: { type: mode, level: 4 },
     format: { type: format, quality: 0.92 },
   });

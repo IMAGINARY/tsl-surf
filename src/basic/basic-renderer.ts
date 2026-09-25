@@ -1,5 +1,9 @@
 import {
+  AmbientLight,
+  BoxGeometry,
   Color,
+  DirectionalLight,
+  Mesh,
   OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
@@ -9,16 +13,16 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, uniform } from "three/tsl";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import {
-  AAMode as ScreenAAMode,
-  CameraType,
-  createScreenRenderer,
-  type ScreenRenderer,
-} from "../renderer";
+import { CameraType } from "../rt/types";
 import { MaterialParams } from "../rt/material";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError } from "../expression/errors";
+import {
+  RendererBase,
+  createLightRig,
+  type RendererBaseDeps,
+} from "../renderer-base";
 import {
   analyzeSurface,
   buildSurfaceMaterial,
@@ -42,13 +46,6 @@ import {
   DEFAULT_ROTATION_MATRIX,
   DEFAULT_ZOOM,
 } from "./defaults";
-
-/** Interactive SSAA sample level (2^level samples). */
-const SSAA_LEVEL_DEFAULT = 2;
-/** SSAA sample level used when a capture requests SSAA without a level. */
-const SSAA_LEVEL_CAPTURE = 4;
-/** three's SSAAPassNode jitter table caps the useful level at 5. */
-const SSAA_LEVEL_MAX = 5;
 
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
@@ -74,41 +71,46 @@ export interface BasicRendererOptions {
   background?: RGBA;
 }
 
+/** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
+interface BasicRendererDeps extends RendererBaseDeps {
+  options: BasicRendererOptions;
+  materialParams: MaterialParams;
+  placeholder: MeshBasicNodeMaterial;
+}
+
 /** Initial parameter value convention (matches the app's parameter panel). */
 function defaultParameterValue(name: string): number {
   return name === "a" ? 1 : 0.5;
 }
 
 /**
- * A self-contained implicit-surface renderer with a minimal, three-free
- * public API. It wraps the app's proven screen renderer (`createScreenRenderer`
- * from `../renderer`) — same ray-tracing parts, stock lighting and AA render
+ * A self-contained implicit-surface renderer with a minimal, three-free public
+ * API. It builds its own Three.js scene (box proxy + jsurf light rig) through
+ * {@link RendererBase} — same ray-tracing parts, stock lighting and AA render
  * pipeline — and adds the single-surface ergonomics: a mutable equation,
- * parameter uniforms, front/back colors, surface zoom/rotation, an
- * on-demand render loop, and image capture.
+ * parameter uniforms, front/back colors, surface zoom/rotation, an on-demand
+ * render loop, and image capture.
  *
  * Interaction (rotate / zoom, mouse and touch, with inertia) is delegated to
  * three's pointer-event-based `TrackballControls`; the camera is an
  * `OrthographicCamera` whose frustum is fitted so the unit-sphere clip fills
  * the viewport.
  */
-export class BasicRenderer {
-  readonly #screen: ScreenRenderer;
+export class BasicRenderer extends RendererBase {
   #controls: TrackballControls;
   readonly #materialParams: MaterialParams;
   readonly #zoomU: UniformNode<"float", number>;
   readonly #toleranceU: UniformNode<"float", number>;
+  #mesh: Mesh<BoxGeometry, MeshBasicNodeMaterial>;
+  #lights: DirectionalLight[];
+  #ambient: AmbientLight;
 
   #paramUniforms = new Map<string, UniformNode<"float", number>>();
   #paramValues = new Map<string, number>();
   #analyzed: AnalyzedSurface;
   #equation: string;
-  #aaMode: AAMode = AAMode.fxaa;
-  #ssaaLevel = SSAA_LEVEL_DEFAULT;
   #currentMaterial?: MeshBasicNodeMaterial;
   #needsRender = true;
-  #disposed = false;
-  #camera: PerspectiveCamera | OrthographicCamera;
   #cameraType: CameraType;
   #fov: number;
   #viewportWidth = 1;
@@ -118,18 +120,44 @@ export class BasicRenderer {
   /** Background color+alpha; alpha < 1 blends with the page behind the canvas. */
   #background: RGBA = [1, 1, 1, 1];
 
-  private constructor(
-    options: BasicRendererOptions,
-    screen: ScreenRenderer,
-    materialParams: MaterialParams,
-  ) {
-    this.#screen = screen;
-    this.#camera = screen.camera;
+  protected static async createAsyncDeps(
+    container: HTMLElement,
+    options: BasicRendererOptions = {},
+  ): Promise<BasicRendererDeps> {
+    const base = await super.createAsyncDeps(container);
+
+    const materialParams = new MaterialParams();
+    const front = options.frontColor ?? DEFAULT_FRONT_COLOR;
+    materialParams.baseColor.value.setRGB(front[0], front[1], front[2]);
+    materialParams.setAlpha(front[3]);
+    const back = options.backColor ?? DEFAULT_BACK_COLOR;
+    materialParams.backBaseColor.value.setRGB(back[0], back[1], back[2]);
+    materialParams.setBackAlpha(back[3]);
+
+    const placeholder = new MeshBasicNodeMaterial();
+    placeholder.colorNode = float(0);
+
+    return {
+      ...base,
+      cameraType:
+        (options.fov ?? 0) > 0
+          ? CameraType.perspective
+          : CameraType.orthographic,
+      options,
+      materialParams,
+      placeholder,
+    };
+  }
+
+  protected constructor(deps: BasicRendererDeps) {
+    super(deps);
+    const options = deps.options;
+
+    this.#materialParams = deps.materialParams;
     this.#fov = Math.max(0, options.fov ?? 0);
     this.#background = options.background ?? [1, 1, 1, 1];
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
-    this.#materialParams = materialParams;
     this.#equation = options.equation ?? DEFAULT_EQUATION;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
 
@@ -141,9 +169,22 @@ export class BasicRenderer {
     this.#zoomU = uniform(options.zoom ?? DEFAULT_ZOOM);
     this.#toleranceU = uniform(TOLERANCE);
 
+    this.#mesh = new Mesh(new BoxGeometry(2, 2, 2), deps.placeholder);
+    this.scene.add(this.#mesh);
+
+    // jsurf initial light rig (value-level color/position edits, no rebuild).
+    const rig = createLightRig(DEFAULT_LIGHTS, DEFAULT_AMBIENT);
+    this.#lights = rig.lights;
+    this.#ambient = rig.ambient;
+    for (const light of this.#lights) {
+      this.scene.add(light);
+      this.scene.add(light.target);
+    }
+    this.scene.add(this.#ambient);
+
     this.#controls = new TrackballControls(
-      this.#camera,
-      screen.renderer.domElement,
+      this.camera,
+      this.renderer.domElement,
     );
     this.#controls.target.set(0, 0, 0);
     // Rotation only: TrackballControls' dolly is folded into the surface-zoom
@@ -153,62 +194,26 @@ export class BasicRenderer {
     this.#controls.noPan = true;
     this.#controls.addEventListener("change", this.#requestRender);
 
-    this.#applyAA(AAMode.fxaa);
+    this.setAA(AAMode.fxaa);
     this.setRotation(
       options.rotation
         ? options.rotation
         : quaternionFromMatrix(DEFAULT_ROTATION_MATRIX),
     );
-  }
-
-  /**
-   * Create a renderer inside `container`. The container should have a
-   * non-zero layout size; see {@link setSize}.
-   */
-  static async create(
-    container: HTMLElement,
-    options: BasicRendererOptions = {},
-  ): Promise<BasicRenderer> {
-    const materialParams = new MaterialParams();
-    const front = options.frontColor ?? DEFAULT_FRONT_COLOR;
-    materialParams.baseColor.value.setRGB(front[0], front[1], front[2]);
-    materialParams.setAlpha(front[3]);
-    const back = options.backColor ?? DEFAULT_BACK_COLOR;
-    materialParams.backBaseColor.value.setRGB(back[0], back[1], back[2]);
-    materialParams.setBackAlpha(back[3]);
-
-    const placeholder = new MeshBasicNodeMaterial();
-    placeholder.colorNode = float(0);
-    const screen = await createScreenRenderer(
-      container,
-      placeholder,
-      materialParams,
-      {
-        cameraType:
-          (options.fov ?? 0) > 0
-            ? CameraType.perspective
-            : CameraType.orthographic,
-      },
-    );
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
-    // its drawing-buffer size (× devicePixelRatio) as its CSS size and
-    // overflow the container.
-    const canvas = screen.renderer.domElement;
+    // its drawing-buffer size (× devicePixelRatio) as its CSS size and overflow
+    // the container.
+    const canvas = this.renderer.domElement;
     canvas.style.display = "block";
     canvas.style.width = "100%";
     canvas.style.height = "100%";
 
-    // Adapt the app's default rig to the initial scene (jsurf): same light
-    // objects, value-level color/position edits — no shader rebuild.
-    applyInitialLights(screen);
-    const instance = new BasicRenderer(options, screen, materialParams);
-    instance.#applyBackground();
-    instance.#rebuild(instance.#analyzed);
-    instance.setSize(container.clientWidth, container.clientHeight);
-    screen.renderer.setAnimationLoop(instance.#tick);
-    instance.#requestRender();
-    return instance;
+    this.#applyBackground();
+    this.#rebuild(this.#analyzed);
+    this.setSize(deps.container.clientWidth, deps.container.clientHeight);
+    this.renderer.setAnimationLoop(this.#tick);
+    this.#requestRender();
   }
 
   // --- surface equation -----------------------------------------------------
@@ -328,7 +333,7 @@ export class BasicRenderer {
 
   /** Surface rotation as a quaternion `[x, y, z, w]`. */
   getRotation(): Quaternion4 {
-    const q = this.#camera.quaternion.clone().invert();
+    const q = this.camera.quaternion.clone().invert();
     return [q.x, q.y, q.z, q.w];
   }
 
@@ -345,7 +350,7 @@ export class BasicRenderer {
       rotation[3],
     ).normalize();
     const camQ = q.invert();
-    const camera = this.#camera;
+    const camera = this.camera;
     const distance = camera.position.length() || INITIAL_DISTANCE;
     camera.position
       .copy(new Vector3(0, 0, distance).applyQuaternion(camQ))
@@ -356,7 +361,7 @@ export class BasicRenderer {
     this.#requestRender();
   }
 
-  // --- sizing / capture -----------------------------------------------------
+  // --- sizing ---------------------------------------------------------------
 
   /**
    * Resize to `width` × `height` CSS pixels and re-fit the camera so the
@@ -366,11 +371,7 @@ export class BasicRenderer {
   setSize(width: number, height: number): void {
     this.#viewportWidth = Math.max(1, Math.round(width));
     this.#viewportHeight = Math.max(1, Math.round(height));
-    this.#screen.renderer.setSize(
-      this.#viewportWidth,
-      this.#viewportHeight,
-      false,
-    );
+    this.renderer.setSize(this.#viewportWidth, this.#viewportHeight, false);
     this.#applyProjection();
     this.#applyFit();
     // TrackballControls caches the element's screen metrics (used by its
@@ -406,91 +407,47 @@ export class BasicRenderer {
     this.#requestRender();
   }
 
-  /**
-   * Render a square image and return it as a blob; the caller owns the blob
-   * and should release it (e.g. `URL.revokeObjectURL`).
-   */
-  async captureImage(
-    size: number,
-    options: CaptureOptions = {},
+  // --- capture --------------------------------------------------------------
+
+  protected reshapeForCapture(width: number, height: number): () => void {
+    const prevWidth = this.#viewportWidth;
+    const prevHeight = this.#viewportHeight;
+    this.#viewportWidth = Math.max(1, Math.round(width));
+    this.#viewportHeight = Math.max(1, Math.round(height));
+    this.#applyProjection();
+    this.#applyFit();
+    this.#controls.handleResize();
+    return () => {
+      this.#viewportWidth = prevWidth;
+      this.#viewportHeight = prevHeight;
+      this.#applyProjection();
+      this.#applyFit();
+      this.#controls.handleResize();
+    };
+  }
+
+  /** Draw `raw` over the background color and re-encode as the requested format. */
+  protected async encodeCapture(
+    raw: Blob,
+    width: number,
+    height: number,
+    options: CaptureOptions,
   ): Promise<Blob> {
-    const dimension = Math.max(1, Math.round(size));
-    const renderer = this.#screen.renderer;
-    const previousWidth = this.#viewportWidth;
-    const previousHeight = this.#viewportHeight;
-    const previousPixelRatio = renderer.getPixelRatio();
-    const previousAA = this.#aaMode;
-    const previousLevel = this.#ssaaLevel;
-
-    const aa = options.antiAliasing;
-    if (aa?.type === AAMode.ssaa)
-      this.#ssaaLevel = Math.min(
-        SSAA_LEVEL_MAX,
-        Math.max(0, Math.round(aa.level ?? SSAA_LEVEL_CAPTURE)),
-      );
-    this.#applyAA(aa?.type ?? AAMode.fxaa);
-
-    // Resize to the square capture view and let the normal on-demand loop
-    // render it (the direct-render path does not settle the pipeline), then
-    // grab the canvas.
-    renderer.setPixelRatio(1);
-    this.setSize(dimension, dimension);
-    await this.#nextFrames(2);
-
     const format = options.format?.type ?? ImageFormat.png;
     const quality = options.format?.quality;
-    const raw = await new Promise<Blob>((resolve, reject) => {
-      renderer.domElement.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("captureImage failed"))),
-        ImageFormat.png,
-      );
-    });
-
-    this.#ssaaLevel = previousLevel;
-    this.#applyAA(previousAA);
-    renderer.setPixelRatio(previousPixelRatio);
-    this.setSize(previousWidth, previousHeight);
-    await this.#nextFrames(1);
-
-    return this.#compositeBackground(raw, dimension, format, quality);
-  }
-
-  /** Await `count` rendered frames (two rAFs each, so the loop renders). */
-  #nextFrames(count: number): Promise<void> {
-    return new Promise((resolve) => {
-      const wait = (remaining: number) => {
-        if (remaining <= 0) {
-          resolve();
-          return;
-        }
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => wait(remaining - 1)),
-        );
-      };
-      wait(count);
-    });
-  }
-
-  /** Draw `raw` over the background color and re-encode as `format`. */
-  async #compositeBackground(
-    raw: Blob,
-    size: number,
-    format: ImageFormat,
-    quality?: number,
-  ): Promise<Blob> {
     const bitmap = await createImageBitmap(raw);
     const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d")!;
     const [r, g, b] = this.#background;
     ctx.fillStyle = new Color().setRGB(r, g, b).getStyle();
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, width, height);
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("captureImage failed"))),
+        (b) => (b ? resolve(b) : reject(new Error("capture encoding failed"))),
         format,
         quality,
       );
@@ -499,13 +456,10 @@ export class BasicRenderer {
 
   /** Stop the render loop and release GPU resources. */
   dispose(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
-    this.#screen.renderer.setAnimationLoop(null);
+    if (this.disposed) return;
     this.#controls.dispose();
     this.#currentMaterial?.dispose();
-    this.#screen.renderer.domElement.remove();
-    this.#screen.renderer.dispose();
+    super.dispose();
   }
 
   // --- internals ------------------------------------------------------------
@@ -514,7 +468,7 @@ export class BasicRenderer {
     this.#controls.update();
     // Fold TrackballControls' dolly/zoom into the surface-zoom uniform and
     // restore the fitted camera, so the clip sphere keeps filling the viewport.
-    const camera = this.#camera;
+    const camera = this.camera;
     if (camera instanceof OrthographicCamera) {
       const zoom = camera.zoom;
       if (Math.abs(zoom - 1) > 1e-6) {
@@ -537,8 +491,8 @@ export class BasicRenderer {
         this.#needsRender = true;
       }
     }
-    if (!this.#needsRender || this.#disposed) return;
-    this.#screen.renderPipeline.render();
+    if (!this.#needsRender || this.disposed) return;
+    this.renderFrame();
     this.#needsRender = false;
   };
 
@@ -554,7 +508,7 @@ export class BasicRenderer {
 
   /** Write the current projection into the camera (no fit). */
   #applyProjection(aspect: number = this.#viewportAspect()): void {
-    const camera = this.#camera;
+    const camera = this.camera;
     if (camera instanceof PerspectiveCamera) {
       camera.fov = this.#fov;
       camera.aspect = aspect;
@@ -573,7 +527,7 @@ export class BasicRenderer {
 
   /** Move the camera so the unit-sphere clip is as large as possible. */
   #applyFit(aspect: number = this.#viewportAspect()): void {
-    const camera = this.#camera;
+    const camera = this.camera;
     if (camera instanceof PerspectiveCamera) {
       // Sphere-tangent-to-view-cone distance, tight axis.
       const halfFovY = (this.#fov * Math.PI) / 360;
@@ -604,16 +558,9 @@ export class BasicRenderer {
     const rotation = this.getRotation();
     const aspect = this.#viewportAspect();
     this.#controls.dispose();
-    const camera =
-      this.#cameraType === CameraType.orthographic
-        ? new OrthographicCamera(-aspect, aspect, 1, -1, 0.01, 100)
-        : new PerspectiveCamera(this.#fov, aspect, 0.01, 100);
-    this.#camera = camera;
-    this.#screen.setCamera(camera);
-    this.#controls = new TrackballControls(
-      camera,
-      this.#screen.renderer.domElement,
-    );
+    const camera = this.createCamera(this.#cameraType, aspect, this.#fov);
+    this.setCamera(camera);
+    this.#controls = new TrackballControls(camera, this.renderer.domElement);
     this.#controls.target.set(0, 0, 0);
     this.#controls.noPan = true;
     this.#controls.addEventListener("change", this.#requestRender);
@@ -621,16 +568,6 @@ export class BasicRenderer {
     this.#controls.handleResize();
   }
 
-  #applyAA(mode: AAMode): void {
-    this.#aaMode = mode;
-    this.#screen.setAA(mode as unknown as ScreenAAMode);
-    if (mode === AAMode.ssaa) this.#screen.setSSAASampleLevel(this.#ssaaLevel);
-  }
-
-  /**
-   * Apply the background. Opaque uses `scene.background` (the pass fill);
-   * translucent clears to the color with alpha so the page blends through.
-   */
   /**
    * Apply the background. The render pipeline fills the frame from
    * `scene.background` (the clear color is ignored, and a `backgroundNode`
@@ -638,23 +575,21 @@ export class BasicRenderer {
    * color over the page base (white) and writing an opaque scene background.
    */
   #applyBackground(): void {
-    const renderer = this.#screen.renderer;
     const [r, g, b, a] = this.#background;
     const alpha = Math.min(1, Math.max(0, a));
     const color = new Color(1, 1, 1).lerp(new Color().setRGB(r, g, b), alpha);
-    this.#screen.scene.background = color;
-    (
-      this.#screen.scene as unknown as { backgroundNode: unknown }
-    ).backgroundNode = null;
-    renderer.setClearColor(color, 1);
-    renderer.domElement.style.backgroundColor = "";
+    this.scene.background = color;
+    (this.scene as unknown as { backgroundNode: unknown }).backgroundNode =
+      null;
+    this.renderer.setClearColor(color, 1);
+    this.renderer.domElement.style.backgroundColor = "";
     this.#requestRender();
   }
 
   #rebuild(analyzed: AnalyzedSurface): void {
     this.#analyzed = analyzed;
     const material = this.#buildMaterial(analyzed);
-    this.#screen.setMaterial(material);
+    this.#mesh.material = material;
     this.#currentMaterial?.dispose();
     this.#currentMaterial = material;
   }
@@ -687,8 +622,8 @@ export class BasicRenderer {
       ],
       params: paramNodes,
       zoom: this.#zoomU,
-      sceneLights: this.#screen.lights,
-      ambient: this.#screen.ambient,
+      sceneLights: this.#lights,
+      ambient: this.#ambient,
       tolerance: this.#toleranceU,
       maxIterations: MAX_ITERATIONS,
       cameraType: this.#cameraType,
@@ -724,17 +659,4 @@ function quaternionFromMatrix(m: readonly number[]): Quaternion4 {
     q.set((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s);
   }
   return [q.x, q.y, q.z, q.w];
-}
-
-/** Recolor/reposition the app's default light rig to the jsurf initial scene. */
-function applyInitialLights(screen: ScreenRenderer): void {
-  screen.lights.forEach((dl, i) => {
-    const light = DEFAULT_LIGHTS[i];
-    if (!light) return;
-    const [r, g, b] = light.dir;
-    const len = Math.hypot(r, g, b) || 1;
-    dl.position.set((r / len) * 1.6, (g / len) * 1.6, (b / len) * 1.6);
-    dl.color.setRGB(light.color[0], light.color[1], light.color[2]);
-  });
-  screen.ambient.color.setRGB(...DEFAULT_AMBIENT);
 }

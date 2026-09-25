@@ -302,11 +302,10 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   property read per render in `updateBefore`); all chains end in
   `renderOutput` and the pipeline keeps `outputColorTransform = false`
   because FXAA requires sRGB input — do not "fix" that asymmetry.
-  `capturePng` bumps the same SSAA node to `sampleLevel = 4` (16 samples)
-  for export, then restores the slider level. The SSAA chain uses
-  `DeviceResSSAAPassNode` (subclass in `renderer.ts`), not stock
-  `ssaaPass()` — see the class doc there for why (quarter-res accumulation
-  at DPR > 1) and why stock `unbiased` is disabled.
+  `capture` (shared `RendererBase` in `renderer-base.ts`) bumps the same SSAA
+  node to `sampleLevel = 4` (16 samples) for export, then restores the slider
+  level. The SSAA chain uses stock `ssaaPass()` with `unbiased` disabled (its
+  unequal per-sample weights fatten sub-pixel highlights).
   `antialias` on the WebGPURenderer is **off**: MSAA only smooths triangle
   edges, never the ray-traced surface, and its 4× depth buffer breaks
   `SSAAPassNode`'s internal 1×→4× depth `copyTextureToTexture` (WebGPU

@@ -3,9 +3,9 @@
  * API: {@link BasicRenderer} does the rendering, {@link BasicUI} wraps it in a
  * DOM div. See `basic.html` / `src/basic-main.ts` for a usage example.
  */
-export { BasicRenderer } from "./BasicRenderer";
-export type { BasicRendererOptions } from "./BasicRenderer";
-export { BasicUI } from "./BasicUI";
+export { BasicRenderer } from "./basic-renderer";
+export type { BasicRendererOptions } from "./basic-renderer";
+export { BasicUI } from "./basic-ui";
 export { AAMode, ImageFormat } from "./types";
 export type {
   CaptureOptions,

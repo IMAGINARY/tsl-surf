@@ -1,4 +1,4 @@
-import { BasicRenderer, type BasicRendererOptions } from "./BasicRenderer";
+import { BasicRenderer, type BasicRendererOptions } from "./basic-renderer";
 
 /**
  * DOM wrapper around a {@link BasicRenderer}: owns a `div` that contains the

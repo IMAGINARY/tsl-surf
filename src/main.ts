@@ -918,7 +918,11 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
       const w = Math.max(1, Math.round(Number(capWidthInput!.value) || 512));
       const h = Math.max(1, Math.round(Number(capHeightInput!.value) || 512));
       const ssaaLevel = capSSAAInput ? Number(capSSAAInput.value) : undefined;
-      const pngBlob = await screen.capturePng(w, h, { ssaaLevel });
+      const pngBlob = await screen.capture({
+        width: w,
+        height: h,
+        antiAliasing: { type: AAMode.ssaa, level: ssaaLevel },
+      });
       callback(pngBlob);
       showError(null);
     } catch (e) {
