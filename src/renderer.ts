@@ -22,7 +22,7 @@ export { CameraType };
 export { AAMode, SSAA_SAMPLE_LEVEL_MAX } from "./types";
 
 /** Async deps for {@link ScreenRenderer}: the shared base deps + scene content. */
-export interface ScreenRendererDeps extends RendererBaseDeps {
+export interface ScreenRendererDeps {
   initialMaterial: Material;
   materialParams: MaterialParams;
 }
@@ -55,24 +55,22 @@ export class ScreenRenderer extends RendererBase {
   #bgColor = new Color(0xffffff);
   #bgAlpha = 0;
 
-  protected static async prepareDeps(
+  protected static async prepareScreenRendererDeps(
     container: HTMLElement,
     initialMaterial: Material,
     materialParams: MaterialParams,
-    opts: { cameraType?: CameraType } = {},
-  ): Promise<ScreenRendererDeps> {
-    const base = await super.prepareDeps(container);
-    return {
-      ...base,
-      cameraType: opts.cameraType,
+  ): Promise<{ deps: ScreenRendererDeps; superDeps: RendererBaseDeps }> {
+    const superDeps = await super.prepareRendererBaseDeps(container);
+    const deps: ScreenRendererDeps = {
       initialMaterial,
       materialParams,
     };
+    return { deps, superDeps };
   }
 
-  protected constructor(deps: ScreenRendererDeps) {
-    super(deps);
-    this.#container = deps.container;
+  protected constructor(deps: ScreenRendererDeps, superDeps: RendererBaseDeps) {
+    super(superDeps);
+    this.#container = superDeps.container;
 
     const mesh = new Mesh(new BoxGeometry(2, 2, 2), deps.initialMaterial);
     this.mesh = mesh;
@@ -163,6 +161,13 @@ export class ScreenRenderer extends RendererBase {
     this.camera.lookAt(0, 0, 0);
 
     this.resize();
+  }
+
+  static async createScreenRenderer(
+    ...args: Parameters<(typeof ScreenRenderer)["prepareScreenRendererDeps"]>
+  ): Promise<ScreenRenderer> {
+    const { deps, superDeps } = await this.prepareScreenRendererDeps(...args);
+    return new ScreenRenderer(deps, superDeps);
   }
 
   /**
@@ -259,22 +264,4 @@ export class ScreenRenderer extends RendererBase {
       camera.updateProjectionMatrix();
     };
   }
-}
-
-/**
- * Create the app screen renderer. Thin wrapper over {@link ScreenRenderer}'s
- * deferred construction, kept for the existing call site.
- */
-export async function createScreenRenderer(
-  container: HTMLElement,
-  initialMaterial: Material,
-  materialParams: MaterialParams,
-  opts: { cameraType?: CameraType } = {},
-): Promise<ScreenRenderer> {
-  return ScreenRenderer.create(
-    container,
-    initialMaterial,
-    materialParams,
-    opts,
-  );
 }

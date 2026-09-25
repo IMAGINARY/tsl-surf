@@ -18,11 +18,7 @@ import {
   type SurfaceSpec,
 } from "./surface-spec";
 import { SurfaceRow } from "./surface-row";
-import {
-  AAMode,
-  SSAA_SAMPLE_LEVEL_MAX,
-  createScreenRenderer,
-} from "./renderer";
+import { AAMode, SSAA_SAMPLE_LEVEL_MAX, ScreenRenderer } from "./renderer";
 import { ParameterPanel } from "./ui";
 import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
@@ -634,7 +630,7 @@ function rebuild(): void {
 // --- bootstrap ---
 const placeholder = new MeshBasicNodeMaterial();
 placeholder.colorNode = float(0);
-const screen = await createScreenRenderer(
+const screen = await ScreenRenderer.createScreenRenderer(
   view,
   placeholder,
   surfaceSpecs[activeIndex].material,

@@ -27,8 +27,6 @@ export interface RendererBaseDeps {
   container: HTMLElement;
   /** Already `init()`-ed WebGPU renderer. */
   renderer: WebGPURenderer;
-  cameraType?: CameraType;
-  fov?: number;
 }
 
 /**
@@ -56,10 +54,9 @@ export abstract class RendererBase {
    * Create and await every object required to construct the renderer
    * synchronously. Subclasses narrow the argument list.
    */
-  protected static async prepareDeps(
-    ...args: any[]
+  protected static async prepareRendererBaseDeps(
+    container: HTMLElement,
   ): Promise<RendererBaseDeps> {
-    const [container] = args as [HTMLElement];
     // antialias:false — MSAA only smooths triangle edges, never the ray-traced
     // surface, and its 4× sample count conflicts with SSAAPassNode's internal
     // depth copy (WebGPU forbids 1×→4× texture copies). AA is handled by the
@@ -76,11 +73,7 @@ export abstract class RendererBase {
   protected constructor(deps: RendererBaseDeps) {
     this.renderer = deps.renderer;
     this.scene = new Scene();
-    this._camera = this.createCamera(
-      deps.cameraType ?? CameraType.perspective,
-      1,
-      deps.fov ?? DEFAULT_FOV,
-    );
+    this._camera = this.createCamera(CameraType.perspective, 1, DEFAULT_FOV);
     // One RenderPipeline, three prebuilt output chains hot-swapped via
     // outputNode (value-level; each chain compiles its quad program once, then
     // caches). All chains end in `renderOutput` (tone mapping + sRGB), so the
@@ -88,18 +81,6 @@ export abstract class RendererBase {
     this.renderPipeline = new RenderPipeline(this.renderer);
     this.renderPipeline.outputColorTransform = false;
     this.#rebuildChains();
-  }
-
-  /** Await `prepareDeps` and construct `this` (the concrete subclass). */
-  static async create<T extends RendererBase>(
-    this: { prototype: T },
-    ...args: any[]
-  ): Promise<T> {
-    const ctor = this as unknown as {
-      prepareDeps(...a: any[]): Promise<any>;
-      new (deps: any): T;
-    };
-    return new ctor(await ctor.prepareDeps(...args));
   }
 
   /** The current scene camera (changes when `setCamera` is called). */

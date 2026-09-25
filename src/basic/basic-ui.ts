@@ -33,28 +33,27 @@ export class BasicUI {
    * Create and await the wrapper div and the renderer it owns. Override to
    * add setup before the wrapper is constructed.
    */
-  protected static async prepareDeps(
+  protected static async prepareBasicUIDeps(
     options: Partial<BasicRendererOptions> = {},
-  ): Promise<BasicUIDeps> {
+  ): Promise<{ deps: BasicUIDeps }> {
     const domElement = document.createElement("div");
     domElement.style.position = "relative";
     domElement.style.width = "100%";
     domElement.style.height = "100%";
     domElement.style.overflow = "hidden";
-    const renderer = await BasicRenderer.create(domElement, options);
-    return { domElement, renderer };
+    const renderer = await BasicRenderer.createBasicRenderer(
+      domElement,
+      options,
+    );
+    const deps: BasicUIDeps = { domElement, renderer };
+    return { deps };
   }
 
-  /** Await `prepareDeps` and construct `this` (the concrete subclass). */
-  static async create<T extends BasicUI>(
-    this: { prototype: T },
-    options: Partial<BasicRendererOptions> = {},
-  ): Promise<T> {
-    const ctor = this as unknown as {
-      prepareDeps(options: Partial<BasicRendererOptions>): Promise<BasicUIDeps>;
-      new (deps: BasicUIDeps): T;
-    };
-    return new ctor(await ctor.prepareDeps(options));
+  static async createBasicUI(
+    ...args: Parameters<(typeof BasicUI)["prepareBasicUIDeps"]>
+  ): Promise<BasicUI> {
+    const { deps } = await this.prepareBasicUIDeps(...args);
+    return new BasicUI(deps);
   }
 
   /** The wrapping div (read-only; append it to your layout). */

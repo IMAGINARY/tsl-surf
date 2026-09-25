@@ -86,7 +86,7 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
 };
 
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
-interface BasicRendererDeps extends RendererBaseDeps {
+interface BasicRendererDeps {
   options: BasicRendererOptions;
   materialParams: MaterialParams;
 }
@@ -133,11 +133,11 @@ export class BasicRenderer extends RendererBase {
   /** Background color+alpha; alpha < 1 blends with the page behind the canvas. */
   #background: RGBA = [1, 1, 1, 1];
 
-  protected static async prepareDeps(
+  protected static async prepareBasicRendererDeps(
     container: HTMLElement,
     options: Partial<BasicRendererOptions> = {},
-  ): Promise<BasicRendererDeps> {
-    const base = await super.prepareDeps(container);
+  ): Promise<{ deps: BasicRendererDeps; superDeps: RendererBaseDeps }> {
+    const superDeps = await super.prepareRendererBaseDeps(container);
     const optionsWithDefault: BasicRendererOptions = {
       ...DEFAULT_BASIC_RENDERER_OPTIONS,
       ...options,
@@ -151,26 +151,26 @@ export class BasicRenderer extends RendererBase {
     materialParams.backBaseColor.value.setRGB(back[0], back[1], back[2]);
     materialParams.setBackAlpha(back[3]);
 
-    return {
-      ...base,
-      cameraType:
-        optionsWithDefault.fov > 0
-          ? CameraType.perspective
-          : CameraType.orthographic,
+    const deps: BasicRendererDeps = {
       options: optionsWithDefault,
       materialParams,
     };
+    return { deps, superDeps };
   }
 
-  protected constructor(deps: BasicRendererDeps) {
-    super(deps);
-    const options = deps.options;
+  protected constructor(deps: BasicRendererDeps, superDeps: RendererBaseDeps) {
+    super(superDeps);
 
-    this.#materialParams = deps.materialParams;
+    const { options, materialParams } = deps;
+    const { container } = superDeps;
+
+    this.#materialParams = materialParams;
     this.#fov = Math.max(0, options.fov);
     this.#background = options.background;
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
+    if (this.#cameraType !== CameraType.perspective)
+      this.setCamera(this.createCamera(this.#cameraType, 1, this.#fov));
     this.#equation = options.equation;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
 
@@ -223,9 +223,16 @@ export class BasicRenderer extends RendererBase {
 
     this.#applyBackground();
     this.#rebuild(this.#analyzed);
-    this.setSize(deps.container.clientWidth, deps.container.clientHeight);
+    this.setSize(container.clientWidth, container.clientHeight);
     this.renderer.setAnimationLoop(this.#tick);
     this.#requestRender();
+  }
+
+  static async createBasicRenderer(
+    ...args: Parameters<(typeof BasicRenderer)["prepareBasicRendererDeps"]>
+  ): Promise<BasicRenderer> {
+    const { deps, superDeps } = await this.prepareBasicRendererDeps(...args);
+    return new BasicRenderer(deps, superDeps);
   }
 
   // --- surface equation -----------------------------------------------------

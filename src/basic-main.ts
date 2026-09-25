@@ -29,7 +29,7 @@ panelOpen.addEventListener("click", () => {
   panelOpen.hidden = true;
 });
 
-const ui = await BasicUI.create();
+const ui = await BasicUI.createBasicUI();
 app.appendChild(ui.domElement);
 const renderer = ui.renderer;
 
