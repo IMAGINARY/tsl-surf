@@ -351,6 +351,9 @@ const captureQualityInput = document.getElementById(
   "capture-quality",
 ) as HTMLInputElement;
 const captureQualityVal = document.getElementById("capture-quality-val")!;
+const captureSizeInput = document.getElementById(
+  "capture-size",
+) as HTMLInputElement;
 
 /** PNG is lossless: the quality slider only applies to lossy formats. */
 function syncCaptureFormat(): void {
@@ -368,10 +371,12 @@ captureButton.addEventListener("click", async () => {
   captureButton.disabled = true;
   captureFormatSelect.disabled = true;
   captureQualityInput.disabled = true;
+  captureSizeInput.disabled = true;
   try {
+    const size = Number(captureSizeInput.value);
     const blob = await renderer.capture({
-      width: 1024,
-      height: 1024,
+      width: size,
+      height: size,
       antiAliasing: { mode: AAMode.ssaa, level: 4 },
       format: toImageFormatOptions(
         captureFormatSelect.value as ImageFormat,
@@ -393,6 +398,7 @@ captureButton.addEventListener("click", async () => {
   } finally {
     captureButton.disabled = false;
     captureFormatSelect.disabled = false;
+    captureSizeInput.disabled = false;
     syncCaptureFormat();
   }
 });

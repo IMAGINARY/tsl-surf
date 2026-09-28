@@ -173,6 +173,7 @@
         font: inherit;
         cursor: pointer;
       }
+      
       #panel-close {
         position: absolute;
         top: 6px;
@@ -281,6 +282,10 @@
         <label for="fov">fov (0 = ortho)</label>
         <input id="fov" type="range" min="0" max="179" step="1" />
         <span id="fov-val"></span>
+      </div>
+      <div class="row">
+        <label for="capture-size">size (px)</label>
+        <input id="capture-size" type="number" min="1" value="2048" />
       </div>
       <div class="row">
         <label for="capture-format">format</label>
