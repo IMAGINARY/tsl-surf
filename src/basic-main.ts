@@ -1,6 +1,11 @@
 import { BasicUI, ZOOM_MAX, ZOOM_MIN, cssToColor, colorToCss } from "./basic";
 import type { SetEquationResult } from "./basic";
-import { AAMode, ImageFormat } from "./types";
+import {
+  AAMode,
+  ImageFormat,
+  supportedImageFormats,
+  toImageFormatOptions,
+} from "./types";
 
 // Bootstrap errors surface for headless verification / debugging, mirroring
 // the app's `main.ts` hook.
@@ -193,18 +198,54 @@ syncZoom();
 
 // --- capture ----------------------------------------------------------------
 const captureButton = document.getElementById("capture") as HTMLButtonElement;
+const captureFormatSelect = document.getElementById(
+  "capture-format",
+) as HTMLSelectElement;
+
+// Populate once from the formats this browser can encode (PNG first/default).
+const FORMAT_LABELS: Record<ImageFormat, string> = {
+  [ImageFormat.png]: "PNG",
+  [ImageFormat.webp]: "WebP",
+  [ImageFormat.jpeg]: "JPEG",
+  [ImageFormat.avif]: "AVIF",
+};
+for (const type of supportedImageFormats()) {
+  const option = document.createElement("option");
+  option.value = type;
+  option.textContent = FORMAT_LABELS[type];
+  captureFormatSelect.appendChild(option);
+}
+
+const captureQualityInput = document.getElementById(
+  "capture-quality",
+) as HTMLInputElement;
+const captureQualityVal = document.getElementById("capture-quality-val")!;
+
+/** PNG is lossless: the quality slider only applies to lossy formats. */
+function syncCaptureFormat(): void {
+  captureQualityInput.disabled = captureFormatSelect.value === ImageFormat.png;
+  captureQualityVal.textContent = Number(captureQualityInput.value).toFixed(2);
+}
+captureQualityInput.addEventListener("input", syncCaptureFormat);
+captureFormatSelect.addEventListener("change", syncCaptureFormat);
+syncCaptureFormat();
 
 captureButton.addEventListener("click", async () => {
   // Open synchronously so the user gesture is still active (popup blockers
   // reject window.open after an await).
   const win = window.open("", "_blank");
   captureButton.disabled = true;
+  captureFormatSelect.disabled = true;
+  captureQualityInput.disabled = true;
   try {
     const blob = await renderer.capture({
       width: 1024,
       height: 1024,
       antiAliasing: { mode: AAMode.ssaa, level: 4 },
-      format: { type: ImageFormat.png },
+      format: toImageFormatOptions(
+        captureFormatSelect.value as ImageFormat,
+        Number(captureQualityInput.value),
+      ),
     });
     const url = URL.createObjectURL(blob);
     if (win) {
@@ -220,6 +261,8 @@ captureButton.addEventListener("click", async () => {
       "error: " + ((e as Error)?.message ?? String(e));
   } finally {
     captureButton.disabled = false;
+    captureFormatSelect.disabled = false;
+    syncCaptureFormat();
   }
 });
 
@@ -244,7 +287,7 @@ window.captureBasic = (
     width: size,
     height: size,
     antiAliasing: { mode, level: 4 },
-    format: { type: format, quality: 0.92 },
+    format: toImageFormatOptions(format),
   });
 
 // Wait for the first on-demand render before declaring success.

@@ -72,6 +72,8 @@ export type AAOptions =
 export enum ImageFormat {
   png = "image/png",
   webp = "image/webp",
+  jpeg = "image/jpeg",
+  avif = "image/avif",
 }
 
 export function isImageFormat(value: unknown): value is ImageFormat {
@@ -82,7 +84,45 @@ export function isImageFormat(value: unknown): value is ImageFormat {
 }
 
 export type ImageFormatOptions =
-  { type: ImageFormat.png } | { type: ImageFormat.webp; quality: number };
+  | { type: ImageFormat.png }
+  | {
+      type: ImageFormat.webp | ImageFormat.jpeg | ImageFormat.avif;
+      quality: number;
+    };
+
+/** Candidate formats in preference order; the first is the default. */
+const IMAGE_FORMAT_CANDIDATES = [
+  ImageFormat.png,
+  ImageFormat.webp,
+  ImageFormat.jpeg,
+  ImageFormat.avif,
+] as const;
+
+/** Lossless (png) carries no `quality`; every other type is lossy. */
+export function toImageFormatOptions(
+  type: ImageFormat,
+  quality = 0.92,
+): ImageFormatOptions {
+  return type === ImageFormat.png ? { type } : { type, quality };
+}
+
+/**
+ * Image formats the current browser can encode, in preference order. One 1×1
+ * canvas probes every candidate; an unsupported `type` makes `toDataURL` fall
+ * back to PNG (or throw), so it is filtered out. PNG is universally supported,
+ * so the result is never empty. Call once at startup.
+ */
+export function supportedImageFormats(): ImageFormat[] {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  return IMAGE_FORMAT_CANDIDATES.filter((type) => {
+    try {
+      return canvas.toDataURL(type).startsWith(`data:${type}`);
+    } catch {
+      return false;
+    }
+  });
+}
 
 /**
  * Options for `RendererBase.capture`. Every field is required: the caller

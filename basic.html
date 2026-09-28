@@ -99,6 +99,14 @@
         opacity: 0.5;
         cursor: default;
       }
+      #capture-format {
+        padding: 5px 8px;
+        border: 1px solid #888;
+        border-radius: 4px;
+        background: #f3f3f3;
+        font: inherit;
+        cursor: pointer;
+      }
       #panel-close {
         position: absolute;
         top: 6px;
@@ -180,6 +188,22 @@
         <label for="fov">fov (0 = ortho)</label>
         <input id="fov" type="range" min="0" max="179" step="1" />
         <span id="fov-val"></span>
+      </div>
+      <div class="row">
+        <label for="capture-format">format</label>
+        <select id="capture-format"></select>
+      </div>
+      <div class="row">
+        <label for="capture-quality">quality</label>
+        <input
+          id="capture-quality"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value="1.00"
+        />
+        <span id="capture-quality-val" class="param-val"></span>
       </div>
       <div class="row">
         <button id="capture" type="button">capture image</button>
