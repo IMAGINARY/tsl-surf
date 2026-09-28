@@ -14,7 +14,26 @@ import {
 import { pass, renderOutput } from "three/tsl";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
+import EventEmitter from "eventemitter3";
+import type TypedEmitter from "typed-emitter";
+import type { EventMap } from "typed-emitter";
 import { AAMode, type AAOptions, type CaptureOptions } from "./types";
+
+/**
+ * Events emitted by {@link RendererBase}. A plain `type` alias (not an
+ * `interface`): type aliases get an implicit index signature, so this map
+ * satisfies typed-emitter's `EventMap` constraint; interfaces do not.
+ * Subclasses widen it by intersection, e.g.
+ * `RendererBase<RendererEvents & { zoom: (z: number) => void }>`.
+ */
+export type RendererEvents = {
+  /** Every animation tick, before the dirty check. */
+  tick: () => void;
+  /** Immediately before each real render. */
+  beforeRender: () => void;
+  /** Immediately after each real render. */
+  afterRender: () => void;
+};
 
 /** fov matching the old pinhole model: ray dir (px,py,1), px,py ∈ [-1,1]. */
 const DEFAULT_FOV = 90;
@@ -56,7 +75,11 @@ export interface RendererBaseDeps {
  * `create()`. Concrete scene content (mesh, lights, overlays) belongs to
  * subclasses.
  */
-export abstract class RendererBase {
+export abstract class RendererBase<
+  E extends EventMap = RendererEvents,
+> extends (EventEmitter as unknown as {
+  new <T extends EventMap>(): TypedEmitter<T>;
+})<E> {
   readonly renderer: WebGPURenderer;
   /** The render pipeline driving all on-screen output — loop/capture must call `renderPipeline.render()`, never `renderer.render()`. */
   readonly renderPipeline: RenderPipeline;
@@ -77,13 +100,6 @@ export abstract class RendererBase {
   requestRender = (): void => {
     this.#needsRender = true;
   };
-
-  /** Runs every animation tick, before the dirty check. Assign to hook per-frame work. */
-  onTick: (() => void) | null = null;
-  /** Runs immediately before each real render. */
-  onBeforeRender: (() => void) | null = null;
-  /** Runs immediately after each real render. */
-  onAfterRender: (() => void) | null = null;
 
   /** Background color (linear working space); `scene.background` stays null so alpha survives. */
   protected readonly _backgroundColor = new Color(0xffffff);
@@ -111,6 +127,7 @@ export abstract class RendererBase {
   }
 
   protected constructor(deps: RendererBaseDeps) {
+    super();
     this.renderer = deps.renderer;
     this.scene = new Scene();
     this._camera = new PerspectiveCamera(DEFAULT_FOV, 1, 0.01, 100);
@@ -221,11 +238,14 @@ export abstract class RendererBase {
   }
 
   #tick = (): void => {
-    this.onTick?.();
+    // Concrete-typed view: a generic `E` makes `Parameters<E["tick"]>` an
+    // unresolved tuple, so the zero-arg emit call would not typecheck.
+    const emit = this as unknown as TypedEmitter<RendererEvents>;
+    emit.emit("tick");
     if (!this.#needsRender || this.#disposed) return;
-    this.onBeforeRender?.();
+    emit.emit("beforeRender");
     this.renderFrame();
-    this.onAfterRender?.();
+    emit.emit("afterRender");
     this.#needsRender = false;
   };
 
@@ -280,6 +300,7 @@ export abstract class RendererBase {
     if (this.#disposed) return;
     this.#disposed = true;
     this.stopRenderLoop();
+    this.removeAllListeners();
     this.renderer.domElement.remove();
     this.renderer.dispose();
   }

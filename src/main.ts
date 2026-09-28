@@ -1004,13 +1004,13 @@ if (capSSAAInput) {
 // meter honestly drops toward 0 at idle. The benchmark checkbox forces a
 // render every tick by re-requesting, so the meter reads the true sustained
 // frame rate.
-screen.onTick = () => {
+screen.on("tick", () => {
   controls.update();
   if (benchmarkInput.checked) requestRender();
-};
-screen.onBeforeRender = () => stats.begin();
-screen.onAfterRender = () => {
+});
+screen.on("beforeRender", () => stats.begin());
+screen.on("afterRender", () => {
   stats.end();
   document.documentElement.dataset.status = "rendered";
-};
+});
 screen.startRenderLoop();

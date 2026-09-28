@@ -290,8 +290,13 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
   `src/renderer.ts`) only runs when the `RendererBase` dirty flag is set
   (`requestRender()`). The loop itself lives on `RendererBase`:
   `startRenderLoop()` installs it, `stopRenderLoop()` removes it, and the
-  public `onTick`/`onBeforeRender`/`onAfterRender` hooks let the app inject
-  per-frame and per-render work. Never call `renderer.render(scene,
+  public `tick`/`beforeRender`/`afterRender` events let any layer attach
+  per-frame and per-render work. `RendererBase` extends an EventEmitter
+  (`eventemitter3`) typed by `typed-emitter`; the event map is the `type`
+  `RendererEvents` (a `type`, not an `interface` — interfaces lack the implicit
+  index signature the `EventMap` constraint needs). Subclasses widen it through
+  the generic, e.g. `class BasicRenderer extends RendererBase<RendererEvents &
+{ zoom: (z: number) => void }>`. Never call `renderer.render(scene,
 camera)` for on-screen output — the pipeline owns the final quad pass; a
   direct renderer call bypasses AA and double-applies tone mapping state.
   The UI dropdown (`#antialias`) offers three AA modes, one output chain
@@ -320,19 +325,20 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   validation error). Overlays/markers get AA'd by the pipeline anyway. Do
   not re-enable it.
   The animation loop lives on `RendererBase` (`startRenderLoop` /
-  `stopRenderLoop`); `requestRender()` sets the dirty flag. `onTick` runs every
-  tick regardless of the flag, so `controls.update()` keeps advancing
-  TrackballControls damping (which only moves inside `update()`); the pipeline
-  renders only when dirty, so idle ticks cost a few vector ops and zero GPU.
+  `stopRenderLoop`); `requestRender()` sets the dirty flag. The `tick` event
+  fires every tick regardless of the flag, so `controls.update()` keeps
+  advancing TrackballControls damping (which only moves inside `update()`); the
+  pipeline renders only when dirty, so idle ticks cost a few vector ops and
+  zero GPU.
   **Every new site that mutates visible state (uniforms, scene visibility,
   camera, gizmo) must call `requestRender()` or the canvas goes stale.**
-  `onBeforeRender`/`onAfterRender` bracket only real renders (the app uses them
+  `beforeRender`/`afterRender` bracket only real renders (the app uses them
   for `stats.begin()/end()` and the `rendered` status), so the FPS meter reads
   ~0 at idle. The `benchmark` checkbox forces a frame each tick by
   re-requesting. The gizmo hover highlight dispatches no event, so a
   `pointermove` listener requests renders while manipulate-lights mode is on.
-  `BasicRenderer` assigns `onTick` to its zoom-fold hook; the app assigns it
-  in `main.ts` (which owns `TrackballControls` and `stats`).
+  `BasicRenderer` subscribes `#onFrame` to `tick`; the app subscribes in
+  `main.ts` (which owns `TrackballControls` and `stats`).
 - Types come from `@types/three` (devDependency, pinned `~0.185.x` to match
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not

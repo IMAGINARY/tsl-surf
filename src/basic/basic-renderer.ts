@@ -284,7 +284,7 @@ export class BasicRenderer extends RendererBase {
     this.setBackgroundOpacity(options.bgOpacity);
     this.#rebuild(this.#analyzed);
     this.setSize(container.clientWidth, container.clientHeight);
-    this.onTick = this.#onFrame;
+    this.on("tick", this.#onFrame);
     this.startRenderLoop();
     this.requestRender();
   }
