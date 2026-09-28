@@ -293,11 +293,11 @@ window.addEventListener("resize", autoGrow);
 applyEquation();
 
 // --- material and background colors & opacities -------------------------------------------------------
-const frontColorInput = document.getElementById(
-  "front-color",
+const positiveColorInput = document.getElementById(
+  "positive-color",
 ) as HTMLInputElement;
-const backColorInput = document.getElementById(
-  "back-color",
+const negativeColorInput = document.getElementById(
+  "negative-color",
 ) as HTMLInputElement;
 const opacityInput = document.getElementById("opacity") as HTMLInputElement;
 const opacityVal = document.getElementById("opacity-val")!;
@@ -309,9 +309,8 @@ const bgOpacityInput = document.getElementById(
 const bgOpacityVal = document.getElementById("bg-opacity-val")!;
 
 function syncColorInputs(): void {
-  frontColorInput.value = colorToCss(renderer.getFrontColor());
-  console.log(colorToCss(renderer.getFrontColor()));
-  backColorInput.value = colorToCss(renderer.getBackColor());
+  positiveColorInput.value = colorToCss(renderer.getPositiveColor());
+  negativeColorInput.value = colorToCss(renderer.getNegativeColor());
   bgColorInput.value = colorToCss(renderer.getBackgroundColor());
   const opacity = renderer.getOpacity();
   opacityInput.value = String(opacity);
@@ -322,11 +321,11 @@ function syncColorInputs(): void {
 }
 syncColorInputs();
 
-frontColorInput.addEventListener("input", () =>
-  renderer.setFrontColor(cssToColor(frontColorInput.value)),
+positiveColorInput.addEventListener("input", () =>
+  renderer.setPositiveColor(cssToColor(positiveColorInput.value)),
 );
-backColorInput.addEventListener("input", () =>
-  renderer.setBackColor(cssToColor(backColorInput.value)),
+negativeColorInput.addEventListener("input", () =>
+  renderer.setNegativeColor(cssToColor(negativeColorInput.value)),
 );
 opacityInput.addEventListener("input", () => {
   const opacity = Number(opacityInput.value);

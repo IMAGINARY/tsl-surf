@@ -85,7 +85,7 @@ import { BasicUI, cssToColor } from "./basic";
 const ui = await BasicUI.createBasicUI({ equation: "x^2+y^2+z^2-1" });
 document.body.append(ui.domElement);
 
-ui.renderer.setFrontColor(cssToColor("#b37a75"));
+ui.renderer.setPositiveColor(cssToColor("#b37a75"));
 ui.renderer.setOpacity(0.8);
 ui.renderer.setBackgroundColor(cssToColor("white"));
 ```

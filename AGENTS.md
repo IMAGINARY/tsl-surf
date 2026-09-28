@@ -354,7 +354,7 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
 - **The basic renderer API intentionally exposes three.js `Color`/`Quaternion`.**
   `BasicRenderer`/`BasicUI` (`src/basic/`) do not hide the three types: options
   and getters/setters take/return `Color` and `Quaternion` directly. Opacity is
-  a separate setter from color (`setFrontColor` + `setOpacity`, not a packed
+  a separate setter from color (`setPositiveColor` + `setOpacity`, not a packed
   RGBA). Consumers use `cssToColor`/`colorToCss` (`src/basic/utils.ts`,
   re-exported from `src/basic/index.ts`) so they can treat the types as opaque.
   Do not reintroduce tuple wrappers (`RGBA`, `Quaternion4`) or a "three-free"

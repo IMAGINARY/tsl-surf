@@ -115,7 +115,7 @@ const DIRECTIONAL_LIGHTS: {
   { dir: [0, -100, 100], color: [0.3, 0.3, 0.3] },
 ];
 
-/** jsurf front-material ambient intensity, as a grey fill. */
+/** jsurf positive-material ambient intensity, as a grey fill. */
 const AMBIENT_LIGHT: [number, number, number] = [0.4, 0.4, 0.4];
 
 /**
@@ -126,9 +126,11 @@ const AMBIENT_LIGHT: [number, number, number] = [0.4, 0.4, 0.4];
 export interface BasicRendererOptions {
   equation: string;
   parameters: Record<string, number>;
-  frontColor: Color;
-  backColor: Color;
-  /** Front/back opacity in [0, 1], shared by both sides. */
+  /** Color of the positive (`F > 0`) side. */
+  positiveColor: Color;
+  /** Color of the negative (`F < 0`) side. */
+  negativeColor: Color;
+  /** Positive/negative opacity in [0, 1], shared by both sides. */
   opacity: number;
   bgColor: Color;
   bgOpacity: number;
@@ -143,13 +145,13 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
   equation:
     "(b-0.5)*(x+y+z-1)^2+(a-0.5)*(x+y+z+3)^2+x^3+y^3+z^3+1-0.25*(x+y+z+1)^3",
   parameters: { a: 0.5, b: 0.5 },
-  frontColor: new Color().setRGB(
+  positiveColor: new Color().setRGB(
     0.7058824,
     0.47843137,
     0.45882353,
     LinearSRGBColorSpace,
   ),
-  backColor: new Color().setRGB(
+  negativeColor: new Color().setRGB(
     0.8392157,
     0.06666667,
     0.24705882,
@@ -201,7 +203,7 @@ function clampFov(fov: number): number {
  * builds its own Three.js scene (box proxy + jsurf light rig) through
  * {@link RendererBase} — same ray-tracing parts, stock lighting and AA render
  * pipeline — and adds the single-surface ergonomics: a mutable equation,
- * parameter uniforms, front/back colors, surface zoom/rotation, an on-demand
+ * parameter uniforms, positive/negative colors, surface zoom/rotation, an on-demand
  * render loop, and image capture.
  *
  * Interaction (rotate / zoom, mouse and touch, with inertia) is delegated to
@@ -249,12 +251,13 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       ...options,
     };
 
-    const { frontColor, backColor, opacity } = optionsWithDefault;
+    const { positiveColor, negativeColor, opacity } = optionsWithDefault;
 
+    // The positive side is where F > 0 (front = ∇F side); negative is F < 0.
     const materialParams = new MaterialParams();
-    materialParams.baseColor.value.set(frontColor);
+    materialParams.baseColor.value.set(positiveColor);
     materialParams.setAlpha(opacity);
-    materialParams.backBaseColor.value.set(backColor);
+    materialParams.backBaseColor.value.set(negativeColor);
     materialParams.setBackAlpha(opacity);
 
     const deps: BasicRendererDeps = {
@@ -443,29 +446,35 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
 
   // --- materials ------------------------------------------------------------
 
-  /** Front-side color (linear working space); the returned `Color` is a clone. */
-  getFrontColor(): Color {
+  /**
+   * Positive-side color (`F > 0`), linear working space; the returned `Color`
+   * is a clone.
+   */
+  getPositiveColor(): Color {
     return this.#materialParams.baseColor.value.clone();
   }
 
-  /** Set the front-side color; opacity is set separately via `setOpacity`. */
-  setFrontColor(color: Color): void {
+  /** Set the positive-side (`F > 0`) color; opacity is set via `setOpacity`. */
+  setPositiveColor(color: Color): void {
     this.#materialParams.baseColor.value.set(color);
     this.requestRender();
   }
 
-  /** Back-side color (linear working space); the returned `Color` is a clone. */
-  getBackColor(): Color {
+  /**
+   * Negative-side color (`F < 0`), linear working space; the returned `Color`
+   * is a clone.
+   */
+  getNegativeColor(): Color {
     return this.#materialParams.backBaseColor.value.clone();
   }
 
-  /** Set the back-side color; opacity is set separately via `setOpacity`. */
-  setBackColor(color: Color): void {
+  /** Set the negative-side (`F < 0`) color; opacity is set via `setOpacity`. */
+  setNegativeColor(color: Color): void {
     this.#materialParams.backBaseColor.value.set(color);
     this.requestRender();
   }
 
-  /** Surface opacity in [0, 1]; shared by the front and back sides. */
+  /** Surface opacity in [0, 1]; shared by the positive and negative sides. */
   getOpacity(): number {
     return this.#materialParams.alpha.value;
   }
