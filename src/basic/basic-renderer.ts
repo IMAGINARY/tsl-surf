@@ -59,6 +59,9 @@ const TOLERANCE = 1e-4;
 /** Initial camera distance before the first `setSize` fit. */
 const INITIAL_DISTANCE = 2;
 
+/** Fixed world-space radius of the directional light rig around the proxy. */
+const LIGHT_RADIUS = 2.2;
+
 /** Exclusive upper bound of the perspective fov, in degrees (180° is degenerate). */
 const MAX_FOV = 180;
 /** Margin kept below {@link MAX_FOV} so the fitted camera stays off the clip sphere. */
@@ -153,9 +156,11 @@ function clampFov(fov: number): number {
  * render loop, and image capture.
  *
  * Interaction (rotate / zoom, mouse and touch, with inertia) is delegated to
- * three's pointer-event-based `TrackballControls`; the camera is an
- * `OrthographicCamera` whose frustum is fitted so the unit-sphere clip fills
- * the viewport.
+ * three's pointer-event-based `TrackballControls`, which drives a parentless
+ * interaction camera: dragging rotates the proxy geometry (the surface) while
+ * the render camera stays fixed, so the world-anchored light rig sweeps across
+ * the surface. The render camera's frustum is fitted so the unit-sphere clip
+ * fills the viewport. (ScreenRenderer instead orbits its render camera.)
  */
 export class BasicRenderer extends RendererBase {
   #controls: TrackballControls;
@@ -165,6 +170,13 @@ export class BasicRenderer extends RendererBase {
   #mesh: Mesh<BoxGeometry, MeshBasicNodeMaterial>;
   #lights: DirectionalLight[];
   #ambient: AmbientLight;
+  /**
+   * Parentless perspective camera that `TrackballControls` drives. Never
+   * rendered: dragging rotates the proxy geometry (the surface) while the
+   * render camera stays fixed, so the world-anchored light rig sweeps across
+   * the surface.
+   */
+  readonly #controlCamera: PerspectiveCamera;
 
   #paramUniforms = new Map<string, UniformNode<"float", number>>();
   #paramValues = new Map<string, number>();
@@ -215,6 +227,7 @@ export class BasicRenderer extends RendererBase {
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
     if (this.#cameraType !== CameraType.perspective)
       this.setCamera(this.#createCamera(this.#cameraType, 1, this.#fov));
+    this.#resetRenderCameraPose();
     this.#equation = options.equation;
     this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
 
@@ -232,9 +245,9 @@ export class BasicRenderer extends RendererBase {
       const light = new DirectionalLight(new Color(...spec.color));
       const len = Math.hypot(...spec.dir) || 1;
       light.position.set(
-        (spec.dir[0] / len) * 1.6,
-        (spec.dir[1] / len) * 1.6,
-        (spec.dir[2] / len) * 1.6,
+        (spec.dir[0] / len) * LIGHT_RADIUS,
+        (spec.dir[1] / len) * LIGHT_RADIUS,
+        (spec.dir[2] / len) * LIGHT_RADIUS,
       );
       this.scene.add(light, light.target);
       return light;
@@ -242,8 +255,10 @@ export class BasicRenderer extends RendererBase {
     this.#ambient = new AmbientLight(new Color(...AMBIENT_LIGHT));
     this.scene.add(this.#ambient);
 
+    this.#controlCamera = new PerspectiveCamera(90, 1, 0.01, 100);
+    this.#controlCamera.position.set(0, 0, INITIAL_DISTANCE);
     this.#controls = new TrackballControls(
-      this.getCamera(),
+      this.#controlCamera,
       this.renderer.domElement,
     );
     this.#controls.target.set(0, 0, 0);
@@ -252,7 +267,7 @@ export class BasicRenderer extends RendererBase {
     // panning would move the clip sphere off-center. Damping (inertia) is on
     // by default.
     this.#controls.noPan = true;
-    this.#controls.addEventListener("change", this.requestRender);
+    this.#controls.addEventListener("change", this.#onControlChange);
 
     this.setAntiAliasing({ mode: AAMode.fxaa });
     this.setRotation(options.rotation);
@@ -400,24 +415,26 @@ export class BasicRenderer extends RendererBase {
 
   /** Surface rotation (a three.js `Quaternion`; the returned value is a clone). */
   getRotation(): Quaternion {
-    return this.getCamera().quaternion.clone().invert();
+    return this.#mesh.quaternion.clone();
   }
 
   /**
-   * Set the surface rotation. The quaternion is normalized; the camera is
-   * oriented to its inverse (rotating the camera is equivalent to rotating
-   * the surface the other way).
+   * Set the surface rotation: the quaternion (normalized) is written to the
+   * proxy geometry, so the fixed, world-anchored light rig illuminates a
+   * rotating surface. The interaction camera is synced to the inverse pose so
+   * the next drag continues from here.
    */
   setRotation(rotation: Quaternion): void {
     const q = rotation.clone().normalize();
-    const camQ = q.invert();
-    const camera = this.getCamera();
-    const distance = camera.position.length() || INITIAL_DISTANCE;
-    camera.position
-      .copy(new Vector3(0, 0, distance).applyQuaternion(camQ))
+    this.#mesh.quaternion.copy(q);
+    // mesh = control.quaternion⁻¹ must hold after syncing.
+    const control = q.clone().invert();
+    const distance = this.#fitDistance || INITIAL_DISTANCE;
+    this.#controlCamera.position
+      .copy(new Vector3(0, 0, distance).applyQuaternion(control))
       .setLength(distance);
-    camera.up.copy(new Vector3(0, 1, 0).applyQuaternion(camQ));
-    camera.lookAt(0, 0, 0);
+    this.#controlCamera.up.copy(new Vector3(0, 1, 0).applyQuaternion(control));
+    this.#controlCamera.lookAt(0, 0, 0);
     this.#controls.update();
     this.requestRender();
   }
@@ -505,32 +522,25 @@ export class BasicRenderer extends RendererBase {
 
   // --- internals ------------------------------------------------------------
 
+  /** Dragging the interaction camera rotates the proxy geometry (the surface). */
+  #onControlChange = (): void => {
+    this.#mesh.quaternion.copy(this.#controlCamera.quaternion).invert();
+    this.requestRender();
+  };
+
   #onFrame = (): void => {
     this.#controls.update();
-    // Fold TrackballControls' dolly/zoom into the surface-zoom uniform and
-    // restore the fitted camera, so the clip sphere keeps filling the viewport.
-    const camera = this.getCamera();
-    if (camera instanceof OrthographicCamera) {
-      const zoom = camera.zoom;
-      if (Math.abs(zoom - 1) > 1e-6) {
-        this.#zoomU.value = Math.min(
-          50,
-          Math.max(0.02, this.#zoomU.value / zoom),
-        );
-        camera.zoom = 1;
-        camera.updateProjectionMatrix();
-        this.requestRender();
-      }
-    } else {
-      const distance = camera.position.length();
-      if (Math.abs(distance - this.#fitDistance) > 1e-4) {
-        this.#zoomU.value = Math.min(
-          50,
-          Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
-        );
-        camera.position.setLength(this.#fitDistance);
-        this.requestRender();
-      }
+    // Fold the interaction camera's dolly into the surface-zoom uniform and
+    // restore its fitted distance, so the render camera never moves for zoom
+    // and the light rig keeps its distance to the surface.
+    const distance = this.#controlCamera.position.length();
+    if (Math.abs(distance - this.#fitDistance) > 1e-4) {
+      this.#zoomU.value = Math.min(
+        50,
+        Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
+      );
+      this.#controlCamera.position.setLength(this.#fitDistance);
+      this.requestRender();
     }
   };
 
@@ -578,6 +588,9 @@ export class BasicRenderer extends RendererBase {
       this.#fitDistance = INITIAL_DISTANCE;
       camera.position.setLength(INITIAL_DISTANCE);
     }
+    // Keep the interaction camera at the fitted distance so its folded dolly
+    // always starts from the current baseline.
+    this.#controlCamera.position.setLength(this.#fitDistance);
     // Near/far bracket the clip sphere (and the box corners, reach √3), so a
     // large fov-induced camera distance never falls past the far plane.
     const distance = camera.position.length();
@@ -587,7 +600,6 @@ export class BasicRenderer extends RendererBase {
     camera.updateProjectionMatrix();
   }
 
-  /** Swap the camera object (projection type change) and rebind controls. */
   /** Create a camera of `type`; the orthographic frustum fits `aspect`. */
   #createCamera(
     type: CameraType,
@@ -600,17 +612,20 @@ export class BasicRenderer extends RendererBase {
   }
 
   #swapCamera(): void {
-    const rotation = this.getRotation();
     const aspect = this.#viewportAspect();
-    this.#controls.dispose();
     const camera = this.#createCamera(this.#cameraType, aspect, this.#fov);
     this.setCamera(camera);
-    this.#controls = new TrackballControls(camera, this.renderer.domElement);
-    this.#controls.target.set(0, 0, 0);
-    this.#controls.noPan = true;
-    this.#controls.addEventListener("change", this.requestRender);
-    this.setRotation(rotation);
+    this.#resetRenderCameraPose();
     this.#controls.handleResize();
+  }
+
+  /** Pin the render camera to its canonical, never-rotated view pose. */
+  #resetRenderCameraPose(): void {
+    const camera = this.getCamera();
+    camera.up.set(0, 1, 0);
+    camera.position.set(0, 0, this.#fitDistance);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
   }
 
   #rebuild(analyzed: AnalyzedSurface): void {

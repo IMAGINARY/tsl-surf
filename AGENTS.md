@@ -403,6 +403,12 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   assumes the box transform is rigid (rotation/translation/uniform scale) so
   direction normals survive `mat3(modelWorldMatrix)` + normalize; a
   non-uniform box scale would need the inverse-transpose normal matrix.
+  **`BasicRenderer` differs (only it, not `ScreenRenderer`):** its
+  `TrackballControls` drives a parentless interaction camera and writes
+  `mesh.quaternion` (the surface rotates); the render camera and the
+  world-fixed light rig stay put, so fov/dolly never move the rig. Its light
+  rig sits at a fixed world radius around the proxy — do not anchor it to the
+  camera.
 
 ## Agent skills
 

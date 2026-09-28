@@ -27,8 +27,14 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   unit-sphere clip: the box's local frame. Rays are built per fragment from
   the live scene camera mapped through `modelWorldMatrixInverse`.
 - **light rig** — three world-space directional lights; directions live in
-  persistent `lightDirUniforms` and are editable at runtime via the
+  the scene `DirectionalLight`s and are editable at runtime via the
   TransformControls gizmo on the proxy-sphere markers (value change).
+- **surface rotation (BasicRenderer only)** — `mesh.quaternion` is the
+  surface's world rotation. A parentless interaction camera drives
+  `TrackballControls`; dragging rotates the box, so the world-fixed light rig
+  sweeps across the surface and fov changes never move the rig. The render
+  camera stays fixed. `ScreenRenderer` is unchanged: `TrackballControls` orbits
+  its render camera, and the box is not rotated.
 - **field scale** — the `zoom` uniform: scales F sampling (`F(point/zoom)`),
   i.e. grows/shrinks the surface. Distinct from camera dolly (moves the eye)
   and from box scale (object transform).
