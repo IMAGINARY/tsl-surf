@@ -6,6 +6,7 @@ import { differentiateProgram } from "../expression/differentiate";
 import { ParseError, ErrorCode } from "../expression/errors";
 import type { DefinitionTSL } from "../expression/compile-tsl";
 import { buildSurfaceColorNode, type SurfaceConfig } from "../surface-node";
+import { brand, isBrandedType } from "../rt/types";
 
 /**
  * The analytic result of parsing one surface expression: the AST, its
@@ -18,6 +19,40 @@ export interface AnalyzedSurface {
   defs: DefinitionTSL[];
   degree: number;
   params: string[];
+}
+
+const validatedEquationBrand: unique symbol = Symbol(
+  "tsl-surf/ValidatedSurfaceEquation",
+);
+
+/**
+ * A surface source string known to have parsed once. Runtime-stamped with a
+ * private symbol; only `validatedSurfaceEquation()` mints it.
+ */
+export interface ValidatedSurfaceEquation {
+  readonly equation: string;
+  readonly [validatedEquationBrand]: true;
+}
+
+/**
+ * Mint the equation brand. Module-private to this module's consumers: call
+ * only after `analyzeSurface` succeeded. A plain string or object is not
+ * assignable to `ValidatedSurfaceEquation` at any call site.
+ */
+export function validatedSurfaceEquation(
+  source: string,
+): ValidatedSurfaceEquation {
+  return brand({ equation: source }, validatedEquationBrand);
+}
+
+/** Runtime brand check; rejects forged or cast values. */
+export function isValidatedSurfaceEquation(
+  value: unknown,
+): value is ValidatedSurfaceEquation {
+  return isBrandedType<ValidatedSurfaceEquation, typeof validatedEquationBrand>(
+    value,
+    validatedEquationBrand,
+  );
 }
 
 /**

@@ -15,8 +15,12 @@ export type {
 } from "./basic-renderer";
 export { BasicUI } from "./basic-ui";
 export type {
+  EquationValidationResult,
+  EquationValidationSuccess,
   SetEquationFailure,
   SetEquationResult,
   SetEquationSuccess,
 } from "./basic-renderer";
+export type { ValidatedSurfaceEquation } from "./build";
+export { isValidatedSurfaceEquation } from "./build";
 export { cssToColor, colorToCss } from "./utils";

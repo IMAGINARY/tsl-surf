@@ -1,5 +1,9 @@
 import { BasicUI, ZOOM_MAX, ZOOM_MIN, cssToColor, colorToCss } from "./basic";
-import type { SetEquationResult } from "./basic";
+import type {
+  EquationValidationResult,
+  SetEquationResult,
+  ValidatedSurfaceEquation,
+} from "./basic";
 import {
   AAMode,
   ImageFormat,
@@ -184,6 +188,25 @@ function showResult(result: SetEquationResult): void {
   autoGrow();
 }
 
+/**
+ * Apply the cheap validation result: caret + status only. Never rebuilds the
+ * shader and never touches the parameter sliders.
+ */
+function showValidation(result: EquationValidationResult): void {
+  if (result.ok) {
+    errorRange = null;
+    setStatus(true, null);
+  } else {
+    errorRange =
+      result.pos === undefined
+        ? null
+        : { start: result.pos, end: result.end ?? result.pos + 1 };
+    setStatus(false, result.message);
+  }
+  renderHighlight();
+  autoGrow();
+}
+
 // Clicking ❌ reveals the full error text; ✅ is inert.
 equationStatus.addEventListener("click", () => {
   if (!lastErrorMessage) return;
@@ -205,25 +228,60 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeErrorPopup();
 });
 
+/** Last source that passed validation, or null while the input is invalid. */
+let pendingEquation: ValidatedSurfaceEquation | null = null;
+/** Source of the last build, to avoid a redundant rebuild on blur. */
+let committedSource: string | null = null;
+/** True once `input` has run: distinguishes "invalid" from "never validated". */
+let hasValidated = false;
+
+/**
+ * Build+compile from the last validated equation. Builds only when the source
+ * is valid and differs from the last build; an invalid source leaves the
+ * rendered surface untouched.
+ */
+function commitValidated(): void {
+  if (!pendingEquation || pendingEquation.equation === committedSource) return;
+  const params = renderer.setValidatedSurfaceEquation(pendingEquation);
+  committedSource = pendingEquation.equation;
+  errorRange = null;
+  setStatus(true, null);
+  renderHighlight();
+  autoGrow();
+  syncParameterSliders(params);
+}
+
 function applyEquation(): void {
-  showResult(renderer.setSurfaceEquation(equationInput.value));
+  // Sources that never went through live validation (initial load, or a
+  // programmatic set) take the parse-and-build wrapper.
+  if (!hasValidated) {
+    showResult(renderer.setSurfaceEquation(equationInput.value));
+    return;
+  }
+  commitValidated();
 }
 
 let applyTimer: number | undefined;
-/** Apply 250ms after the last keystroke (each apply rebuilds the shader). */
+/** Build ~250ms after the last valid keystroke (parsing runs every keystroke). */
 function scheduleApply(): void {
   if (applyTimer !== undefined) clearTimeout(applyTimer);
-  applyTimer = window.setTimeout(applyEquation, 250);
+  applyTimer = window.setTimeout(commitValidated, 250);
 }
 
 equationInput.value = renderer.getSurfaceEquation();
 equationInput.addEventListener("input", () => {
-  renderHighlight();
-  autoGrow();
-  scheduleApply();
+  hasValidated = true;
+  const result = renderer.validateSurfaceEquation(equationInput.value);
+  pendingEquation = result.ok ? result.equation : null;
+  showValidation(result);
+  if (result.ok) scheduleApply();
+  else if (applyTimer !== undefined) clearTimeout(applyTimer);
 });
 equationInput.addEventListener("scroll", syncHighlightScroll);
-equationInput.addEventListener("change", applyEquation);
+equationInput.addEventListener("change", () => {
+  if (applyTimer !== undefined) clearTimeout(applyTimer);
+  applyEquation();
+});
 equationInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();

@@ -27,7 +27,10 @@ import {
 import {
   analyzeSurface,
   buildSurfaceMaterial,
+  isValidatedSurfaceEquation,
+  validatedSurfaceEquation,
   type AnalyzedSurface,
+  type ValidatedSurfaceEquation,
 } from "./build";
 import { AAMode } from "../types";
 
@@ -54,6 +57,27 @@ export interface SetEquationFailure {
 }
 
 export type SetEquationResult = SetEquationSuccess | SetEquationFailure;
+
+/** Successful `validateSurfaceEquation` result. */
+export interface EquationValidationSuccess {
+  ok: true;
+  /** The same source string, branded as having parsed once. */
+  equation: ValidatedSurfaceEquation;
+}
+
+export type EquationValidationResult =
+  | EquationValidationSuccess
+  | SetEquationFailure;
+
+/** Map a `ParseError` to the public failure shape. */
+const parseFailure = (e: ParseError): SetEquationFailure => ({
+  ok: false,
+  code: e.code,
+  message: e.message,
+  pos: e.pos,
+  end: e.end,
+  input: e.input,
+});
 
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
@@ -206,7 +230,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #paramUniforms = new Map<string, UniformNode<"float", number>>();
   #paramValues = new Map<string, number>();
   #analyzed: AnalyzedSurface;
-  #equation: string;
+  #equation: ValidatedSurfaceEquation;
   #currentMaterial?: MeshBasicNodeMaterial;
   #cameraType: CameraType;
   #fov: number;
@@ -253,8 +277,8 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     if (this.#cameraType !== CameraType.perspective)
       this.setCamera(this.#createCamera(this.#cameraType, 1, this.#fov));
     this.#resetRenderCameraPose();
-    this.#equation = options.equation;
-    this.#analyzed = analyzeSurface(this.#equation, APPROX_DEGREE);
+    this.#analyzed = analyzeSurface(options.equation, APPROX_DEGREE);
+    this.#equation = validatedSurfaceEquation(options.equation);
 
     for (const [name, value] of Object.entries(options.parameters))
       this.#paramValues.set(name, value);
@@ -324,36 +348,72 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   // --- surface equation -----------------------------------------------------
 
   /**
-   * Set the surface expression `f(x, y, z) = 0`. On success the shader is
-   * rebuilt and the free parameter names are returned; on failure the current
-   * surface is kept and the parse error (with position) is returned.
+   * Parse and analyze `equation` without touching the rendered surface. Cheap
+   * enough to run on every keystroke; the returned equation is the brand
+   * `setValidatedSurfaceEquation` accepts. On failure the rendered surface and
+   * the current source are left untouched; the parse error is returned.
    */
-  setSurfaceEquation(source: string): SetEquationResult {
+  validateSurfaceEquation(equation: string): EquationValidationResult {
     try {
       // Parse the source verbatim (no trim): the parser tolerates surrounding
       // whitespace, and error offsets stay aligned with the value the UI
       // highlights.
-      const analyzed = analyzeSurface(source, APPROX_DEGREE);
-      this.#rebuild(analyzed);
-      this.#equation = source;
-      this.requestRender();
-      return { ok: true, parameters: analyzed.params };
+      analyzeSurface(equation, APPROX_DEGREE);
+      return { ok: true, equation: validatedSurfaceEquation(equation) };
     } catch (e) {
-      if (e instanceof ParseError)
-        return {
-          ok: false,
-          code: e.code,
-          message: e.message,
-          pos: e.pos,
-          end: e.end,
-          input: e.input,
-        };
+      if (e instanceof ParseError) return parseFailure(e);
       throw e;
     }
   }
 
+  /**
+   * Build and compile the surface for an already-validated equation. Re-parses
+   * (analysis is cheap); a failure here is fatal — the brand guarantees the
+   * source parsed once, so a thrown `ParseError` means a forged/corrupt brand.
+   */
+  setValidatedSurfaceEquation(equation: ValidatedSurfaceEquation): string[] {
+    if (!isValidatedSurfaceEquation(equation))
+      throw new Error("setValidatedSurfaceEquation: forged equation brand");
+    let analyzed: AnalyzedSurface;
+    try {
+      analyzed = analyzeSurface(equation.equation, APPROX_DEGREE);
+    } catch (e) {
+      if (e instanceof ParseError)
+        throw new Error(
+          "setValidatedSurfaceEquation: branded equation failed to parse " +
+            "(forged brand?)",
+          { cause: e },
+        );
+      throw e;
+    }
+    this.#rebuild(analyzed);
+    this.#equation = equation;
+    this.requestRender();
+    return analyzed.params;
+  }
+
+  /**
+   * Set the surface expression `f(x, y, z) = 0`. On success the shader is
+   * rebuilt and the free parameter names are returned; on failure the current
+   * surface is kept and the parse error (with position) is returned. Thin
+   * wrapper over `validateSurfaceEquation` + `setValidatedSurfaceEquation`.
+   */
+  setSurfaceEquation(source: string): SetEquationResult {
+    const v = this.validateSurfaceEquation(source);
+    if (!v.ok) return v;
+    return {
+      ok: true,
+      parameters: this.setValidatedSurfaceEquation(v.equation),
+    };
+  }
+
   /** The current surface expression source. */
   getSurfaceEquation(): string {
+    return this.#equation.equation;
+  }
+
+  /** The current source, branded as validated. */
+  getValidatedSurfaceEquation(): ValidatedSurfaceEquation {
     return this.#equation;
   }
 
