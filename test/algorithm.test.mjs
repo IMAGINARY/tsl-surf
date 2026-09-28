@@ -26,6 +26,10 @@ import {
   NodeType,
 } from "../src/algorithm/interpolation.ts";
 import { casteljauEval } from "../src/algorithm/casteljau.ts";
+import {
+  BASIC_STATE_VERSION,
+  validateBasicStateShape,
+} from "../src/basic/serialize.ts";
 
 let failed = 0;
 function check(name, cond) {
@@ -1098,6 +1102,124 @@ check(
     }
     check("dprog: $ rejected in user identifiers", dollarRejected);
   }
+}
+
+// --- BasicRenderer state wire schema ---------------------------------------
+
+{
+  const valid = {
+    version: "1",
+    equation: "x^2+y^2+z^2-1",
+    parameters: { a: 0.5 },
+    positiveColor: "#b37a75",
+    negativeColor: "#d6113f",
+    opacity: 1,
+    backgroundColor: "#ffffff",
+    backgroundOpacity: 1,
+    fov: 0,
+    zoom: 0.66,
+    rotation: { w: 1, x: 0, y: 0, z: 0 },
+  };
+  const schemaFail = (value, reason, name) => {
+    const r = validateBasicStateShape(value);
+    check(name, r.ok === false && r.reason === reason);
+  };
+
+  const ok = validateBasicStateShape(valid);
+  check("bstate: valid document accepted", ok.ok === true);
+  check(
+    "bstate: fields carried through",
+    ok.ok &&
+      ok.state.equation === valid.equation &&
+      ok.state.parameters.a === 0.5 &&
+      ok.state.positiveColor === "#b37a75" &&
+      ok.state.rotation.w === 1 &&
+      ok.state.zoom === 0.66,
+  );
+  check(
+    "bstate: round-trips through JSON",
+    validateBasicStateShape(JSON.parse(JSON.stringify(valid))).ok === true,
+  );
+
+  // version discrimination
+  schemaFail(
+    { ...valid, version: undefined },
+    "version",
+    "bstate: missing version",
+  );
+  schemaFail({ ...valid, version: 1 }, "version", "bstate: non-string version");
+  schemaFail(
+    { ...valid, version: "2" },
+    "version",
+    "bstate: unsupported version",
+  );
+  schemaFail(null, "schema", "bstate: null rejected");
+  schemaFail([], "schema", "bstate: array rejected");
+  check(
+    "bstate: BASIC_STATE_VERSION is the supported one",
+    validateBasicStateShape({ version: BASIC_STATE_VERSION }).ok === true,
+  );
+
+  // field validation
+  schemaFail(
+    { ...valid, positiveColor: "red" },
+    "schema",
+    "bstate: named color rejected",
+  );
+  schemaFail(
+    { ...valid, positiveColor: "#gggggg" },
+    "schema",
+    "bstate: bad hex rejected",
+  );
+  schemaFail(
+    { ...valid, opacity: NaN },
+    "schema",
+    "bstate: NaN opacity rejected",
+  );
+  schemaFail(
+    { ...valid, zoom: Infinity },
+    "schema",
+    "bstate: Infinity zoom rejected",
+  );
+  schemaFail(
+    { ...valid, fov: "0" },
+    "schema",
+    "bstate: non-numeric fov rejected",
+  );
+  schemaFail(
+    { ...valid, parameters: { a: 0.5, b: "x" } },
+    "schema",
+    "bstate: non-numeric parameter rejected",
+  );
+  schemaFail(
+    { ...valid, parameters: [0.5] },
+    "schema",
+    "bstate: array parameters rejected",
+  );
+  schemaFail(
+    { ...valid, rotation: { w: 1, x: 0, y: 0 } },
+    "schema",
+    "bstate: rotation missing key rejected",
+  );
+  schemaFail(
+    { ...valid, rotation: { w: 1, x: 0, y: 0, z: NaN } },
+    "schema",
+    "bstate: non-finite rotation rejected",
+  );
+
+  // optional fields + unknown fields
+  const partial = validateBasicStateShape({ version: "1", extra: 42 });
+  check(
+    "bstate: only version present -> partial ok, unknown ignored",
+    partial.ok === true &&
+      Object.keys(partial.state).length === 1 &&
+      partial.state.version === "1",
+  );
+  const shortHex = validateBasicStateShape({
+    ...valid,
+    positiveColor: "#abc",
+  });
+  check("bstate: #rgb accepted", shortHex.ok === true);
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);

@@ -33,6 +33,13 @@ import {
   type ValidatedSurfaceEquation,
 } from "./build";
 import { AAMode } from "../types";
+import { brand } from "../rt/types";
+import { colorToCss, cssToColor } from "./utils";
+import {
+  BASIC_STATE_VERSION,
+  validateBasicStateShape,
+  type BasicRendererStateV1,
+} from "./serialize";
 
 /** Successful `setSurfaceEquation` result. */
 export interface SetEquationSuccess {
@@ -66,8 +73,7 @@ export interface EquationValidationSuccess {
 }
 
 export type EquationValidationResult =
-  | EquationValidationSuccess
-  | SetEquationFailure;
+  EquationValidationSuccess | SetEquationFailure;
 
 /** Map a `ParseError` to the public failure shape. */
 const parseFailure = (e: ParseError): SetEquationFailure => ({
@@ -186,6 +192,63 @@ export type BasicRendererEvents = RendererEvents & {
   zoom: (zoom: number) => void;
   rotate: (rotation: Quaternion) => void;
 };
+
+/** Recursively readonly view of `T`; functions (methods) pass through. */
+export type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly unknown[]
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
+const validatedStateBrand: unique symbol = Symbol(
+  "tsl-surf/ValidatedBasicRendererState",
+);
+
+/**
+ * A renderer state that passed {@link BasicRenderer.validateState}: the
+ * equation is branded as parsed, the colors/rotation are three.js objects, and
+ * the reference fields are deep-readonly. Runtime-stamped with a private
+ * symbol; only `validateState`/`getState` mint it.
+ */
+export interface ValidatedBasicRendererStateV1 {
+  readonly version: "1";
+  readonly equation: ValidatedSurfaceEquation;
+  readonly parameters: DeepReadonly<Record<string, number>>;
+  readonly positiveColor: DeepReadonly<Color>;
+  readonly negativeColor: DeepReadonly<Color>;
+  readonly opacity: number;
+  readonly backgroundColor: DeepReadonly<Color>;
+  readonly backgroundOpacity: number;
+  readonly fov: number;
+  readonly zoom: number;
+  readonly rotation: DeepReadonly<Quaternion>;
+  readonly [validatedStateBrand]: true;
+}
+
+/** Discriminated union of every validated state (only v1 today). */
+export type ValidatedBasicRendererState = ValidatedBasicRendererStateV1;
+
+/** Failure of {@link BasicRenderer.validateState} / {@link BasicRenderer.import}. */
+export interface StateValidationFailure {
+  ok: false;
+  /** `json` for malformed input text; the rest mirror the validation stage. */
+  reason: "json" | "version" | "schema" | "equation";
+  message: string;
+  /** Parse error fields, present when `reason` is `equation`. */
+  code?: ErrorCode;
+  pos?: number;
+  end?: number;
+  input?: string;
+}
+
+/** Result of {@link BasicRenderer.validateState}. */
+export type StateValidationResult =
+  { ok: true; state: ValidatedBasicRendererState } | StateValidationFailure;
+
+/** Result of {@link BasicRenderer.import}. */
+export type StateImportResult = { ok: true } | StateValidationFailure;
 
 /** Initial parameter value convention (matches the app's parameter panel). */
 function defaultParameterValue(name: string): number {
@@ -591,6 +654,201 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.#applyProjection();
     this.#applyFit();
     this.requestRender();
+  }
+
+  // --- state ----------------------------------------------------------------
+
+  /** Snapshot the public state as a validated, deep-readonly value. */
+  getState(): ValidatedBasicRendererState {
+    return brand(
+      {
+        version: BASIC_STATE_VERSION,
+        equation: this.#equation,
+        parameters: { ...this.getParameters() },
+        positiveColor: this.getPositiveColor(),
+        negativeColor: this.getNegativeColor(),
+        opacity: this.getOpacity(),
+        backgroundColor: this.getBackgroundColor(),
+        backgroundOpacity: this.getBackgroundOpacity(),
+        fov: this.#fov,
+        zoom: this.getZoom(),
+        rotation: this.getRotation(),
+      },
+      validatedStateBrand,
+    );
+  }
+
+  /**
+   * Validate an untrusted wire document into a
+   * {@link ValidatedBasicRendererState}. Static and pure: `base` supplies
+   * "keep current" values for absent optional fields (pass `getState()` from
+   * {@link BasicRenderer.import}); without it, defaults are used. Throws
+   * nothing — failures are returned.
+   */
+  static validateState(
+    value: unknown,
+    base?: ValidatedBasicRendererState,
+  ): StateValidationResult {
+    const shape = validateBasicStateShape(value);
+    if (!shape.ok) return shape;
+    const partial = shape.state;
+
+    const equationSource =
+      partial.equation ??
+      base?.equation.equation ??
+      DEFAULT_BASIC_RENDERER_OPTIONS.equation;
+    let equation: ValidatedSurfaceEquation;
+    try {
+      analyzeSurface(equationSource, APPROX_DEGREE);
+      equation = validatedSurfaceEquation(equationSource);
+    } catch (e) {
+      if (e instanceof ParseError)
+        return { ...parseFailure(e), reason: "equation" };
+      throw e;
+    }
+
+    const parameters =
+      partial.parameters ??
+      (base
+        ? { ...base.parameters }
+        : { ...DEFAULT_BASIC_RENDERER_OPTIONS.parameters });
+    const positiveColor = partial.positiveColor
+      ? cssToColor(partial.positiveColor)
+      : (
+          base?.positiveColor ?? DEFAULT_BASIC_RENDERER_OPTIONS.positiveColor
+        ).clone();
+    const negativeColor = partial.negativeColor
+      ? cssToColor(partial.negativeColor)
+      : (
+          base?.negativeColor ?? DEFAULT_BASIC_RENDERER_OPTIONS.negativeColor
+        ).clone();
+    const backgroundColor = partial.backgroundColor
+      ? cssToColor(partial.backgroundColor)
+      : (
+          base?.backgroundColor ?? DEFAULT_BASIC_RENDERER_OPTIONS.bgColor
+        ).clone();
+    const rotation = partial.rotation
+      ? new Quaternion(
+          partial.rotation.x,
+          partial.rotation.y,
+          partial.rotation.z,
+          partial.rotation.w,
+        )
+      : (base?.rotation ?? DEFAULT_BASIC_RENDERER_OPTIONS.rotation).clone();
+
+    return {
+      ok: true,
+      state: brand(
+        {
+          version: BASIC_STATE_VERSION,
+          equation,
+          parameters,
+          positiveColor,
+          negativeColor,
+          opacity:
+            partial.opacity ??
+            base?.opacity ??
+            DEFAULT_BASIC_RENDERER_OPTIONS.opacity,
+          backgroundColor,
+          backgroundOpacity:
+            partial.backgroundOpacity ??
+            base?.backgroundOpacity ??
+            DEFAULT_BASIC_RENDERER_OPTIONS.bgOpacity,
+          fov: partial.fov ?? base?.fov ?? DEFAULT_BASIC_RENDERER_OPTIONS.fov,
+          zoom:
+            partial.zoom ?? base?.zoom ?? DEFAULT_BASIC_RENDERER_OPTIONS.zoom,
+          rotation,
+        },
+        validatedStateBrand,
+      ),
+    };
+  }
+
+  /**
+   * Apply a validated state. Never throws and reports nothing: the brand
+   * guarantees validity, so there is no failure path. A throw here is a
+   * programmer bug (forged brand), i.e. fatal.
+   */
+  setState(state: ValidatedBasicRendererState): void {
+    // Seed #paramValues first so the equation rebuild below picks up values
+    // for parameters that the new expression introduces.
+    this.#paramValues = new Map(
+      Object.entries(state.parameters).filter(([, value]) =>
+        Number.isFinite(value),
+      ),
+    );
+    this.setParameters(state.parameters);
+    this.setPositiveColor(state.positiveColor);
+    this.setNegativeColor(state.negativeColor);
+    this.setOpacity(state.opacity);
+    this.setBackgroundColor(state.backgroundColor);
+    this.setBackgroundOpacity(state.backgroundOpacity);
+    this.setZoom(state.zoom);
+
+    // Structural: equation + camera type/fov, one coordinated material rebuild.
+    const fov = clampFov(state.fov);
+    const cameraType =
+      fov > 0 ? CameraType.perspective : CameraType.orthographic;
+    this.#fov = fov;
+    if (cameraType !== this.#cameraType) {
+      this.#cameraType = cameraType;
+      this.#swapCamera();
+    }
+    const analyzed = analyzeSurface(state.equation.equation, APPROX_DEGREE);
+    this.#equation = state.equation;
+    this.#rebuild(analyzed);
+    this.#applyProjection();
+    this.#applyFit();
+
+    this.setRotation(state.rotation);
+    this.requestRender();
+  }
+
+  /** Serialize the current state to a versioned JSON document. */
+  export(): string {
+    return JSON.stringify(this.#toWireState(this.getState()));
+  }
+
+  /**
+   * Parse, validate and apply a JSON document. Atomic: the renderer is
+   * untouched on any failure. Absent optional fields keep the current value.
+   */
+  import(text: string): StateImportResult {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      return {
+        ok: false,
+        reason: "json",
+        message: `invalid JSON: ${(e as Error).message}`,
+      };
+    }
+    const result = BasicRenderer.validateState(parsed, this.getState());
+    if (!result.ok) return result;
+    this.setState(result.state);
+    return { ok: true };
+  }
+
+  #toWireState(state: ValidatedBasicRendererState): BasicRendererStateV1 {
+    return {
+      version: state.version,
+      equation: state.equation.equation,
+      parameters: { ...state.parameters },
+      positiveColor: colorToCss(state.positiveColor),
+      negativeColor: colorToCss(state.negativeColor),
+      opacity: state.opacity,
+      backgroundColor: colorToCss(state.backgroundColor),
+      backgroundOpacity: state.backgroundOpacity,
+      fov: state.fov,
+      zoom: state.zoom,
+      rotation: {
+        w: state.rotation.w,
+        x: state.rotation.x,
+        y: state.rotation.y,
+        z: state.rotation.z,
+      },
+    };
   }
 
   // --- capture --------------------------------------------------------------

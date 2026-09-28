@@ -90,6 +90,20 @@ ui.renderer.setOpacity(0.8);
 ui.renderer.setBackgroundColor(cssToColor("white"));
 ```
 
+The renderer can snapshot and restore its state as versioned JSON:
+
+```ts
+const saved = ui.renderer.export(); // string; version "1"
+ui.renderer.import(saved); // atomic; throws nothing, reports nothing
+```
+
+`validateState` is available without a renderer via
+`BasicRenderer.validateState(value, base?)`, which returns a discriminated
+result and mints a deep-readonly `ValidatedBasicRendererState`; `getState()`
+and `setState()` read and apply such a value directly. `import` is atomic —
+absent optional fields keep their current value, and a malformed document
+leaves the renderer untouched.
+
 Colors and rotations are plain three.js `Color` / `Quaternion` values — the
 API intentionally exposes them rather than hiding them behind wrapper types.
 Treat both as opaque: build colors from CSS strings with `cssToColor` and read

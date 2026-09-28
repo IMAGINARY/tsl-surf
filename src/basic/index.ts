@@ -12,7 +12,22 @@ export { BasicRenderer, ZOOM_MAX, ZOOM_MIN } from "./basic-renderer";
 export type {
   BasicRendererEvents,
   BasicRendererOptions,
+  DeepReadonly,
+  StateImportResult,
+  StateValidationFailure,
+  StateValidationResult,
+  ValidatedBasicRendererState,
+  ValidatedBasicRendererStateV1,
 } from "./basic-renderer";
+export { BASIC_STATE_VERSION, validateBasicStateShape } from "./serialize";
+export type {
+  BasicRendererState,
+  BasicRendererStateV1,
+  BasicRendererStateV1Partial,
+  BasicRendererStateVersion,
+  StateSchemaFailure,
+  StateShapeResult,
+} from "./serialize";
 export { BasicUI } from "./basic-ui";
 export type {
   EquationValidationResult,
