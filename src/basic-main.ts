@@ -1,4 +1,4 @@
-import { BasicUI, cssToColor, colorToCss } from "./basic";
+import { BasicUI, ZOOM_MAX, ZOOM_MIN, cssToColor, colorToCss } from "./basic";
 import type { SetEquationResult } from "./basic";
 import { AAMode, ImageFormat } from "./types";
 
@@ -163,6 +163,31 @@ fovInput.addEventListener("input", () => {
   syncFov();
 });
 syncFov();
+
+// --- zoom (non-linear over [ZOOM_MIN, ZOOM_MAX]) ---------------------------
+// The slider is normalized to [0, 1]; a geometric mapping gives even
+// resolution across the renderer's ~3.4-decade clamp range.
+const zoomInput = document.getElementById("zoom") as HTMLInputElement;
+const zoomVal = document.getElementById("zoom-val")!;
+const ZOOM_LOG_RANGE = Math.log(ZOOM_MAX / ZOOM_MIN);
+function sliderToZoom(t: number): number {
+  return ZOOM_MIN * Math.exp(t * ZOOM_LOG_RANGE);
+}
+function zoomToSlider(zoom: number): number {
+  const t = Math.log(zoom / ZOOM_MIN) / ZOOM_LOG_RANGE;
+  return Math.min(1, Math.max(0, t));
+}
+function syncZoom(): void {
+  const zoom = renderer.getZoom();
+  zoomInput.value = String(zoomToSlider(zoom));
+  zoomVal.textContent = zoom.toFixed(2);
+}
+zoomInput.addEventListener("input", () => {
+  renderer.setZoom(sliderToZoom(Number(zoomInput.value)));
+});
+// The renderer emits `zoom` on every change (slider, API, or mouse dolly).
+renderer.on("zoom", syncZoom);
+syncZoom();
 
 // --- background -------------------------------------------------------------
 

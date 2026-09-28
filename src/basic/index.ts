@@ -8,8 +8,11 @@
  * opaque: build colors from CSS strings with `cssToColor` and read them back
  * with `colorToCss`, so callers need not touch the three.js color API.
  */
-export { BasicRenderer } from "./basic-renderer";
-export type { BasicRendererOptions } from "./basic-renderer";
+export { BasicRenderer, ZOOM_MAX, ZOOM_MIN } from "./basic-renderer";
+export type {
+  BasicRendererEvents,
+  BasicRendererOptions,
+} from "./basic-renderer";
 export { BasicUI } from "./basic-ui";
 export type {
   SetEquationFailure,

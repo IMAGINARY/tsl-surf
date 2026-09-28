@@ -19,7 +19,11 @@ import { MaterialParams } from "../rt/material";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError, ErrorCode } from "../expression/errors";
-import { RendererBase, type RendererBaseDeps } from "../renderer-base";
+import {
+  RendererBase,
+  type RendererBaseDeps,
+  type RendererEvents,
+} from "../renderer-base";
 import {
   analyzeSurface,
   buildSurfaceMaterial,
@@ -58,6 +62,14 @@ const TOLERANCE = 1e-4;
 
 /** Initial camera distance before the first `setSize` fit. */
 const INITIAL_DISTANCE = 2;
+
+/**
+ * Surface-zoom range. Shared by {@link BasicRenderer.setZoom}, the mouse-dolly
+ * fold in `#onFrame`, and a UI slider (map it non-linearly across this range,
+ * e.g. geometrically, so resolution is even over the ~3.4 decades).
+ */
+export const ZOOM_MIN = 0.02;
+export const ZOOM_MAX = 50;
 
 /** Fixed world-space radius of the directional light rig around the proxy. */
 const LIGHT_RADIUS = 2.2;
@@ -136,6 +148,17 @@ interface BasicRendererDeps {
   materialParams: MaterialParams;
 }
 
+/**
+ * Events emitted by {@link BasicRenderer} in addition to the base
+ * {@link RendererEvents}: `zoom` on every zoom change (API or mouse dolly) and
+ * `rotate` on every surface-rotation change (API or drag/inertia). The event
+ * payloads are clones; listeners must not retain the renderer's live objects.
+ */
+export type BasicRendererEvents = RendererEvents & {
+  zoom: (zoom: number) => void;
+  rotate: (rotation: Quaternion) => void;
+};
+
 /** Initial parameter value convention (matches the app's parameter panel). */
 function defaultParameterValue(name: string): number {
   return name === "a" ? 1 : 0.5;
@@ -162,7 +185,7 @@ function clampFov(fov: number): number {
  * the surface. The render camera's frustum is fitted so the unit-sphere clip
  * fills the viewport. (ScreenRenderer instead orbits its render camera.)
  */
-export class BasicRenderer extends RendererBase {
+export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #controls: TrackballControls;
   readonly #materialParams: MaterialParams;
   readonly #zoomU: UniformNode<"float", number>;
@@ -409,7 +432,8 @@ export class BasicRenderer extends RendererBase {
   }
 
   setZoom(zoom: number): void {
-    this.#zoomU.value = Math.max(1e-4, zoom);
+    this.#zoomU.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+    this.emit("zoom", this.#zoomU.value);
     this.requestRender();
   }
 
@@ -436,6 +460,7 @@ export class BasicRenderer extends RendererBase {
     this.#controlCamera.up.copy(new Vector3(0, 1, 0).applyQuaternion(control));
     this.#controlCamera.lookAt(0, 0, 0);
     this.#controls.update();
+    this.emit("rotate", this.#mesh.quaternion.clone());
     this.requestRender();
   }
 
@@ -525,6 +550,7 @@ export class BasicRenderer extends RendererBase {
   /** Dragging the interaction camera rotates the proxy geometry (the surface). */
   #onControlChange = (): void => {
     this.#mesh.quaternion.copy(this.#controlCamera.quaternion).invert();
+    this.emit("rotate", this.#mesh.quaternion.clone());
     this.requestRender();
   };
 
@@ -536,10 +562,11 @@ export class BasicRenderer extends RendererBase {
     const distance = this.#controlCamera.position.length();
     if (Math.abs(distance - this.#fitDistance) > 1e-4) {
       this.#zoomU.value = Math.min(
-        50,
-        Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
+        ZOOM_MAX,
+        Math.max(ZOOM_MIN, this.#zoomU.value * (this.#fitDistance / distance)),
       );
       this.#controlCamera.position.setLength(this.#fitDistance);
+      this.emit("zoom", this.#zoomU.value);
       this.requestRender();
     }
   };
