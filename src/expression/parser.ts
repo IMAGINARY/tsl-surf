@@ -80,8 +80,13 @@ class Parser {
     return this.tokens[this.i++];
   }
 
-  private fail(message: string, code: ErrorCode, pos: number): never {
-    throw new ParseError(message, code, pos, this.input);
+  private fail(
+    message: string,
+    code: ErrorCode,
+    pos: number,
+    end?: number,
+  ): never {
+    throw new ParseError(message, code, pos, this.input, end);
   }
 
   private expect(type: TokenKind): Token {
@@ -91,6 +96,7 @@ class Parser {
         `Expected ${type} but found ${t.type === TokenKind.Eof ? "end of input" : `'${t.value}'`}`,
         ErrorCode.ExpectedToken,
         t.start,
+        t.end,
       );
     return this.next();
   }
@@ -99,7 +105,12 @@ class Parser {
     const node = this.parseExpr();
     const t = this.peek();
     if (t.type !== TokenKind.Eof)
-      this.fail(`Unexpected '${t.value}'`, ErrorCode.UnexpectedToken, t.start);
+      this.fail(
+        `Unexpected '${t.value}'`,
+        ErrorCode.UnexpectedToken,
+        t.start,
+        t.end,
+      );
     return node;
   }
 
@@ -123,12 +134,14 @@ class Parser {
           `Cannot define '${nameTok.value}' — it is a reserved spatial variable`,
           ErrorCode.ReservedName,
           nameTok.start,
+          nameTok.end,
         );
       if (this.defs.has(nameTok.value))
         this.fail(
           `Sub-expression '${nameTok.value}' is already defined`,
           ErrorCode.DuplicateName,
           nameTok.start,
+          nameTok.end,
         );
       this.expect(TokenKind.Equals);
       const node = this.parseExpr();
@@ -140,6 +153,7 @@ class Parser {
           `Sub-expression '${nameTok.value}' references itself`,
           ErrorCode.SelfReference,
           nameTok.start,
+          nameTok.end,
         );
       this.expect(TokenKind.Semicolon);
       const expr = this.classify(node);
@@ -149,7 +163,12 @@ class Parser {
     const node = this.parseExpr();
     const t = this.peek();
     if (t.type !== TokenKind.Eof)
-      this.fail(`Unexpected '${t.value}'`, ErrorCode.UnexpectedToken, t.start);
+      this.fail(
+        `Unexpected '${t.value}'`,
+        ErrorCode.UnexpectedToken,
+        t.start,
+        t.end,
+      );
     return { defs, expr: this.classify(node) };
   }
 
@@ -234,6 +253,7 @@ class Parser {
           `Missing operator before '${t.value}' — write '*' explicitly (e.g. 4*a, x*y)`,
           ErrorCode.MissingOperator,
           t.start,
+          t.end,
         );
       } else {
         return node;
@@ -348,6 +368,7 @@ class Parser {
       `Expected a number, name or '(' but found ${t.type === TokenKind.Eof ? "end of input" : `'${t.value}'`}`,
       ErrorCode.UnexpectedToken,
       t.start,
+      t.end,
     );
   }
 
@@ -360,6 +381,7 @@ class Parser {
         `Unknown function '${nameTok.value}'. Supported: ${Object.keys(A.FUNCTIONS).join(", ")}.`,
         ErrorCode.UnknownFunction,
         nameTok.start,
+        nameTok.end,
       );
     const span = { start: nameSpan.start, end: close.end };
     // Constant argument → ConstNode; argument involving x/y/z → GenNode.

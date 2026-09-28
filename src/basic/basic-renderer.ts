@@ -47,6 +47,8 @@ export interface SetEquationFailure {
   message: string;
   /** Zero-based offset of the failure in the source string, if known. */
   pos?: number;
+  /** Zero-based offset just past the offending range; `[pos, end)` is the highlight span. */
+  end?: number;
   /** The source string the error refers to, if known. */
   input?: string;
 }
@@ -328,7 +330,10 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
    */
   setSurfaceEquation(source: string): SetEquationResult {
     try {
-      const analyzed = analyzeSurface(source.trim(), APPROX_DEGREE);
+      // Parse the source verbatim (no trim): the parser tolerates surrounding
+      // whitespace, and error offsets stay aligned with the value the UI
+      // highlights.
+      const analyzed = analyzeSurface(source, APPROX_DEGREE);
       this.#rebuild(analyzed);
       this.#equation = source;
       this.requestRender();
@@ -340,6 +345,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
           code: e.code,
           message: e.message,
           pos: e.pos,
+          end: e.end,
           input: e.input,
         };
       throw e;

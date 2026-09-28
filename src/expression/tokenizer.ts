@@ -86,6 +86,7 @@ export function tokenize(input: string): Token[] {
             ErrorCode.MalformedNumber,
             start,
             input,
+            i,
           );
         while (i < n && isDigit(input[i])) i++;
       }
@@ -96,6 +97,7 @@ export function tokenize(input: string): Token[] {
           ErrorCode.MalformedNumber,
           start,
           input,
+          i,
         );
       if (input[i] === ".")
         throw new TokenizeError(
@@ -103,6 +105,7 @@ export function tokenize(input: string): Token[] {
           ErrorCode.MalformedNumber,
           i,
           input,
+          i + 1,
         );
       tokens.push({ type: TokenKind.Num, value, start, end: i });
       continue;
@@ -125,6 +128,7 @@ export function tokenize(input: string): Token[] {
       ErrorCode.UnexpectedChar,
       i,
       input,
+      i + 1,
     );
   }
 

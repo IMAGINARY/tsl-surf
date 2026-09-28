@@ -18,8 +18,17 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 const app = document.getElementById("app")!;
-const equationInput = document.getElementById("equation") as HTMLInputElement;
-const messageEl = document.getElementById("message")!;
+const equationInput = document.getElementById(
+  "equation",
+) as HTMLTextAreaElement;
+const equationHighlight = document.querySelector<HTMLDivElement>(
+  ".equation-highlight",
+)!;
+const equationStatus = document.getElementById(
+  "equation-status",
+) as HTMLButtonElement;
+const equationEditor = equationInput.closest(".equation-editor")!;
+const equationErrorPopup = document.getElementById("equation-error")!;
 const paramsEl = document.getElementById("params")!;
 
 // Panel collapse/expand: close hides it and reveals the ✎ button.
@@ -78,29 +87,151 @@ function syncParameterSliders(names: string[]): void {
   }
 }
 
+/**
+ * Source range of the current parse error, in raw-input offsets, or null when
+ * the expression parses. Drives the red highlight behind the textarea.
+ */
+let errorRange: { start: number; end: number } | null = null;
+/** Full formatted error text of the last failed apply, or null when valid. */
+let lastErrorMessage: string | null = null;
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>]/g, (c) =>
+    c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
+  );
+}
+
+/** Escape a value for use inside a double-quoted HTML attribute. */
+function escapeAttr(s: string): string {
+  return escapeHtml(s).replace(/"/g, "&quot;");
+}
+
+/** Offset the backdrop scroll to match the textarea (shared scroll position). */
+function syncHighlightScroll(): void {
+  equationHighlight.scrollTop = equationInput.scrollTop;
+  equationHighlight.scrollLeft = equationInput.scrollLeft;
+}
+
+/**
+ * Mirror the textarea value into the backdrop, wrapping `errorRange` in a red
+ * span. The backdrop has identical font/padding/wrapping to the textarea and
+ * transparent text, so only the mark shows through.
+ */
+function renderHighlight(): void {
+  const value = equationInput.value;
+  let html: string;
+  if (errorRange && value.length > 0) {
+    // Clamp to the last character: an EOF error has pos === value.length and
+    // should still mark something rather than nothing.
+    const start = Math.min(Math.max(0, errorRange.start), value.length - 1);
+    const end = Math.min(value.length, Math.max(start + 1, errorRange.end));
+    html =
+      escapeHtml(value.slice(0, start)) +
+      `<span class="error-span" title="${escapeAttr(lastErrorMessage ?? "")}">${escapeHtml(value.slice(start, end))}</span>` +
+      escapeHtml(value.slice(end));
+  } else {
+    html = escapeHtml(value);
+  }
+  // A trailing newline is dropped when rendered from a text node; append a
+  // sentinel so the backdrop's last line matches the textarea's.
+  equationHighlight.innerHTML = html + "\n";
+  syncHighlightScroll();
+}
+
+/** Grow the textarea to its content, up to the CSS `max-height` (then scroll). */
+function autoGrow(): void {
+  equationInput.style.height = "auto";
+  equationInput.style.height = `${equationInput.scrollHeight}px`;
+  syncHighlightScroll();
+}
+
+function setStatus(ok: boolean, message: string | null): void {
+  // The error span sits in the pointer-events:none backdrop behind the
+  // textarea, so its `title` is unreachable; mirror the message onto the
+  // textarea to make the hover tooltip work.
+  equationInput.title = ok ? "" : (message ?? "");
+  if (ok) {
+    equationStatus.hidden = true;
+    equationEditor.classList.remove("invalid");
+    lastErrorMessage = null;
+  } else {
+    equationStatus.hidden = false;
+    equationStatus.textContent = "ⓘ";
+    equationEditor.classList.add("invalid");
+    lastErrorMessage = message;
+  }
+  closeErrorPopup();
+}
+
+function closeErrorPopup(): void {
+  equationErrorPopup.hidden = true;
+  equationStatus.setAttribute("aria-expanded", "false");
+}
+
 function showResult(result: SetEquationResult): void {
   if (result.ok) {
-    messageEl.classList.remove("error");
-    messageEl.textContent = result.parameters.length
-      ? `ok — parameters: ${result.parameters.join(", ")}`
-      : "ok — no parameters";
+    errorRange = null;
+    setStatus(true, null);
     syncParameterSliders(result.parameters);
   } else {
-    messageEl.classList.add("error");
-    const position = result.pos ?? "?";
-    messageEl.textContent = `[${result.code}] at position ${position}\n${result.message}`;
+    errorRange =
+      result.pos === undefined
+        ? null
+        : { start: result.pos, end: result.end ?? result.pos + 1 };
+    setStatus(false, result.message);
   }
+  renderHighlight();
+  autoGrow();
 }
+
+// Clicking ❌ reveals the full error text; ✅ is inert.
+equationStatus.addEventListener("click", () => {
+  if (!lastErrorMessage) return;
+  if (equationErrorPopup.hidden) {
+    equationErrorPopup.textContent = lastErrorMessage;
+    equationErrorPopup.hidden = false;
+    equationStatus.setAttribute("aria-expanded", "true");
+  } else {
+    closeErrorPopup();
+  }
+});
+
+document.addEventListener("pointerdown", (e) => {
+  if (equationErrorPopup.hidden) return;
+  if (!equationStatus.parentElement!.contains(e.target as Node))
+    closeErrorPopup();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeErrorPopup();
+});
 
 function applyEquation(): void {
   showResult(renderer.setSurfaceEquation(equationInput.value));
 }
 
+let applyTimer: number | undefined;
+/** Apply 250ms after the last keystroke (each apply rebuilds the shader). */
+function scheduleApply(): void {
+  if (applyTimer !== undefined) clearTimeout(applyTimer);
+  applyTimer = window.setTimeout(applyEquation, 250);
+}
+
 equationInput.value = renderer.getSurfaceEquation();
+equationInput.addEventListener("input", () => {
+  renderHighlight();
+  autoGrow();
+  scheduleApply();
+});
+equationInput.addEventListener("scroll", syncHighlightScroll);
 equationInput.addEventListener("change", applyEquation);
 equationInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") applyEquation();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (applyTimer !== undefined) clearTimeout(applyTimer);
+    applyEquation();
+  }
 });
+window.addEventListener("resize", autoGrow);
 applyEquation();
 
 // --- material and background colors & opacities -------------------------------------------------------

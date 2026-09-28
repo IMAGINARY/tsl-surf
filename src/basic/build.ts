@@ -35,6 +35,9 @@ export function analyzeSurface(
     throw new ParseError(
       "Expression must contain x, y or z (degree ≥ 1).",
       ErrorCode.NotASurface,
+      0,
+      source,
+      source.length,
     );
   const ast = expr.node;
   const defMap = new Map(prog.defs.map((d) => [d.name, d.expr.node]));

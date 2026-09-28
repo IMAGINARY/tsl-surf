@@ -38,21 +38,87 @@
         margin-bottom: 4px;
         color: #555;
       }
-      #equation {
+      .equation-editor {
+        position: relative;
+      }
+      #equation,
+      .equation-highlight {
         width: 100%;
         box-sizing: border-box;
         padding: 6px 8px;
         border: 1px solid #bbb;
         border-radius: 4px;
         font: inherit;
-      }
-      #message {
-        margin-top: 6px;
+        line-height: 1.45;
         white-space: pre-wrap;
-        min-height: 1.2em;
-        color: #2a7;
+        overflow-wrap: break-word;
+        tab-size: 4;
+        scrollbar-gutter: stable;
       }
-      #message.error {
+      #equation {
+        position: relative;
+        z-index: 1;
+        display: block;
+        min-height: 2.6em;
+        max-height: 12em;
+        overflow-y: auto;
+        resize: vertical;
+        background: transparent;
+      }
+      .equation-highlight {
+        position: absolute;
+        inset: 0;
+        border-color: transparent;
+        overflow: hidden;
+        color: transparent;
+        pointer-events: none;
+      }
+      .equation-highlight .error-span {
+        background: rgba(192, 57, 43, 0.28);
+        border-radius: 2px;
+      }
+      .equation-label-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      .equation-label-row label {
+        margin: 0;
+      }
+      .equation-status-wrap {
+        display: inline-flex;
+      }
+      #equation-status {
+        background: none;
+        border: none;
+        padding: 0;
+        font-size: 15px;
+        line-height: 1;
+        color: #c0392b;
+        cursor: pointer;
+      }
+      .equation-editor.invalid .equation-highlight {
+        background: #fdecea;
+      }
+      .equation-editor.invalid #equation {
+        border-color: #c0392b;
+      }
+      .equation-error-popup {
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        z-index: 20;
+        width: 320px;
+        max-width: calc(100vw - 32px);
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #bbb;
+        border-radius: 6px;
+        background: #fff;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+        white-space: pre-wrap;
         color: #c0392b;
       }
       .row {
@@ -153,9 +219,36 @@
       >
         ×
       </button>
-      <label for="equation">surface equation — f(x, y, z) = 0</label>
-      <input id="equation" type="text" spellcheck="false" autocomplete="off" />
-      <div id="message"></div>
+      <div class="equation-label-row">
+        <label for="equation">surface equation — f(x, y, z) = 0</label>
+        <span class="equation-status-wrap">
+          <button
+            id="equation-status"
+            type="button"
+            aria-label="equation error — click for details"
+            aria-haspopup="true"
+            aria-expanded="false"
+            hidden
+          >
+            ⓘ
+          </button>
+          <div
+            id="equation-error"
+            class="equation-error-popup"
+            role="tooltip"
+            hidden
+          ></div>
+        </span>
+      </div>
+      <div class="equation-editor">
+        <div class="equation-highlight" aria-hidden="true"></div>
+        <textarea
+          id="equation"
+          rows="2"
+          spellcheck="false"
+          autocomplete="off"
+        ></textarea>
+      </div>
       <div id="params"></div>
       <div class="row">
         <label for="zoom">zoom</label>

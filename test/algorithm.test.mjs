@@ -507,13 +507,13 @@ check(
   e = grab("x +");
   check(
     "err: x + unexpected eof",
-    e.code === ErrorCode.UnexpectedToken && e.pos === 3,
+    e.code === ErrorCode.UnexpectedToken && e.pos === 3 && e.end === 3,
   );
 
   e = grab("bogus(x)");
   check(
     "err: bogus unknown fn",
-    e.code === ErrorCode.UnknownFunction && e.pos === 0,
+    e.code === ErrorCode.UnknownFunction && e.pos === 0 && e.end === 5,
   );
   check("err: bogus lists supported", /sqrt/.test(e.message));
 
@@ -521,19 +521,19 @@ check(
   e = grab("x*x y^");
   check(
     "err: x y missing operator",
-    e.code === ErrorCode.MissingOperator && e.pos === 4,
+    e.code === ErrorCode.MissingOperator && e.pos === 4 && e.end === 5,
   );
 
   e = grab("4a");
   check(
     "err: 4a missing operator",
-    e.code === ErrorCode.MissingOperator && e.pos === 1,
+    e.code === ErrorCode.MissingOperator && e.pos === 1 && e.end === 2,
   );
 
   e = grab("2 3");
   check(
     "err: 2 3 missing operator",
-    e.code === ErrorCode.MissingOperator && e.pos === 2,
+    e.code === ErrorCode.MissingOperator && e.pos === 2 && e.end === 3,
   );
 
   e = grab("2(x+1)");
