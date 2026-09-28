@@ -2,6 +2,7 @@ import { BasicUI, ZOOM_MAX, ZOOM_MIN, cssToColor, colorToCss } from "./basic";
 import type {
   EquationValidationResult,
   SetEquationResult,
+  StateImportResult,
   ValidatedSurfaceEquation,
 } from "./basic";
 import {
@@ -469,9 +470,13 @@ declare global {
       mode?: AAMode,
       format?: ImageFormat,
     ) => Promise<Blob>;
+    exportBasic?: () => string;
+    importBasic?: (text: string) => StateImportResult;
   }
 }
 window.basicUI = ui;
+window.exportBasic = () => renderer.export();
+window.importBasic = (text) => renderer.import(text);
 window.captureBasic = (
   size = 512,
   mode = AAMode.ssaa,
@@ -483,6 +488,68 @@ window.captureBasic = (
     antiAliasing: { mode, level: 4 },
     format: toImageFormatOptions(format),
   });
+
+// --- state export / import --------------------------------------------------
+const stateExportButton = document.getElementById(
+  "state-export",
+) as HTMLButtonElement;
+const stateImportButton = document.getElementById(
+  "state-import",
+) as HTMLButtonElement;
+const stateFileInput = document.getElementById(
+  "state-file",
+) as HTMLInputElement;
+const stateStatus = document.getElementById("state-status")!;
+
+/**
+ * Pull every control back into sync with the renderer, used after an import
+ * replaces the whole state. Mirrors the initial-load sync below.
+ */
+function syncFromRenderer(): void {
+  equationInput.value = renderer.getSurfaceEquation();
+  committedSource = equationInput.value;
+  pendingEquation = null;
+  hasValidated = false;
+  errorRange = null;
+  setStatus(true, null);
+  renderHighlight();
+  autoGrow();
+  syncParameterSliders(Object.keys(renderer.getParameters()));
+  syncColorInputs();
+  syncFov();
+  syncZoom();
+}
+
+stateExportButton.addEventListener("click", () => {
+  const blob = new Blob([renderer.export()], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "tsl-surf.json";
+  anchor.click();
+  URL.revokeObjectURL(url);
+  stateStatus.textContent = "exported";
+  stateStatus.title = "";
+});
+
+stateImportButton.addEventListener("click", () => stateFileInput.click());
+
+stateFileInput.addEventListener("change", async () => {
+  const file = stateFileInput.files?.[0];
+  stateFileInput.value = "";
+  if (!file) return;
+  const result = renderer.import(await file.text());
+  if (result.ok) {
+    syncFromRenderer();
+    stateStatus.textContent = "imported";
+    stateStatus.title = "";
+    document.documentElement.dataset.status = "imported";
+  } else {
+    stateStatus.textContent = "import failed";
+    stateStatus.title = result.message;
+    document.documentElement.dataset.status = "error: " + result.message;
+  }
+});
 
 // Wait for the first on-demand render before declaring success.
 await new Promise<void>((resolve) =>

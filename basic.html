@@ -173,7 +173,20 @@
         font: inherit;
         cursor: pointer;
       }
-      
+      #state-export,
+      #state-import {
+        padding: 6px 12px;
+        border: 1px solid #888;
+        border-radius: 4px;
+        background: #f3f3f3;
+        font: inherit;
+        cursor: pointer;
+      }
+      #state-status {
+        min-width: 0;
+        color: #555;
+      }
+
       #panel-close {
         position: absolute;
         top: 6px;
@@ -305,6 +318,18 @@
       </div>
       <div class="row">
         <button id="capture" type="button">capture image</button>
+      </div>
+      <div class="row">
+        <label>state</label>
+        <button id="state-export" type="button">export</button>
+        <button id="state-import" type="button">import</button>
+        <span id="state-status" class="param-val"></span>
+        <input
+          id="state-file"
+          type="file"
+          accept="application/json,.json"
+          hidden
+        />
       </div>
     </div>
     <button
