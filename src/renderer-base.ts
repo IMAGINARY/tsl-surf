@@ -66,6 +66,24 @@ export abstract class RendererBase {
   #aaSet!: AAPassSet;
   #aa: AAOptions = { mode: AAMode.fxaa };
   #disposed = false;
+  #needsRender = true;
+  #running = false;
+
+  /**
+   * Mark the next loop tick as needing a frame. Ensures a single frame renders
+   * on the next animation tick even when no continuous render is in progress.
+   * An arrow field so it can be passed directly to `addEventListener`.
+   */
+  requestRender = (): void => {
+    this.#needsRender = true;
+  };
+
+  /** Runs every animation tick, before the dirty check. Assign to hook per-frame work. */
+  onTick: (() => void) | null = null;
+  /** Runs immediately before each real render. */
+  onBeforeRender: (() => void) | null = null;
+  /** Runs immediately after each real render. */
+  onAfterRender: (() => void) | null = null;
 
   /** Background color (linear working space); `scene.background` stays null so alpha survives. */
   protected readonly _backgroundColor = new Color(0xffffff);
@@ -181,6 +199,37 @@ export abstract class RendererBase {
   }
 
   /**
+   * Start the on-demand animation loop. `onTick` runs every tick (so
+   * `TrackballControls` damping still advances), but the pipeline only renders
+   * when a frame has been requested. Idempotent.
+   */
+  startRenderLoop(): void {
+    if (this.#running) return;
+    this.#running = true;
+    this.renderer.setAnimationLoop(this.#tick);
+  }
+
+  /** Stop the animation loop entirely. */
+  stopRenderLoop(): void {
+    this.#running = false;
+    this.renderer.setAnimationLoop(null);
+  }
+
+  /** True while the animation loop is installed. */
+  get isRenderLoopRunning(): boolean {
+    return this.#running;
+  }
+
+  #tick = (): void => {
+    this.onTick?.();
+    if (!this.#needsRender || this.#disposed) return;
+    this.onBeforeRender?.();
+    this.renderFrame();
+    this.onAfterRender?.();
+    this.#needsRender = false;
+  };
+
+  /**
    * Render a capture at the given dimensions and return it as a blob in the
    * requested format. Subclasses reshape the camera (`reshapeForCapture`).
    */
@@ -230,7 +279,7 @@ export abstract class RendererBase {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.renderer.setAnimationLoop(null);
+    this.stopRenderLoop();
     this.renderer.domElement.remove();
     this.renderer.dispose();
   }

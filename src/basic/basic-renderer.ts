@@ -171,7 +171,6 @@ export class BasicRenderer extends RendererBase {
   #analyzed: AnalyzedSurface;
   #equation: string;
   #currentMaterial?: MeshBasicNodeMaterial;
-  #needsRender = true;
   #cameraType: CameraType;
   #fov: number;
   #viewportWidth = 1;
@@ -249,11 +248,11 @@ export class BasicRenderer extends RendererBase {
     );
     this.#controls.target.set(0, 0, 0);
     // Rotation only: TrackballControls' dolly is folded into the surface-zoom
-    // uniform (see #tick) so the clip sphere keeps filling the viewport;
+    // uniform (see #onFrame) so the clip sphere keeps filling the viewport;
     // panning would move the clip sphere off-center. Damping (inertia) is on
     // by default.
     this.#controls.noPan = true;
-    this.#controls.addEventListener("change", this.#requestRender);
+    this.#controls.addEventListener("change", this.requestRender);
 
     this.setAntiAliasing({ mode: AAMode.fxaa });
     this.setRotation(options.rotation);
@@ -270,8 +269,9 @@ export class BasicRenderer extends RendererBase {
     this.setBackgroundOpacity(options.bgOpacity);
     this.#rebuild(this.#analyzed);
     this.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.setAnimationLoop(this.#tick);
-    this.#requestRender();
+    this.onTick = this.#onFrame;
+    this.startRenderLoop();
+    this.requestRender();
   }
 
   static async createBasicRenderer(
@@ -293,7 +293,7 @@ export class BasicRenderer extends RendererBase {
       const analyzed = analyzeSurface(source.trim(), APPROX_DEGREE);
       this.#rebuild(analyzed);
       this.#equation = source;
-      this.#requestRender();
+      this.requestRender();
       return { ok: true, parameters: analyzed.params };
     } catch (e) {
       if (e instanceof ParseError)
@@ -334,7 +334,7 @@ export class BasicRenderer extends RendererBase {
       u.value = value;
       this.#paramValues.set(name, value);
     }
-    this.#requestRender();
+    this.requestRender();
   }
 
   // --- materials ------------------------------------------------------------
@@ -347,7 +347,7 @@ export class BasicRenderer extends RendererBase {
   /** Set the front-side color; opacity is set separately via `setOpacity`. */
   setFrontColor(color: Color): void {
     this.#materialParams.baseColor.value.set(color);
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Back-side color (linear working space); the returned `Color` is a clone. */
@@ -358,7 +358,7 @@ export class BasicRenderer extends RendererBase {
   /** Set the back-side color; opacity is set separately via `setOpacity`. */
   setBackColor(color: Color): void {
     this.#materialParams.backBaseColor.value.set(color);
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Surface opacity in [0, 1]; shared by the front and back sides. */
@@ -371,19 +371,19 @@ export class BasicRenderer extends RendererBase {
     const clampedOpacity = Math.max(0, Math.min(opacity, 1));
     this.#materialParams.alpha.value = clampedOpacity;
     this.#materialParams.backAlpha.value = clampedOpacity;
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Set the scene background color (linear working space). */
   setBackgroundColor(color: Color) {
     super.setBackgroundColor(color);
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Set the background opacity in [0, 1]; independent of the color. */
   setBackgroundOpacity(opacity: number) {
     super.setBackgroundOpacity(opacity);
-    this.#requestRender();
+    this.requestRender();
   }
 
   // --- view -----------------------------------------------------------------
@@ -395,7 +395,7 @@ export class BasicRenderer extends RendererBase {
 
   setZoom(zoom: number): void {
     this.#zoomU.value = Math.max(1e-4, zoom);
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Surface rotation (a three.js `Quaternion`; the returned value is a clone). */
@@ -419,7 +419,7 @@ export class BasicRenderer extends RendererBase {
     camera.up.copy(new Vector3(0, 1, 0).applyQuaternion(camQ));
     camera.lookAt(0, 0, 0);
     this.#controls.update();
-    this.#requestRender();
+    this.requestRender();
   }
 
   // --- sizing ---------------------------------------------------------------
@@ -439,7 +439,7 @@ export class BasicRenderer extends RendererBase {
     // mouse-rotation math) at construction/handleResize; refresh them whenever
     // the size changes, otherwise it was built against a zero-size container.
     this.#controls.handleResize();
-    this.#requestRender();
+    this.requestRender();
   }
 
   /** Camera vertical field of view in degrees in `[0, 180)`; 0 means orthographic. */
@@ -473,7 +473,7 @@ export class BasicRenderer extends RendererBase {
     }
     this.#applyProjection();
     this.#applyFit();
-    this.#requestRender();
+    this.requestRender();
   }
 
   // --- capture --------------------------------------------------------------
@@ -505,7 +505,7 @@ export class BasicRenderer extends RendererBase {
 
   // --- internals ------------------------------------------------------------
 
-  #tick = (): void => {
+  #onFrame = (): void => {
     this.#controls.update();
     // Fold TrackballControls' dolly/zoom into the surface-zoom uniform and
     // restore the fitted camera, so the clip sphere keeps filling the viewport.
@@ -519,7 +519,7 @@ export class BasicRenderer extends RendererBase {
         );
         camera.zoom = 1;
         camera.updateProjectionMatrix();
-        this.#needsRender = true;
+        this.requestRender();
       }
     } else {
       const distance = camera.position.length();
@@ -529,16 +529,9 @@ export class BasicRenderer extends RendererBase {
           Math.max(0.02, this.#zoomU.value * (this.#fitDistance / distance)),
         );
         camera.position.setLength(this.#fitDistance);
-        this.#needsRender = true;
+        this.requestRender();
       }
     }
-    if (!this.#needsRender || this.disposed) return;
-    this.renderFrame();
-    this.#needsRender = false;
-  };
-
-  #requestRender = (): void => {
-    this.#needsRender = true;
   };
 
   #viewportAspect(): number {
@@ -615,7 +608,7 @@ export class BasicRenderer extends RendererBase {
     this.#controls = new TrackballControls(camera, this.renderer.domElement);
     this.#controls.target.set(0, 0, 0);
     this.#controls.noPan = true;
-    this.#controls.addEventListener("change", this.#requestRender);
+    this.#controls.addEventListener("change", this.requestRender);
     this.setRotation(rotation);
     this.#controls.handleResize();
   }

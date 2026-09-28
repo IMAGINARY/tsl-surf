@@ -185,14 +185,11 @@ const panel = new ParameterPanel(paramsEl, (name, value) => {
 });
 
 // --- on-demand rendering ---
-// The animation loop stays installed (TrackballControls damping needs a
-// per-frame `controls.update()`), but `renderer.render()` only runs when the
-// dirty flag is set. `requestRender()` is a function declaration so every
-// invalidation site can call it regardless of definition order.
-let needsRender = true; // first loop frame renders
-function requestRender(): void {
-  needsRender = true;
-}
+// The animation loop lives on the renderer (RendererBase). `requestRender()`
+// marks a frame dirty; the loop renders once on the next tick even when idle.
+// This file's UI wiring runs before the renderer exists, so the binding starts
+// as a no-op and is re-pointed at the renderer right after bootstrap.
+let requestRender: () => void = () => {};
 
 // Fullscreen toggle reference (may be created later). Declared early so helper
 // functions below can reference it without TDZ errors.
@@ -643,6 +640,8 @@ const screen = await ScreenRenderer.createScreenRenderer(
   placeholder,
   surfaceSpecs[activeIndex].material,
 );
+// Point the dirty-flag helper at the renderer now that it exists.
+requestRender = () => screen.requestRender();
 
 // Default parameter values that a preset would normally apply (main.ts only
 // writes them on preset change; bootstrap sets them here).
@@ -997,23 +996,21 @@ if (capSSAAInput) {
   capSSAAVal.textContent = capSSAAText();
 }
 
-// The animation loop stays installed so `controls.update()` runs every tick
-// (TrackballControls has no damping without it — the easing state only
-// advances inside update()). The expensive part, `renderPipeline.render()`, is
-// gated on the dirty flag: idle ticks are a few vector ops and zero GPU work.
-// stats.begin()/end() bracket only real renders, so the FPS meter honestly
-// drops toward 0 at idle.
-// The benchmark checkbox bypasses the flag: every tick renders, and the FPS
-// meter reads the true sustained frame rate.
-screen.renderer.setAnimationLoop(() => {
+// The renderer owns the animation loop. `onTick` runs every tick so
+// `controls.update()` keeps advancing TrackballControls damping (the easing
+// state only moves inside update()); the expensive `renderPipeline.render()`
+// runs only when the dirty flag is set, so idle ticks are a few vector ops and
+// zero GPU work. stats.begin()/end() bracket only real renders, so the FPS
+// meter honestly drops toward 0 at idle. The benchmark checkbox forces a
+// render every tick by re-requesting, so the meter reads the true sustained
+// frame rate.
+screen.onTick = () => {
   controls.update();
-
-  if (!needsRender && !benchmarkInput.checked) return;
-
-  stats.begin();
-  screen.renderPipeline.render();
+  if (benchmarkInput.checked) requestRender();
+};
+screen.onBeforeRender = () => stats.begin();
+screen.onAfterRender = () => {
   stats.end();
   document.documentElement.dataset.status = "rendered";
-
-  needsRender = false;
-});
+};
+screen.startRenderLoop();

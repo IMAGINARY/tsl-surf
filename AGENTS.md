@@ -287,8 +287,11 @@ normal needs it) → `compile-tsl.ts` (emit TSL). Then add CPU cases to
 
 - **Rendering is on-demand and goes through the AA RenderPipeline.**
   `renderPipeline.render()` (`screen.renderPipeline`, built in
-  `src/renderer.ts`) only runs when the `needsRender` dirty flag is set
-  (`requestRender()` in `src/main.ts`). Never call `renderer.render(scene,
+  `src/renderer.ts`) only runs when the `RendererBase` dirty flag is set
+  (`requestRender()`). The loop itself lives on `RendererBase`:
+  `startRenderLoop()` installs it, `stopRenderLoop()` removes it, and the
+  public `onTick`/`onBeforeRender`/`onAfterRender` hooks let the app inject
+  per-frame and per-render work. Never call `renderer.render(scene,
 camera)` for on-screen output — the pipeline owns the final quad pass; a
   direct renderer call bypasses AA and double-applies tone mapping state.
   The UI dropdown (`#antialias`) offers three AA modes, one output chain
@@ -316,18 +319,20 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `SSAAPassNode`'s internal 1×→4× depth `copyTextureToTexture` (WebGPU
   validation error). Overlays/markers get AA'd by the pipeline anyway. Do
   not re-enable it.
-  The animation loop stays installed solely so `controls.update()` runs every
-  tick — TrackballControls damping advances only inside `update()`, so
-  removing the
-  loop would freeze the camera mid-glide. Idle ticks cost a few vector ops and
-  zero GPU. **Every new site that mutates visible state (uniforms, scene
-  visibility, camera, gizmo) must call `requestRender()` or the canvas goes
-  stale.** `stats.begin()/end()` bracket only real renders, so the FPS meter
-  reads ~0 at idle. The `benchmark` checkbox in the UI bypasses the flag
-  for benchmarking (sustained frame-rate measurement) and shows the FPS
-  meter. The gizmo hover
-  highlight dispatches no event, so a `pointermove` listener requests renders
-  while manipulate-lights mode is on.
+  The animation loop lives on `RendererBase` (`startRenderLoop` /
+  `stopRenderLoop`); `requestRender()` sets the dirty flag. `onTick` runs every
+  tick regardless of the flag, so `controls.update()` keeps advancing
+  TrackballControls damping (which only moves inside `update()`); the pipeline
+  renders only when dirty, so idle ticks cost a few vector ops and zero GPU.
+  **Every new site that mutates visible state (uniforms, scene visibility,
+  camera, gizmo) must call `requestRender()` or the canvas goes stale.**
+  `onBeforeRender`/`onAfterRender` bracket only real renders (the app uses them
+  for `stats.begin()/end()` and the `rendered` status), so the FPS meter reads
+  ~0 at idle. The `benchmark` checkbox forces a frame each tick by
+  re-requesting. The gizmo hover highlight dispatches no event, so a
+  `pointermove` listener requests renders while manipulate-lights mode is on.
+  `BasicRenderer` assigns `onTick` to its zoom-fold hook; the app assigns it
+  in `main.ts` (which owns `TrackballControls` and `stats`).
 - Types come from `@types/three` (devDependency, pinned `~0.185.x` to match
   the `three` runtime version). TSL nodes are phantom-typed: `Node<"float">`,
   `Node<"vec3">`, etc. (`three/src/nodes/core/Node.js` — `Node` is not
