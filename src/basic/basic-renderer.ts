@@ -165,7 +165,7 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
   ),
   opacity: 1,
   bgColor: new Color("white"),
-  bgOpacity: 1,
+  bgOpacity: 0,
   fov: 0,
   zoom: 0.66,
   rotation: new Quaternion(
