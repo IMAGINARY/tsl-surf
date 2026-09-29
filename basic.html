@@ -22,8 +22,12 @@
         left: 12px;
         z-index: 10;
         width: min(560px, calc(100vw - 24px));
+        max-height: calc(100vh - 24px);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
         box-sizing: border-box;
-        padding: 10px 34px 10px 12px;
+        padding: 10px 0 10px 12px;
         border-radius: 8px;
         background: rgba(255, 255, 255, 0.92);
         box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
@@ -33,6 +37,24 @@
           Menlo,
           monospace;
         color: #1a1a1a;
+      }
+      #panel-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding-right: 34px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-gutter: stable;
+      }
+      #panel-scroll::-webkit-scrollbar {
+        width: 10px;
+      }
+      #panel-scroll::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.22);
+        border-radius: 5px;
+      }
+      #panel-scroll::-webkit-scrollbar-track {
+        background: transparent;
       }
       #panel label {
         display: block;
@@ -226,7 +248,7 @@
         background: #fafafa;
       }
 
-      #panel details {
+      #panel-scroll > details:not(:first-child) {
         margin-top: 10px;
       }
       #panel summary {
@@ -310,159 +332,166 @@
       >
         ×
       </button>
-      <details open>
-        <summary>
-          Surface equation — F(x, y, z) = 0<span class="equation-status-wrap">
-            <button
-              id="equation-status"
-              type="button"
-              aria-label="equation error — click for details"
-              aria-haspopup="true"
-              aria-expanded="false"
-              hidden
-            >
-              ⓘ
-            </button>
-            <div
-              id="equation-error"
-              class="equation-error-popup"
-              role="tooltip"
-              hidden
-            ></div>
-          </span>
-        </summary>
-        <div class="equation-editor">
-          <div class="equation-highlight" aria-hidden="true"></div>
+      <div id="panel-scroll">
+        <details open>
+          <summary>
+            Surface equation — F(x, y, z) = 0<span class="equation-status-wrap">
+              <button
+                id="equation-status"
+                type="button"
+                aria-label="equation error — click for details"
+                aria-haspopup="true"
+                aria-expanded="false"
+                hidden
+              >
+                ⓘ
+              </button>
+              <div
+                id="equation-error"
+                class="equation-error-popup"
+                role="tooltip"
+                hidden
+              ></div>
+            </span>
+          </summary>
+          <div class="equation-editor">
+            <div class="equation-highlight" aria-hidden="true"></div>
+            <textarea
+              id="equation"
+              rows="2"
+              spellcheck="false"
+              autocomplete="off"
+            ></textarea>
+          </div>
+        </details>
+
+        <details open>
+          <summary>Surface parameters</summary>
+          <div id="params"></div>
+        </details>
+
+        <details open>
+          <summary>Scene parameters</summary>
+          <div class="field">
+            <span class="field-head">
+              <span>scale factor</span>
+              <span class="field-value" id="scale-val"></span>
+            </span>
+            <input id="scale" type="range" min="0" max="1" step="0.001" />
+          </div>
+          <div class="field">
+            <span class="field-head">
+              <span>field of view</span>
+              <span class="field-value" id="fov-val"></span>
+            </span>
+            <input id="fov" type="range" min="0" max="179" step="1" />
+          </div>
+        </details>
+
+        <details open>
+          <summary>Colors</summary>
+          <div class="field-grid">
+            <span class="field-label">positive side</span>
+            <span class="field-label">negative side</span>
+            <span class="field-head">
+              <span>opacity</span>
+              <span class="field-value" id="opacity-val"></span>
+            </span>
+
+            <input id="positive-color" type="color" title="positive side" />
+            <input id="negative-color" type="color" title="negative side" />
+            <input
+              id="opacity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              title="opacity"
+            />
+
+            <span class="field-label span2">background</span>
+            <span class="field-head">
+              <span>opacity</span>
+              <span class="field-value" id="bg-opacity-val"></span>
+            </span>
+
+            <input
+              id="bg-color"
+              type="color"
+              title="background"
+              class="span2"
+            />
+            <input
+              id="bg-opacity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              title="opacity"
+            />
+          </div>
+        </details>
+
+        <details>
+          <summary>Image</summary>
+          <div class="field-grid">
+            <span class="field-label">size (px)</span>
+            <span class="field-label">format</span>
+            <span class="field-head">
+              <span>quality</span>
+              <span class="field-value" id="capture-quality-val"></span>
+            </span>
+
+            <input id="capture-size" type="number" min="1" value="2048" />
+            <select id="capture-format"></select>
+            <input
+              id="capture-quality"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="1.00"
+              title="quality"
+            />
+          </div>
+          <div class="row">
+            <button id="capture" type="button">capture</button>
+          </div>
+        </details>
+
+        <details>
+          <summary>Import</summary>
+          <div class="row">
+            <button id="state-import" type="button">from file</button>
+            <button id="state-parse" type="button">from editor</button>
+          </div>
           <textarea
-            id="equation"
-            rows="2"
+            id="state-import-text"
+            class="state-text"
             spellcheck="false"
             autocomplete="off"
           ></textarea>
-        </div>
-      </details>
-
-      <details open>
-        <summary>Surface parameters</summary>
-        <div id="params"></div>
-      </details>
-
-      <details open>
-        <summary>Scene parameters</summary>
-        <div class="field">
-          <span class="field-head">
-            <span>scale factor</span>
-            <span class="field-value" id="scale-val"></span>
-          </span>
-          <input id="scale" type="range" min="0" max="1" step="0.001" />
-        </div>
-        <div class="field">
-          <span class="field-head">
-            <span>field of view</span>
-            <span class="field-value" id="fov-val"></span>
-          </span>
-          <input id="fov" type="range" min="0" max="179" step="1" />
-        </div>
-      </details>
-
-      <details open>
-        <summary>Colors</summary>
-        <div class="field-grid">
-          <span class="field-label">positive side</span>
-          <span class="field-label">negative side</span>
-          <span class="field-head">
-            <span>opacity</span>
-            <span class="field-value" id="opacity-val"></span>
-          </span>
-
-          <input id="positive-color" type="color" title="positive side" />
-          <input id="negative-color" type="color" title="negative side" />
           <input
-            id="opacity"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            title="opacity"
+            id="state-file"
+            type="file"
+            accept="application/json,.json"
+            hidden
           />
+        </details>
 
-          <span class="field-label span2">background</span>
-          <span class="field-head">
-            <span>opacity</span>
-            <span class="field-value" id="bg-opacity-val"></span>
-          </span>
-
-          <input id="bg-color" type="color" title="background" class="span2" />
-          <input
-            id="bg-opacity"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            title="opacity"
-          />
-        </div>
-      </details>
-
-      <details>
-        <summary>Image</summary>
-        <div class="field-grid">
-          <span class="field-label">size (px)</span>
-          <span class="field-label">format</span>
-          <span class="field-head">
-            <span>quality</span>
-            <span class="field-value" id="capture-quality-val"></span>
-          </span>
-
-          <input id="capture-size" type="number" min="1" value="2048" />
-          <select id="capture-format"></select>
-          <input
-            id="capture-quality"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value="1.00"
-            title="quality"
-          />
-        </div>
-        <div class="row">
-          <button id="capture" type="button">capture</button>
-        </div>
-      </details>
-
-      <details>
-        <summary>Import</summary>
-        <div class="row">
-          <button id="state-import" type="button">from file</button>
-          <button id="state-parse" type="button">from editor</button>
-        </div>
-        <textarea
-          id="state-import-text"
-          class="state-text"
-          spellcheck="false"
-          autocomplete="off"
-        ></textarea>
-        <input
-          id="state-file"
-          type="file"
-          accept="application/json,.json"
-          hidden
-        />
-      </details>
-
-      <details>
-        <summary>Export</summary>
-        <div class="row">
-          <button id="state-export" type="button">to file</button>
-        </div>
-        <textarea
-          id="state-export-text"
-          class="state-text"
-          spellcheck="false"
-          readonly
-        ></textarea>
-      </details>
+        <details>
+          <summary>Export</summary>
+          <div class="row">
+            <button id="state-export" type="button">to file</button>
+          </div>
+          <textarea
+            id="state-export-text"
+            class="state-text"
+            spellcheck="false"
+            readonly
+          ></textarea>
+        </details>
+      </div>
     </div>
     <button
       id="panel-open"
