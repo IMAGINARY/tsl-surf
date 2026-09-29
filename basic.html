@@ -133,20 +133,39 @@
         min-width: 84px;
       }
       input[type="color"] {
-        width: 44px;
+        width: 100%;
         height: 24px;
         padding: 0;
         border: 1px solid #bbb;
         border-radius: 4px;
         background: none;
       }
+      .colors-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px 8px;
+        align-items: center;
+        margin-top: 6px;
+      }
+      .colors-grid .field-label {
+        color: #555;
+      }
+      .colors-grid .span2 {
+        grid-column: span 2;
+      }
+      .field-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        color: #555;
+      }
+      .field-value {
+        color: #555;
+        font-variant-numeric: tabular-nums;
+      }
       input[type="range"] {
         flex: 1;
-      }
-      #opacity-val {
-        min-width: 3em;
-        text-align: right;
-        color: #555;
       }
       .param-val {
         min-width: 3em;
@@ -311,27 +330,45 @@
 
       <details open>
         <summary>Colors</summary>
-        <div class="row">
-          <label for="positive-color">positive color</label>
-          <input id="positive-color" type="color" />
-        </div>
-        <div class="row">
-          <label for="negative-color">negative color</label>
-          <input id="negative-color" type="color" />
-        </div>
-        <div class="row">
-          <label for="opacity">opacity</label>
-          <input id="opacity" type="range" min="0" max="1" step="0.01" />
-          <span id="opacity-val"></span>
-        </div>
-        <div class="row">
-          <label for="bg-color">bg color</label>
-          <input id="bg-color" type="color" />
-        </div>
-        <div class="row">
-          <label for="bg-opacity">bg opacity</label>
-          <input id="bg-opacity" type="range" min="0" max="1" step="0.01" />
-          <span id="bg-opacity-val"></span>
+        <div class="colors-grid">
+          <span class="field-label">positive color</span>
+          <span class="field-label">negative color</span>
+          <span class="field-head">
+            <span>opacity</span>
+            <span class="field-value" id="opacity-val"></span>
+          </span>
+
+          <input id="positive-color" type="color" title="positive color" />
+          <input id="negative-color" type="color" title="negative color" />
+          <input
+            id="opacity"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            title="opacity"
+          />
+
+          <span class="field-label span2">background color</span>
+          <span class="field-head">
+            <span>background opacity</span>
+            <span class="field-value" id="bg-opacity-val"></span>
+          </span>
+
+          <input
+            id="bg-color"
+            type="color"
+            title="background color"
+            class="span2"
+          />
+          <input
+            id="bg-opacity"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            title="background opacity"
+          />
         </div>
       </details>
 
