@@ -328,11 +328,9 @@ function syncColorInputs(): void {
   bgColorInput.value = colorToCss(renderer.getBackgroundColor());
   const opacity = renderer.getOpacity();
   opacityInput.value = String(opacity);
-  opacityInput.title = `opacity ${opacity.toFixed(2)}`;
   opacityVal.textContent = opacity.toFixed(2);
   const bgOpacity = renderer.getBackgroundOpacity();
   bgOpacityInput.value = String(bgOpacity);
-  bgOpacityInput.title = `background opacity ${bgOpacity.toFixed(2)}`;
   bgOpacityVal.textContent = bgOpacity.toFixed(2);
 }
 syncColorInputs();
@@ -345,7 +343,6 @@ negativeColorInput.addEventListener("input", () =>
 );
 opacityInput.addEventListener("input", () => {
   const opacity = Number(opacityInput.value);
-  opacityInput.title = `opacity ${opacity.toFixed(2)}`;
   opacityVal.textContent = opacity.toFixed(2);
   renderer.setOpacity(opacity);
 });
@@ -355,7 +352,6 @@ bgColorInput.addEventListener("input", () => {
 });
 bgOpacityInput.addEventListener("input", () => {
   const opacity = Number(bgOpacityInput.value);
-  bgOpacityInput.title = `background opacity ${opacity.toFixed(2)}`;
   bgOpacityVal.textContent = opacity.toFixed(2);
   renderer.setBackgroundOpacity(opacity);
 });
