@@ -219,10 +219,6 @@
       #panel details {
         margin-top: 10px;
       }
-      #panel details + details {
-        padding-top: 8px;
-        border-top: 1px solid #e4e4e4;
-      }
       #panel summary {
         position: relative;
         display: flex;
@@ -246,6 +242,13 @@
       }
       #panel details[open] > summary::before {
         content: "▾";
+      }
+      #panel summary::after {
+        content: "";
+        flex: 1 1 auto;
+        align-self: center;
+        margin-left: 4px;
+        border-top: 1px solid #e4e4e4;
       }
       #panel details > summary + * {
         margin-top: 4px;
