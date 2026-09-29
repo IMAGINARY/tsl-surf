@@ -62,24 +62,27 @@ function syncParameterSliders(names: string[]): void {
   const values = renderer.getParameters();
   paramsEl.replaceChildren();
   for (const name of names) {
-    const row = document.createElement("div");
-    row.className = "row";
+    const field = document.createElement("div");
+    field.className = "field";
 
-    const label = document.createElement("label");
+    const head = document.createElement("span");
+    head.className = "field-head";
+
+    const label = document.createElement("span");
     label.textContent = name;
+
+    const value = values[name] ?? 0.5;
+
+    const val = document.createElement("span");
+    val.className = "field-value";
+    val.textContent = value.toFixed(2);
 
     const input = document.createElement("input");
     input.type = "range";
     input.min = "0";
     input.max = "1";
     input.step = "0.01";
-
-    const value = values[name] ?? 0.5;
     input.value = String(Math.min(1, Math.max(0, value)));
-
-    const val = document.createElement("span");
-    val.className = "param-val";
-    val.textContent = value.toFixed(2);
 
     input.addEventListener("input", () => {
       const next = Number(input.value);
@@ -87,8 +90,9 @@ function syncParameterSliders(names: string[]): void {
       renderer.setParameters({ [name]: next });
     });
 
-    row.append(label, input, val);
-    paramsEl.appendChild(row);
+    head.append(label, val);
+    field.append(head, input);
+    paramsEl.appendChild(field);
   }
 }
 
@@ -209,7 +213,9 @@ function showValidation(result: EquationValidationResult): void {
 }
 
 // Clicking ❌ reveals the full error text; ✅ is inert.
-equationStatus.addEventListener("click", () => {
+equationStatus.addEventListener("click", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   if (!lastErrorMessage) return;
   if (equationErrorPopup.hidden) {
     equationErrorPopup.textContent = lastErrorMessage;
@@ -218,6 +224,13 @@ equationStatus.addEventListener("click", () => {
   } else {
     closeErrorPopup();
   }
+});
+
+// The popup lives inside the section `<summary>`; keep clicks on it from
+// toggling the section.
+equationErrorPopup.addEventListener("click", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
 });
 
 document.addEventListener("pointerdown", (e) => {
@@ -354,7 +367,7 @@ const fovVal = document.getElementById("fov-val")!;
 function syncFov(): void {
   const fov = renderer.getCameraFov();
   fovInput.value = String(fov);
-  fovVal.textContent = fov === 0 ? "ortho" : `${fov}°`;
+  fovVal.textContent = `${fov === 0 ? "(orthographic) " : ""}${fov}°`;
 }
 fovInput.addEventListener("input", () => {
   renderer.setCameraFov(Number(fovInput.value));
