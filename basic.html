@@ -16,6 +16,7 @@
         height: 100%;
       }
       #panel {
+        --field-gap: 0.5ex;
         position: fixed;
         top: 12px;
         left: 12px;
@@ -134,7 +135,7 @@
       .field-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 6px 8px;
+        gap: 2px 8px;
         align-items: center;
         margin-top: 6px;
       }
@@ -149,6 +150,7 @@
         justify-content: space-between;
         align-items: baseline;
         gap: 8px;
+        line-height: 1.2;
         color: #555;
       }
       .field-value {
@@ -159,7 +161,15 @@
         margin-top: 6px;
       }
       .field input[type="range"] {
+        display: block;
         width: 100%;
+      }
+      .field + .field {
+        margin-top: var(--field-gap);
+      }
+      .field-grid:has(> .span2) > :nth-child(7),
+      .field-grid:has(> .span2) > :nth-child(8) {
+        margin-top: var(--field-gap);
       }
       input[type="range"] {
         flex: 1;
