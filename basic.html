@@ -140,17 +140,17 @@
         border-radius: 4px;
         background: none;
       }
-      .colors-grid {
+      .field-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 6px 8px;
         align-items: center;
         margin-top: 6px;
       }
-      .colors-grid .field-label {
+      .field-grid .field-label {
         color: #555;
       }
-      .colors-grid .span2 {
+      .field-grid .span2 {
         grid-column: span 2;
       }
       .field-head {
@@ -173,6 +173,7 @@
         color: #555;
       }
       #capture {
+        width: 100%;
         padding: 6px 12px;
         border: 1px solid #888;
         border-radius: 4px;
@@ -330,7 +331,7 @@
 
       <details open>
         <summary>Colors</summary>
-        <div class="colors-grid">
+        <div class="field-grid">
           <span class="field-label">positive color</span>
           <span class="field-label">negative color</span>
           <span class="field-head">
@@ -351,7 +352,7 @@
 
           <span class="field-label span2">background color</span>
           <span class="field-head">
-            <span>background opacity</span>
+            <span>opacity</span>
             <span class="field-value" id="bg-opacity-val"></span>
           </span>
 
@@ -367,23 +368,23 @@
             min="0"
             max="1"
             step="0.01"
-            title="background opacity"
+            title="opacity"
           />
         </div>
       </details>
 
       <details open>
         <summary>Capture</summary>
-        <div class="row">
-          <label for="capture-size">size (px)</label>
+        <div class="field-grid">
+          <span class="field-label">size (px)</span>
+          <span class="field-label">format</span>
+          <span class="field-head">
+            <span>quality</span>
+            <span class="field-value" id="capture-quality-val"></span>
+          </span>
+
           <input id="capture-size" type="number" min="1" value="2048" />
-        </div>
-        <div class="row">
-          <label for="capture-format">format</label>
           <select id="capture-format"></select>
-        </div>
-        <div class="row">
-          <label for="capture-quality">quality</label>
           <input
             id="capture-quality"
             type="range"
@@ -391,8 +392,8 @@
             max="1"
             step="0.01"
             value="1.00"
+            title="quality"
           />
-          <span id="capture-quality-val" class="param-val"></span>
         </div>
         <div class="row">
           <button id="capture" type="button">capture image</button>
