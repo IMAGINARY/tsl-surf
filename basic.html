@@ -194,7 +194,9 @@
         cursor: pointer;
       }
       #state-export,
-      #state-import {
+      #state-import,
+      #state-parse {
+        flex: 1;
         padding: 6px 12px;
         border: 1px solid #888;
         border-radius: 4px;
@@ -202,9 +204,24 @@
         font: inherit;
         cursor: pointer;
       }
-      #state-status {
-        min-width: 0;
-        color: #555;
+      .state-text {
+        display: block;
+        width: 100%;
+        min-height: 3em;
+        max-height: 20em;
+        box-sizing: border-box;
+        margin-top: 6px;
+        padding: 6px 8px;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        font: inherit;
+        line-height: 1.45;
+        white-space: pre;
+        overflow: auto;
+        resize: vertical;
+      }
+      #state-export-text {
+        background: #fafafa;
       }
 
       #panel details {
@@ -401,19 +418,36 @@
       </details>
 
       <details open>
-        <summary>State</summary>
+        <summary>Import</summary>
         <div class="row">
-          <label>state</label>
-          <button id="state-export" type="button">export</button>
-          <button id="state-import" type="button">import</button>
-          <span id="state-status" class="param-val"></span>
-          <input
-            id="state-file"
-            type="file"
-            accept="application/json,.json"
-            hidden
-          />
+          <button id="state-import" type="button">from file</button>
+          <button id="state-parse" type="button">from editor</button>
         </div>
+        <textarea
+          id="state-import-text"
+          class="state-text"
+          spellcheck="false"
+          autocomplete="off"
+        ></textarea>
+        <input
+          id="state-file"
+          type="file"
+          accept="application/json,.json"
+          hidden
+        />
+      </details>
+
+      <details open>
+        <summary>Export</summary>
+        <div class="row">
+          <button id="state-export" type="button">to file</button>
+        </div>
+        <textarea
+          id="state-export-text"
+          class="state-text"
+          spellcheck="false"
+          readonly
+        ></textarea>
       </details>
     </div>
     <button

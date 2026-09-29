@@ -503,7 +503,15 @@ const stateImportButton = document.getElementById(
 const stateFileInput = document.getElementById(
   "state-file",
 ) as HTMLInputElement;
-const stateStatus = document.getElementById("state-status")!;
+const importText = document.getElementById(
+  "state-import-text",
+) as HTMLTextAreaElement;
+const exportText = document.getElementById(
+  "state-export-text",
+) as HTMLTextAreaElement;
+const stateParseButton = document.getElementById(
+  "state-parse",
+) as HTMLButtonElement;
 
 /**
  * Pull every control back into sync with the renderer, used after an import
@@ -532,8 +540,6 @@ stateExportButton.addEventListener("click", () => {
   anchor.download = "tsl-surf.json";
   anchor.click();
   URL.revokeObjectURL(url);
-  stateStatus.textContent = "exported";
-  stateStatus.title = "";
 });
 
 stateImportButton.addEventListener("click", () => stateFileInput.click());
@@ -545,13 +551,32 @@ stateFileInput.addEventListener("change", async () => {
   const result = renderer.import(await file.text());
   if (result.ok) {
     syncFromRenderer();
-    stateStatus.textContent = "imported";
-    stateStatus.title = "";
     document.documentElement.dataset.status = "imported";
   } else {
-    stateStatus.textContent = "import failed";
-    stateStatus.title = result.message;
     document.documentElement.dataset.status = "error: " + result.message;
+    alert(result.message);
+  }
+});
+
+/**
+ * Refresh the export editor with the current state. Re-runs after every real
+ * render, so any state change (slider, equation, camera, import) is reflected.
+ */
+function syncExportText(): void {
+  exportText.readOnly = true;
+  exportText.value = JSON.stringify(JSON.parse(renderer.export()), null, 2);
+}
+syncExportText();
+renderer.on("afterRender", syncExportText);
+
+stateParseButton.addEventListener("click", () => {
+  const result = renderer.import(importText.value);
+  if (result.ok) {
+    syncFromRenderer();
+    document.documentElement.dataset.status = "imported";
+  } else {
+    document.documentElement.dataset.status = "error: " + result.message;
+    alert(result.message);
   }
 });
 
