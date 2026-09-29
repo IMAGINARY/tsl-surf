@@ -1117,7 +1117,7 @@ check(
     backgroundColor: "#ffffff",
     backgroundOpacity: 1,
     fov: 0,
-    zoom: 0.66,
+    scale: 0.66,
     rotation: { w: 1, x: 0, y: 0, z: 0 },
   };
   const schemaFail = (value, reason, name) => {
@@ -1134,7 +1134,7 @@ check(
       ok.state.parameters.a === 0.5 &&
       ok.state.positiveColor === "#b37a75" &&
       ok.state.rotation.w === 1 &&
-      ok.state.zoom === 0.66,
+      ok.state.scale === 0.66,
   );
   check(
     "bstate: round-trips through JSON",
@@ -1177,9 +1177,9 @@ check(
     "bstate: NaN opacity rejected",
   );
   schemaFail(
-    { ...valid, zoom: Infinity },
+    { ...valid, scale: Infinity },
     "schema",
-    "bstate: Infinity zoom rejected",
+    "bstate: Infinity scale rejected",
   );
   schemaFail(
     { ...valid, fov: "0" },

@@ -1,4 +1,4 @@
-import { BasicUI, ZOOM_MAX, ZOOM_MIN, cssToColor, colorToCss } from "./basic";
+import { BasicUI, SCALE_MAX, SCALE_MIN, cssToColor, colorToCss } from "./basic";
 import type {
   EquationValidationResult,
   SetEquationResult,
@@ -375,30 +375,30 @@ fovInput.addEventListener("input", () => {
 });
 syncFov();
 
-// --- zoom (non-linear over [ZOOM_MIN, ZOOM_MAX]) ---------------------------
+// --- scale (non-linear over [SCALE_MIN, SCALE_MAX]) ---------------------------
 // The slider is normalized to [0, 1]; a geometric mapping gives even
 // resolution across the renderer's ~3.4-decade clamp range.
-const zoomInput = document.getElementById("zoom") as HTMLInputElement;
-const zoomVal = document.getElementById("zoom-val")!;
-const ZOOM_LOG_RANGE = Math.log(ZOOM_MAX / ZOOM_MIN);
-function sliderToZoom(t: number): number {
-  return ZOOM_MIN * Math.exp(t * ZOOM_LOG_RANGE);
+const scaleInput = document.getElementById("scale") as HTMLInputElement;
+const scaleVal = document.getElementById("scale-val")!;
+const SCALE_LOG_RANGE = Math.log(SCALE_MAX / SCALE_MIN);
+function sliderToScale(t: number): number {
+  return SCALE_MIN * Math.exp(t * SCALE_LOG_RANGE);
 }
-function zoomToSlider(zoom: number): number {
-  const t = Math.log(zoom / ZOOM_MIN) / ZOOM_LOG_RANGE;
+function scaleToSlider(scale: number): number {
+  const t = Math.log(scale / SCALE_MIN) / SCALE_LOG_RANGE;
   return Math.min(1, Math.max(0, t));
 }
-function syncZoom(): void {
-  const zoom = renderer.getZoom();
-  zoomInput.value = String(zoomToSlider(zoom));
-  zoomVal.textContent = zoom.toFixed(2);
+function syncScale(): void {
+  const scale = renderer.getScale();
+  scaleInput.value = String(scaleToSlider(scale));
+  scaleVal.textContent = scale.toFixed(2);
 }
-zoomInput.addEventListener("input", () => {
-  renderer.setZoom(sliderToZoom(Number(zoomInput.value)));
+scaleInput.addEventListener("input", () => {
+  renderer.setScale(sliderToScale(Number(scaleInput.value)));
 });
-// The renderer emits `zoom` on every change (slider, API, or mouse dolly).
-renderer.on("zoom", syncZoom);
-syncZoom();
+// The renderer emits `scale` on every change (slider, API, or mouse dolly).
+renderer.on("scale", syncScale);
+syncScale();
 
 // --- background -------------------------------------------------------------
 
@@ -542,7 +542,7 @@ function syncFromRenderer(): void {
   syncParameterSliders(Object.keys(renderer.getParameters()));
   syncColorInputs();
   syncFov();
-  syncZoom();
+  syncScale();
 }
 
 stateExportButton.addEventListener("click", () => {

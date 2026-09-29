@@ -36,8 +36,8 @@ export interface BasicRendererStateV1 {
   backgroundOpacity: number;
   /** Camera fov in degrees; 0 selects the orthographic camera. */
   fov: number;
-  /** Surface zoom. */
-  zoom: number;
+  /** Surface scale. */
+  scale: number;
   /** Surface rotation, as quaternion components. */
   rotation: { w: number; x: number; y: number; z: number };
 }
@@ -81,7 +81,7 @@ const COLOR_FIELDS = [
   "negativeColor",
   "backgroundColor",
 ] as const;
-const NUMBER_FIELDS = ["opacity", "backgroundOpacity", "fov", "zoom"] as const;
+const NUMBER_FIELDS = ["opacity", "backgroundOpacity", "fov", "scale"] as const;
 const ROTATION_FIELDS = ["w", "x", "y", "z"] as const;
 
 /**

@@ -96,12 +96,12 @@ const TOLERANCE = 1e-4;
 const INITIAL_DISTANCE = 2;
 
 /**
- * Surface-zoom range. Shared by {@link BasicRenderer.setZoom}, the mouse-dolly
+ * Surface-scale range. Shared by {@link BasicRenderer.setScale}, the mouse-dolly
  * fold in `#onFrame`, and a UI slider (map it non-linearly across this range,
  * e.g. geometrically, so resolution is even over the ~3.4 decades).
  */
-export const ZOOM_MIN = 0.02;
-export const ZOOM_MAX = 50;
+export const SCALE_MIN = 0.02;
+export const SCALE_MAX = 50;
 
 /** Fixed world-space radius of the directional light rig around the proxy. */
 const LIGHT_RADIUS = 2.2;
@@ -142,7 +142,7 @@ export interface BasicRendererOptions {
   bgOpacity: number;
   /** Camera fov in degrees in `[0, 180)`; 0 selects the orthographic camera. */
   fov: number;
-  zoom: number;
+  scale: number;
   rotation: Quaternion;
 }
 
@@ -167,7 +167,7 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
   bgColor: new Color("white"),
   bgOpacity: 0,
   fov: 0,
-  zoom: 0.66,
+  scale: 0.66,
   rotation: new Quaternion(
     0.6704339210541185,
     0.029780515085823554,
@@ -184,12 +184,12 @@ interface BasicRendererDeps {
 
 /**
  * Events emitted by {@link BasicRenderer} in addition to the base
- * {@link RendererEvents}: `zoom` on every zoom change (API or mouse dolly) and
+ * {@link RendererEvents}: `scale` on every scale change (API or mouse dolly) and
  * `rotate` on every surface-rotation change (API or drag/inertia). The event
  * payloads are clones; listeners must not retain the renderer's live objects.
  */
 export type BasicRendererEvents = RendererEvents & {
-  zoom: (zoom: number) => void;
+  scale: (scale: number) => void;
   rotate: (rotation: Quaternion) => void;
 };
 
@@ -222,7 +222,7 @@ export interface ValidatedBasicRendererStateV1 {
   readonly backgroundColor: DeepReadonly<Color>;
   readonly backgroundOpacity: number;
   readonly fov: number;
-  readonly zoom: number;
+  readonly scale: number;
   readonly rotation: DeepReadonly<Quaternion>;
   readonly [validatedStateBrand]: true;
 }
@@ -266,10 +266,10 @@ function clampFov(fov: number): number {
  * builds its own Three.js scene (box proxy + jsurf light rig) through
  * {@link RendererBase} — same ray-tracing parts, stock lighting and AA render
  * pipeline — and adds the single-surface ergonomics: a mutable equation,
- * parameter uniforms, positive/negative colors, surface zoom/rotation, an on-demand
+ * parameter uniforms, positive/negative colors, surface scale/rotation, an on-demand
  * render loop, and image capture.
  *
- * Interaction (rotate / zoom, mouse and touch, with inertia) is delegated to
+ * Interaction (rotate / scale, mouse and touch, with inertia) is delegated to
  * three's pointer-event-based `TrackballControls`, which drives a parentless
  * interaction camera: dragging rotates the proxy geometry (the surface) while
  * the render camera stays fixed, so the world-anchored light rig sweeps across
@@ -279,7 +279,7 @@ function clampFov(fov: number): number {
 export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #controls: TrackballControls;
   readonly #materialParams: MaterialParams;
-  readonly #zoomU: UniformNode<"float", number>;
+  readonly #scaleU: UniformNode<"float", number>;
   readonly #toleranceU: UniformNode<"float", number>;
   #mesh: Mesh<BoxGeometry, MeshBasicNodeMaterial>;
   #lights: DirectionalLight[];
@@ -349,7 +349,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     for (const [name, value] of Object.entries(options.parameters))
       this.#paramValues.set(name, value);
 
-    this.#zoomU = uniform(options.zoom);
+    this.#scaleU = uniform(options.scale);
     this.#toleranceU = uniform(TOLERANCE);
 
     this.#mesh = new Mesh(new BoxGeometry(2, 2, 2));
@@ -377,7 +377,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       this.renderer.domElement,
     );
     this.#controls.target.set(0, 0, 0);
-    // Rotation only: TrackballControls' dolly is folded into the surface-zoom
+    // Rotation only: TrackballControls' dolly is folded into the surface-scale
     // uniform (see #onFrame) so the clip sphere keeps filling the viewport;
     // panning would move the clip sphere off-center. Damping (inertia) is on
     // by default.
@@ -564,14 +564,14 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
 
   // --- view -----------------------------------------------------------------
 
-  /** Surface zoom (evaluates `f(point / zoom)`). */
-  getZoom(): number {
-    return this.#zoomU.value;
+  /** Surface scale (evaluates `f(point / scale)`). */
+  getScale(): number {
+    return this.#scaleU.value;
   }
 
-  setZoom(zoom: number): void {
-    this.#zoomU.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
-    this.emit("zoom", this.#zoomU.value);
+  setScale(scale: number): void {
+    this.#scaleU.value = Math.min(SCALE_MAX, Math.max(SCALE_MIN, scale));
+    this.emit("scale", this.#scaleU.value);
     this.requestRender();
   }
 
@@ -671,7 +671,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
         backgroundColor: this.getBackgroundColor(),
         backgroundOpacity: this.getBackgroundOpacity(),
         fov: this.#fov,
-        zoom: this.getZoom(),
+        scale: this.getScale(),
         rotation: this.getRotation(),
       },
       validatedStateBrand,
@@ -755,8 +755,10 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
             base?.backgroundOpacity ??
             DEFAULT_BASIC_RENDERER_OPTIONS.bgOpacity,
           fov: partial.fov ?? base?.fov ?? DEFAULT_BASIC_RENDERER_OPTIONS.fov,
-          zoom:
-            partial.zoom ?? base?.zoom ?? DEFAULT_BASIC_RENDERER_OPTIONS.zoom,
+          scale:
+            partial.scale ??
+            base?.scale ??
+            DEFAULT_BASIC_RENDERER_OPTIONS.scale,
           rotation,
         },
         validatedStateBrand,
@@ -783,7 +785,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.setOpacity(state.opacity);
     this.setBackgroundColor(state.backgroundColor);
     this.setBackgroundOpacity(state.backgroundOpacity);
-    this.setZoom(state.zoom);
+    this.setScale(state.scale);
 
     // Structural: equation + camera type/fov, one coordinated material rebuild.
     const fov = clampFov(state.fov);
@@ -841,7 +843,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       backgroundColor: colorToCss(state.backgroundColor),
       backgroundOpacity: state.backgroundOpacity,
       fov: state.fov,
-      zoom: state.zoom,
+      scale: state.scale,
       rotation: {
         w: state.rotation.w,
         x: state.rotation.x,
@@ -889,17 +891,20 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
 
   #onFrame = (): void => {
     this.#controls.update();
-    // Fold the interaction camera's dolly into the surface-zoom uniform and
-    // restore its fitted distance, so the render camera never moves for zoom
+    // Fold the interaction camera's dolly into the surface-scale uniform and
+    // restore its fitted distance, so the render camera never moves for scale
     // and the light rig keeps its distance to the surface.
     const distance = this.#controlCamera.position.length();
     if (Math.abs(distance - this.#fitDistance) > 1e-4) {
-      this.#zoomU.value = Math.min(
-        ZOOM_MAX,
-        Math.max(ZOOM_MIN, this.#zoomU.value * (this.#fitDistance / distance)),
+      this.#scaleU.value = Math.min(
+        SCALE_MAX,
+        Math.max(
+          SCALE_MIN,
+          this.#scaleU.value * (this.#fitDistance / distance),
+        ),
       );
       this.#controlCamera.position.setLength(this.#fitDistance);
-      this.emit("zoom", this.#zoomU.value);
+      this.emit("scale", this.#scaleU.value);
       this.requestRender();
     }
   };
@@ -1023,7 +1028,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
         },
       ],
       params: paramNodes,
-      zoom: this.#zoomU,
+      zoom: this.#scaleU,
       sceneLights: this.#lights,
       ambient: this.#ambient,
       tolerance: this.#toleranceU,
