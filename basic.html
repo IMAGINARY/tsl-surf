@@ -65,28 +65,32 @@
         position: relative;
       }
       #equation,
+      .state-text,
       .equation-highlight {
         width: 100%;
         box-sizing: border-box;
         padding: 6px 8px;
         border: 1px solid #bbb;
         border-radius: 4px;
+        background: transparent;
         font: inherit;
         line-height: 1.45;
         white-space: pre-wrap;
         overflow-wrap: break-word;
-        tab-size: 4;
+        tab-size: 2;
         scrollbar-gutter: stable;
+      }
+      #equation,
+      .state-text {
+        min-height: calc(1.45em + 14px);
+        max-height: calc(29em + 14px);
       }
       #equation {
         position: relative;
         z-index: 1;
         display: block;
-        min-height: 2.6em;
-        max-height: 12em;
         overflow-y: auto;
         resize: vertical;
-        background: transparent;
       }
       .equation-highlight {
         position: absolute;
@@ -230,22 +234,12 @@
       }
       .state-text {
         display: block;
-        width: 100%;
-        min-height: 3em;
-        max-height: 20em;
-        box-sizing: border-box;
         margin-top: 6px;
-        padding: 6px 8px;
-        border: 1px solid #bbb;
-        border-radius: 4px;
-        font: inherit;
-        line-height: 1.45;
-        white-space: pre;
         overflow: auto;
         resize: vertical;
       }
       #state-export-text {
-        background: #fafafa;
+        background: rgba(0, 0, 0, 0.04);
       }
 
       #panel-scroll > details:not(:first-child) {
