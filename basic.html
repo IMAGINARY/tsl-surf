@@ -11,26 +11,30 @@
         height: 100%;
         background: #ffffff;
       }
+      body {
+        display: flex;
+        flex-direction: row;
+        overflow: hidden;
+      }
       #app {
-        width: 100%;
+        flex: 1 1 0;
+        min-width: 0;
         height: 100%;
       }
       #panel {
         --field-gap: 0.5ex;
-        position: fixed;
-        top: 12px;
-        left: 12px;
-        z-index: 10;
-        width: min(560px, calc(100vw - 24px));
-        max-height: calc(100vh - 24px);
+        position: relative;
+        order: -1;
+        flex: 0 0 auto;
+        width: var(--panel-width, 560px);
+        height: 100%;
         display: flex;
         flex-direction: column;
         overflow: hidden;
         box-sizing: border-box;
-        padding: 10px 0 10px 12px;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.92);
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+        padding: 1.2em 0;
+        border-right: 1px solid #ddd;
+        background: #ffffff;
         font:
           13px/1.45 ui-monospace,
           SFMono-Regular,
@@ -41,13 +45,31 @@
       #panel-scroll {
         flex: 1 1 auto;
         min-height: 0;
-        padding-right: 34px;
+        padding: 0 1.2em;
         overflow-y: auto;
         overflow-x: hidden;
         scrollbar-gutter: stable;
       }
       #panel[hidden] {
         display: none;
+      }
+      #panel-resize {
+        position: fixed;
+        top: 0;
+        left: var(--panel-width, 560px);
+        z-index: 5;
+        width: 6px;
+        height: 100%;
+        cursor: col-resize;
+        touch-action: none;
+      }
+      #panel-resize:hover,
+      body.panel-resizing #panel-resize {
+        background: rgba(0, 0, 0, 0.12);
+      }
+      body.panel-resizing {
+        user-select: none;
+        cursor: col-resize;
       }
       #panel-scroll::-webkit-scrollbar {
         width: 10px;
@@ -221,6 +243,9 @@
         opacity: 0.5;
         cursor: default;
       }
+      #capture-size {
+        min-width: 6ex;
+      }
       #capture-format {
         padding: 5px 8px;
         border: 1px solid #888;
@@ -288,52 +313,48 @@
         margin-top: 4px;
       }
 
+      #panel-open,
       #panel-close {
-        position: absolute;
-        top: 6px;
-        right: 6px;
-        width: 22px;
-        height: 22px;
-        padding: 0;
-        border: none;
-        border-radius: 4px;
-        background: none;
-        color: #666;
-        font: 15px/1 inherit;
-        cursor: pointer;
-      }
-      #panel-close:hover {
-        background: rgba(0, 0, 0, 0.08);
-      }
-      #panel-open {
         position: fixed;
-        top: 12px;
-        left: 12px;
-        z-index: 10;
-        width: 34px;
-        height: 34px;
+        top: 8px;
+        z-index: 11;
+        width: 28px;
+        height: 28px;
         padding: 0;
         border: 1px solid #bbb;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.92);
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+        border-radius: 6px;
+        background: #ffffff;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         color: #333;
-        font: 18px/1 inherit;
+        font: 16px/1 inherit;
         cursor: pointer;
+      }
+      #panel-open {
+        left: 12px;
+      }
+      #panel-close {
+        left: calc(var(--panel-width, 560px) + 10px);
+      }
+      #panel-open:hover,
+      #panel-close:hover {
+        background: #f0f0f0;
+      }
+      #panel-open:active,
+      #panel-close:active {
+        background: #e0e0e0;
       }
     </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="panel">
-      <button
-        id="panel-close"
-        type="button"
-        aria-label="close panel"
-        title="close"
-      >
-        ×
-      </button>
+      <div
+        id="panel-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="resize controls"
+        title="drag to resize"
+      ></div>
       <div id="panel-scroll">
         <details open>
           <summary>
@@ -475,6 +496,14 @@
         </details>
       </div>
     </div>
+    <button
+      id="panel-close"
+      type="button"
+      aria-label="close panel"
+      title="close"
+    >
+      ←
+    </button>
     <button
       id="panel-open"
       type="button"

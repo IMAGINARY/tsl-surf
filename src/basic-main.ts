@@ -36,17 +36,70 @@ const equationEditor = equationInput.closest(".equation-editor")!;
 const equationErrorPopup = document.getElementById("equation-error")!;
 const paramsEl = document.getElementById("params")!;
 
-// Panel collapse/expand: close hides it and reveals the ✎ button.
+// Panel sidebar: close hides it (renderer reflows to fill) and reveals the ✎
+// button; the sidebar is user-resizable via its inner edge handle.
+const MIN_PANEL_WIDTH = 450;
+const MIN_RENDERER_WIDTH = 120;
+const PANEL_MAX_WIDTH = 1600;
+
 const panelEl = document.getElementById("panel")!;
 const panelClose = document.getElementById("panel-close") as HTMLButtonElement;
 const panelOpen = document.getElementById("panel-open") as HTMLButtonElement;
+const panelResize = document.getElementById("panel-resize")!;
+
+/** Widest the sidebar may grow, always leaving the renderer a sliver. */
+function maxPanelWidth(): number {
+  return Math.max(
+    MIN_PANEL_WIDTH,
+    Math.min(window.innerWidth - MIN_RENDERER_WIDTH, PANEL_MAX_WIDTH),
+  );
+}
+
+/** Clamp and apply a sidebar width in CSS pixels. */
+function setPanelWidth(width: number): void {
+  const max = maxPanelWidth();
+  const clamped = Math.min(max, Math.max(MIN_PANEL_WIDTH, width));
+  // The sidebar width is a CSS variable so the floating close button (fixed
+  // just outside the panel) tracks it.
+  document.documentElement.style.setProperty(
+    "--panel-width",
+    `${Math.round(clamped)}px`,
+  );
+}
+
 panelClose.addEventListener("click", () => {
   panelEl.hidden = true;
+  panelClose.hidden = true;
   panelOpen.hidden = false;
+  panelOpen.setAttribute("aria-expanded", "false");
 });
 panelOpen.addEventListener("click", () => {
   panelEl.hidden = false;
+  panelClose.hidden = false;
   panelOpen.hidden = true;
+  panelOpen.setAttribute("aria-expanded", "true");
+});
+
+panelResize.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  panelResize.setPointerCapture(e.pointerId);
+  document.body.classList.add("panel-resizing");
+});
+panelResize.addEventListener("pointermove", (e) => {
+  if (!panelResize.hasPointerCapture(e.pointerId)) return;
+  setPanelWidth(e.clientX - panelEl.getBoundingClientRect().left);
+});
+function endPanelResize(e: PointerEvent): void {
+  if (panelResize.hasPointerCapture(e.pointerId))
+    panelResize.releasePointerCapture(e.pointerId);
+  document.body.classList.remove("panel-resizing");
+}
+panelResize.addEventListener("pointerup", endPanelResize);
+panelResize.addEventListener("pointercancel", endPanelResize);
+
+// Re-clamp after a viewport change so the sidebar never overruns the edge.
+window.addEventListener("resize", () => {
+  setPanelWidth(panelEl.getBoundingClientRect().width);
 });
 
 const ui = await BasicUI.createBasicUI();
