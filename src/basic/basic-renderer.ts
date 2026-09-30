@@ -619,6 +619,9 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     // mouse-rotation math) at construction/handleResize; refresh them whenever
     // the size changes, otherwise it was built against a zero-size container.
     this.#controls.handleResize();
+    // renderer.setSize() cleared the drawing buffer. Render a frame
+    // synchronously to fill it. Avoid flicker on resize.
+    this.renderFrame();
     this.requestRender();
   }
 
