@@ -290,15 +290,19 @@ export abstract class RendererBase<
     const prevAA = this.getAntiAliasing();
 
     let restoreShape: (() => void) | null = null;
-    let image: Blob | null = null;
-    let encodeError: Error | null = null;
+    let blobPromise: Promise<Blob> | null = null;
+    let captureError: Error | null = null;
     try {
       restoreShape = this.reshapeForCapture(width, height);
       this.renderer.setDrawingBufferSize(width, height, 1);
       this.setAntiAliasing(aa);
       this.renderFrame();
 
-      image = await new Promise<Blob>((resolve, reject) => {
+      // Kick off the encode but do NOT await it yet: `toBlob` copies the
+      // canvas bitmap synchronously and serializes it in parallel, so the
+      // capture-sized buffer can be restored immediately and the compositor
+      // never paints it (no visible resize flicker).
+      blobPromise = new Promise<Blob>((resolve, reject) => {
         this.renderer.domElement.toBlob(
           (b) =>
             b
@@ -313,11 +317,12 @@ export abstract class RendererBase<
         );
       });
     } catch (e) {
-      encodeError = e instanceof Error ? e : new Error(String(e));
+      captureError = e instanceof Error ? e : new Error(String(e));
     }
 
-    // Restore the pre-capture camera shape, drawing-buffer size and AA. A
-    // failure here is reported on its own and takes precedence: the renderer
+    // Restore the pre-capture camera shape, drawing-buffer size and AA before
+    // yielding (no `await` above), so the user never sees the capture buffer.
+    // A failure here is reported on its own and takes precedence: the renderer
     // is left in the capture state and the caller may need to recover.
     let restoreError: Error | null = null;
     try {
@@ -332,6 +337,17 @@ export abstract class RendererBase<
       this.renderFrame();
     } catch (e) {
       restoreError = e instanceof Error ? e : new Error(String(e));
+    }
+
+    // Only now yield, to encode the already-copied bitmap.
+    let image: Blob | null = null;
+    let encodeError: Error | null = captureError;
+    if (blobPromise) {
+      try {
+        image = await blobPromise;
+      } catch (e) {
+        encodeError = e instanceof Error ? e : new Error(String(e));
+      }
     }
 
     if (restoreError) {
