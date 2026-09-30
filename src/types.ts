@@ -144,3 +144,39 @@ export interface CaptureOptions {
    */
   format: ImageFormatOptions;
 }
+
+/**
+ * Result of `RendererBase.capture`. `ok` discriminates success (the encoded
+ * image blob) from failure, where `error.type` discriminates the failure.
+ */
+export type CaptureResult =
+  { ok: true; image: Blob } | { ok: false; error: CaptureFailure };
+
+/** Why a capture failed; `type` discriminates for the caller. */
+export type CaptureFailure =
+  | { type: "texture-limit"; maxTextureDimension: number; error: Error }
+  | { type: "encode-failed"; error: Error }
+  | { type: "restore-failed"; error: Error };
+
+/** Narrow an unknown value to a {@link CaptureFailure}. */
+export function isCaptureFailure(value: unknown): value is CaptureFailure {
+  if (typeof value !== "object" || value === null) return false;
+  const type = (value as { type?: unknown }).type;
+  return (
+    type === "texture-limit" ||
+    type === "encode-failed" ||
+    type === "restore-failed"
+  );
+}
+
+/** Short, user-facing text for a {@link CaptureFailure}. */
+export function captureFailureMessage(failure: CaptureFailure): string {
+  switch (failure.type) {
+    case "texture-limit":
+      return `the requested size exceeds the GPU limit of ${failure.maxTextureDimension}px; use a smaller size`;
+    case "encode-failed":
+      return "the browser could not encode the image; try a smaller size and/or a different image format";
+    case "restore-failed":
+      return "the capture failed and the view could not be restored; try a smaller size";
+  }
+}

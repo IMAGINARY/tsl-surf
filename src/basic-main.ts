@@ -10,6 +10,8 @@ import {
   ImageFormat,
   supportedImageFormats,
   toImageFormatOptions,
+  captureFailureMessage,
+  type CaptureResult,
 } from "./types";
 
 // Bootstrap errors surface for headless verification / debugging, mirroring
@@ -518,7 +520,7 @@ captureButton.addEventListener("click", async () => {
   captureSizeInput.disabled = true;
   try {
     const size = Number(captureSizeInput.value);
-    const blob = await renderer.capture({
+    const result = await renderer.capture({
       width: size,
       height: size,
       antiAliasing: { mode: AAMode.ssaa, level: 4 },
@@ -527,7 +529,15 @@ captureButton.addEventListener("click", async () => {
         Number(captureQualityInput.value),
       ),
     });
-    const url = URL.createObjectURL(blob);
+    if (!result.ok) {
+      win?.close();
+      console.error("capture failed:", result.error.error);
+      const message = captureFailureMessage(result.error);
+      document.documentElement.dataset.status = "error: " + message;
+      alert(`Image capture failed: ${message} (see console for details).`);
+      return;
+    }
+    const url = URL.createObjectURL(result.image);
     if (win) {
       win.location.href = url;
       win.addEventListener("load", () => URL.revokeObjectURL(url));
@@ -537,8 +547,9 @@ captureButton.addEventListener("click", async () => {
     document.documentElement.dataset.status = "captured";
   } catch (e) {
     win?.close();
-    document.documentElement.dataset.status =
-      "error: " + ((e as Error)?.message ?? String(e));
+    const message = (e as Error)?.message ?? String(e);
+    document.documentElement.dataset.status = "error: " + message;
+    alert(`Image capture failed: ${message}`);
   } finally {
     captureButton.disabled = false;
     captureFormatSelect.disabled = false;
@@ -555,7 +566,7 @@ declare global {
       size?: number,
       mode?: AAMode,
       format?: ImageFormat,
-    ) => Promise<Blob>;
+    ) => Promise<CaptureResult>;
     exportBasic?: () => string;
     importBasic?: (text: string) => StateImportResult;
   }

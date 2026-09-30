@@ -26,7 +26,12 @@ export {
   SSAA_SAMPLE_LEVEL_MAX,
   toSSAALevel,
 } from "./types";
-export type { AAOptions, SSAALevel } from "./types";
+export type {
+  AAOptions,
+  CaptureFailure,
+  CaptureResult,
+  SSAALevel,
+} from "./types";
 
 /** Async deps for {@link ScreenRenderer}: the shared base deps + scene content. */
 export interface ScreenRendererDeps {

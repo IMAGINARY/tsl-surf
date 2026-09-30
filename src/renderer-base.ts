@@ -17,7 +17,12 @@ import { ssaaPass } from "three/addons/tsl/display/SSAAPassNode.js";
 import EventEmitter from "eventemitter3";
 import type TypedEmitter from "typed-emitter";
 import type { EventMap } from "typed-emitter";
-import { AAMode, type AAOptions, type CaptureOptions } from "./types";
+import {
+  AAMode,
+  type AAOptions,
+  type CaptureOptions,
+  type CaptureResult,
+} from "./types";
 
 /**
  * Events emitted by {@link RendererBase}. A plain `type` alias (not an
@@ -250,43 +255,119 @@ export abstract class RendererBase<
   };
 
   /**
-   * Render a capture at the given dimensions and return it as a blob in the
-   * requested format. Subclasses reshape the camera (`reshapeForCapture`).
+   * Render a capture at the given dimensions and return it in the requested
+   * format. Subclasses reshape the camera (`reshapeForCapture`). Never throws:
+   * success and failure are both reported through {@link CaptureResult}. The
+   * renderer state (camera shape, drawing-buffer size, AA) is always restored,
+   * even when setup, rendering or encoding fails.
    */
-  async capture(options: CaptureOptions): Promise<Blob> {
+  async capture(options: CaptureOptions): Promise<CaptureResult> {
     const width = Math.max(1, Math.round(options.width));
     const height = Math.max(1, Math.round(options.height));
     const aa = options.antiAliasing;
     const format = options.format;
+
+    // Reject sizes the GPU cannot allocate before touching any renderer state:
+    // attempting the render would otherwise emit a flood of backend validation
+    // errors (and require restoring the camera/size afterwards).
+    const maxDim = this.#maxTextureDimension();
+    if (maxDim !== null && (width > maxDim || height > maxDim)) {
+      return {
+        ok: false,
+        error: {
+          type: "texture-limit",
+          maxTextureDimension: maxDim,
+          error: new RangeError(
+            `capture size ${width}×${height} exceeds the GPU's maximum texture dimension (${maxDim}px)`,
+          ),
+        },
+      };
+    }
 
     const prevSize = new Vector2();
     this.renderer.getSize(prevSize);
     const prevRatio = this.renderer.getPixelRatio();
     const prevAA = this.getAntiAliasing();
 
-    const restoreShape = this.reshapeForCapture(width, height);
-    this.renderer.setDrawingBufferSize(width, height, 1);
-    this.setAntiAliasing(aa);
-    this.renderFrame();
+    let restoreShape: (() => void) | null = null;
+    let image: Blob | null = null;
+    let encodeError: Error | null = null;
+    try {
+      restoreShape = this.reshapeForCapture(width, height);
+      this.renderer.setDrawingBufferSize(width, height, 1);
+      this.setAntiAliasing(aa);
+      this.renderFrame();
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      this.renderer.domElement.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("capture failed"))),
-        format.type,
-        "quality" in format ? format.quality : undefined,
+      image = await new Promise<Blob>((resolve, reject) => {
+        this.renderer.domElement.toBlob(
+          (b) =>
+            b
+              ? resolve(b)
+              : reject(
+                  new Error(
+                    "capture failed: the browser could not encode the image",
+                  ),
+                ),
+          format.type,
+          "quality" in format ? format.quality : undefined,
+        );
+      });
+    } catch (e) {
+      encodeError = e instanceof Error ? e : new Error(String(e));
+    }
+
+    // Restore the pre-capture camera shape, drawing-buffer size and AA. A
+    // failure here is reported on its own and takes precedence: the renderer
+    // is left in the capture state and the caller may need to recover.
+    let restoreError: Error | null = null;
+    try {
+      restoreShape?.();
+      this.renderer.setDrawingBufferSize(
+        prevSize.width,
+        prevSize.height,
+        prevRatio,
       );
-    });
+      this.setAntiAliasing(prevAA);
+      // Re-render the true view once the capture camera shape is restored.
+      this.renderFrame();
+    } catch (e) {
+      restoreError = e instanceof Error ? e : new Error(String(e));
+    }
 
-    restoreShape();
-    this.renderer.setDrawingBufferSize(
-      prevSize.width,
-      prevSize.height,
-      prevRatio,
-    );
-    this.setAntiAliasing(prevAA);
-    // Re-render the true view once the capture camera shape is restored.
-    this.renderFrame();
-    return blob;
+    if (restoreError) {
+      return {
+        ok: false,
+        error: { type: "restore-failed", error: restoreError },
+      };
+    }
+    if (encodeError || !image) {
+      return {
+        ok: false,
+        error: {
+          type: "encode-failed",
+          error: encodeError ?? new Error("capture failed"),
+        },
+      };
+    }
+    return { ok: true, image };
+  }
+
+  /**
+   * Largest square texture edge the active backend can allocate, or `null`
+   * when it cannot be determined (a backend exposing neither a `GPUDevice` nor
+   * a WebGL context). WebGPU and WebGL expose it differently, so both are
+   * probed structurally — the renderer's own types hide the backend internals.
+   */
+  #maxTextureDimension(): number | null {
+    const backend = this.renderer.backend as {
+      device?: { limits?: { maxTextureDimension2D?: number } };
+      gl?: WebGL2RenderingContext;
+    };
+    const gpu = backend.device?.limits?.maxTextureDimension2D;
+    if (typeof gpu === "number") return gpu;
+    if (backend.gl)
+      return backend.gl.getParameter(backend.gl.MAX_TEXTURE_SIZE) as number;
+    return null;
   }
 
   /** Reshape the camera for a `width`×`height` capture; returns a restore fn. */

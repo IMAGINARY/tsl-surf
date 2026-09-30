@@ -29,7 +29,12 @@ import {
 import { ParameterPanel } from "./ui";
 import { PRESET_GROUPS } from "./presets";
 import type { TSLNode } from "./expression/compile-tsl";
-import { ImageFormat, isAAMode } from "./types";
+import {
+  ImageFormat,
+  isAAMode,
+  isCaptureFailure,
+  captureFailureMessage,
+} from "./types";
 
 // Surface bootstrap errors for headless verification / debugging.
 window.addEventListener("error", (e) => {
@@ -470,6 +475,15 @@ if (_panelToggle && _panelRoot) {
 function showError(err: unknown): void {
   if (!err) {
     errorEl.textContent = "";
+    return;
+  }
+  // Capture failures carry a user-facing summary; the underlying Error is
+  // logged so the alert/message can point the user to the console.
+  if (isCaptureFailure(err)) {
+    console.error("capture failed:", err.error);
+    errorEl.textContent =
+      `capture failed: ${captureFailureMessage(err)} ` +
+      "(see console for details)";
     return;
   }
   // Parse/tokenize errors carry a machine-readable code; prefix it so the UI
@@ -936,14 +950,18 @@ if (showCapButton && downloadCapButton && capWidthInput && capHeightInput) {
       const ssaaLevel = capSSAAInput
         ? toSSAALevel(Number(capSSAAInput.value))
         : SSAA_SAMPLE_LEVEL_CAPTURE;
-      const pngBlob = await screen.capture({
+      const result = await screen.capture({
         width: w,
         height: h,
         antiAliasing: { mode: AAMode.ssaa, level: ssaaLevel },
         format: { type: ImageFormat.png },
       });
-      callback(pngBlob);
-      showError(null);
+      if (result.ok) {
+        callback(result.image);
+        showError(null);
+      } else {
+        showError(result.error);
+      }
     } catch (e) {
       showError(e);
     } finally {
