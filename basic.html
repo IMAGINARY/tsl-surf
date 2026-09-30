@@ -318,7 +318,8 @@
       }
 
       #panel-open,
-      #panel-close {
+      #panel-close,
+      #panel-fullscreen {
         position: fixed;
         top: 8px;
         z-index: 11;
@@ -338,12 +339,21 @@
       #panel-close {
         left: calc(var(--panel-width, 560px) + 10px);
       }
+      #panel-fullscreen {
+        top: 42px;
+        left: calc(var(--panel-width, 560px) + 10px);
+      }
+      body:has(#panel[hidden]) #panel-fullscreen {
+        left: 12px;
+      }
       #panel-open:hover,
-      #panel-close:hover {
+      #panel-close:hover,
+      #panel-fullscreen:hover {
         background: #f0f0f0;
       }
       #panel-open:active,
-      #panel-close:active {
+      #panel-close:active,
+      #panel-fullscreen:active {
         background: #e0e0e0;
       }
     </style>
@@ -517,6 +527,15 @@
       hidden
     >
       ✎
+    </button>
+    <button
+      id="panel-fullscreen"
+      class="panel-shadow"
+      type="button"
+      aria-label="toggle fullscreen"
+      title="fullscreen"
+    >
+      ⛶
     </button>
     <script type="module" src="/src/basic-main.ts"></script>
   </body>

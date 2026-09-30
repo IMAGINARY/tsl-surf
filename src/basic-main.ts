@@ -102,6 +102,26 @@ window.addEventListener("resize", () => {
   setPanelWidth(panelEl.getBoundingClientRect().width);
 });
 
+// Fullscreen toggle: puts the whole document element in fullscreen.
+const fullscreenButton = document.getElementById(
+  "panel-fullscreen",
+) as HTMLButtonElement;
+
+function syncFullscreenButton(): void {
+  const active = document.fullscreenElement === document.documentElement;
+  fullscreenButton.textContent = active ? "⤡" : "⛶";
+  fullscreenButton.title = active ? "exit fullscreen" : "fullscreen";
+  fullscreenButton.setAttribute("aria-pressed", String(active));
+  document.documentElement.dataset.fullscreen = String(active);
+}
+
+fullscreenButton.addEventListener("click", () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen();
+});
+document.addEventListener("fullscreenchange", syncFullscreenButton);
+syncFullscreenButton();
+
 const ui = await BasicUI.createBasicUI();
 app.appendChild(ui.domElement);
 const renderer = ui.renderer;
