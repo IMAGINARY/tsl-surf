@@ -148,18 +148,18 @@ function syncParameterSliders(names: string[]): void {
 
     const val = document.createElement("span");
     val.className = "field-value";
-    val.textContent = value.toFixed(2);
+    val.textContent = value.toFixed(3);
 
     const input = document.createElement("input");
     input.type = "range";
     input.min = "0";
     input.max = "1";
-    input.step = "0.01";
+    input.step = "0.001";
     input.value = String(Math.min(1, Math.max(0, value)));
 
     input.addEventListener("input", () => {
       const next = Number(input.value);
-      val.textContent = next.toFixed(2);
+      val.textContent = next.toFixed(3);
       renderer.setParameters({ [name]: next });
     });
 
@@ -460,7 +460,7 @@ function scaleToSlider(scale: number): number {
 function syncScale(): void {
   const scale = renderer.getScale();
   scaleInput.value = String(scaleToSlider(scale));
-  scaleVal.textContent = scale.toFixed(2);
+  scaleVal.textContent = scale.toFixed(3);
 }
 scaleInput.addEventListener("input", () => {
   renderer.setScale(sliderToScale(Number(scaleInput.value)));
