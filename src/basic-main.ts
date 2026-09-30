@@ -518,6 +518,8 @@ captureButton.addEventListener("click", async () => {
   captureFormatSelect.disabled = true;
   captureQualityInput.disabled = true;
   captureSizeInput.disabled = true;
+  // Dim the rendered surface while the capture is in flight.
+  app.style.filter = "saturate(0.5)";
   try {
     const size = Number(captureSizeInput.value);
     const result = await renderer.capture({
@@ -551,6 +553,7 @@ captureButton.addEventListener("click", async () => {
     document.documentElement.dataset.status = "error: " + message;
     alert(`Image capture failed: ${message}`);
   } finally {
+    app.style.filter = "";
     captureButton.disabled = false;
     captureFormatSelect.disabled = false;
     captureSizeInput.disabled = false;
