@@ -16,6 +16,9 @@
         flex-direction: row;
         overflow: hidden;
       }
+      .panel-shadow {
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+      }
       #app {
         flex: 1 1 0;
         min-width: 0;
@@ -24,6 +27,7 @@
       #panel {
         --field-gap: 0.5ex;
         position: relative;
+        z-index: 1;
         order: -1;
         flex: 0 0 auto;
         width: var(--panel-width, 560px);
@@ -324,7 +328,6 @@
         border: 1px solid #bbb;
         border-radius: 6px;
         background: #ffffff;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         color: #333;
         font: 16px/1 inherit;
         cursor: pointer;
@@ -347,7 +350,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="panel">
+    <div id="panel" class="panel-shadow">
       <div
         id="panel-resize"
         role="separator"
@@ -498,6 +501,7 @@
     </div>
     <button
       id="panel-close"
+      class="panel-shadow"
       type="button"
       aria-label="close panel"
       title="close"
@@ -506,6 +510,7 @@
     </button>
     <button
       id="panel-open"
+      class="panel-shadow"
       type="button"
       aria-label="show panel"
       title="show controls"
