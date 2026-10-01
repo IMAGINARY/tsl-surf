@@ -30,6 +30,7 @@ import {
   BASIC_STATE_VERSION,
   validateBasicStateShape,
 } from "../src/basic/serialize.ts";
+import { paddingViewOffset } from "../src/basic/viewport.ts";
 
 let failed = 0;
 function check(name, cond) {
@@ -1220,6 +1221,124 @@ check(
     positiveColor: "#abc",
   });
   check("bstate: #rgb accepted", shortHex.ok === true);
+}
+
+// --- BasicUI padding -> camera view offset --------------------------------
+{
+  check(
+    "viewport: zero padding -> null",
+    paddingViewOffset(200, 100, { left: 0, right: 0, top: 0, bottom: 0 }) ===
+      null,
+  );
+  check(
+    "viewport: degenerate size -> null",
+    paddingViewOffset(0, 100, { left: 1, right: 0, top: 0, bottom: 0 }) ===
+      null,
+  );
+
+  // three's view-offset mapping (perspective and orthographic share it):
+  // x' = fullWidth*(x+1)/view.width - 2*offsetX/view.width - 1,
+  // y' = 1 - (fullHeight - 2*offsetY)/view.height + y*fullHeight/view.height.
+  const mapX = (o, x, full) =>
+    (full * (x + 1)) / o.width - (2 * o.offsetX) / o.width - 1;
+  const mapY = (o, y, full) =>
+    1 - (full - 2 * o.offsetY) / o.height + (y * full) / o.height;
+  // Slope of the NDC affine: equal x/y slopes = uniform scale = the circle
+  // stays round (a uniform NDC scale is a uniform pixel scale).
+  const slopeX = (o, full) => mapX(o, 0.5, full) - mapX(o, -0.5, full);
+  const slopeY = (o, full) => mapY(o, 0.5, full) - mapY(o, -0.5, full);
+
+  // Symmetric padding on a landscape viewport: s = inner min / viewport min.
+  const s = paddingViewOffset(200, 100, {
+    left: 10,
+    right: 10,
+    top: 10,
+    bottom: 10,
+  });
+  const sc = (100 - 20) / 100; // min(180,80)/min(200,100) = 0.8
+  check("viewport: uniform scale width", approx(s.width, 200 / sc));
+  check("viewport: uniform scale height", approx(s.height, 100 / sc));
+  check("viewport: symmetric centre x", approx(mapX(s, 0, 200), 0));
+  check("viewport: symmetric centre y", approx(mapY(s, 0, 100), 0));
+  check(
+    "viewport: symmetric uniform slope (round)",
+    approx(slopeX(s, 200), slopeY(s, 100), 1e-9) &&
+      approx(slopeX(s, 200), sc, 1e-9),
+  );
+
+  // Asymmetric padding: uniform scale with a shift toward the larger padding.
+  const a = paddingViewOffset(200, 100, {
+    left: 30,
+    right: 10,
+    top: 5,
+    bottom: 15,
+  });
+  const as = 80 / 100; // min(160,80)/min(200,100)
+  const atx = (30 - 10) / 200;
+  const aty = (15 - 5) / 100;
+  check(
+    "viewport: asymmetric uniform slope (round)",
+    approx(slopeX(a, 200), as, 1e-9) && approx(slopeY(a, 100), as, 1e-9),
+  );
+  for (const x of [-1, -0.25, 0, 0.5, 1]) {
+    check(
+      `viewport: asymmetric x affine at ${x}`,
+      approx(mapX(a, x, 200), as * x + atx, 1e-9),
+    );
+  }
+  for (const y of [-1, -0.25, 0, 0.5, 1]) {
+    check(
+      `viewport: asymmetric y affine at ${y}`,
+      approx(mapY(a, y, 100), as * y + aty, 1e-9),
+    );
+  }
+
+  // Square viewport, huge padding on one side: must stay round (this is the
+  // regression — independent x/y scaling stretched it to a 4:1 ellipse).
+  const ext = paddingViewOffset(400, 400, {
+    left: 300,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  });
+  const es = 100 / 400; // min(100,400)/min(400,400)
+  check(
+    "viewport: one-sided padding stays round",
+    approx(slopeX(ext, 400), es, 1e-9) && approx(slopeY(ext, 400), es, 1e-9),
+  );
+  check(
+    "viewport: one-sided padding centred in inner rect",
+    approx(mapX(ext, 0, 400), (300 - 0) / 400, 1e-9) &&
+      approx(mapY(ext, 0, 400), 0),
+  );
+
+  // Extreme non-square viewport with symmetric padding: stays round.
+  const wide = paddingViewOffset(2000, 200, {
+    left: 20,
+    right: 20,
+    top: 20,
+    bottom: 20,
+  });
+  const ws = (200 - 40) / 200; // min(1960,160)/min(2000,200)
+  check(
+    "viewport: extreme aspect stays round",
+    approx(slopeX(wide, 2000), ws, 1e-9) && approx(slopeY(wide, 200), ws, 1e-9),
+  );
+
+  // Padding larger than the viewport clamps to 1px instead of collapsing.
+  const clamped = paddingViewOffset(10, 10, {
+    left: 50,
+    right: 50,
+    top: 50,
+    bottom: 50,
+  });
+  check(
+    "viewport: over-padding clamps to 1px",
+    Number.isFinite(clamped.width) &&
+      Number.isFinite(clamped.height) &&
+      clamped.width > 0 &&
+      clamped.height > 0,
+  );
 }
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);

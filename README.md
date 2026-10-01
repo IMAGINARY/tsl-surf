@@ -90,6 +90,15 @@ ui.renderer.setOpacity(0.8);
 ui.renderer.setBackgroundColor(cssToColor("white"));
 ```
 
+`ui.domElement` is absolutely positioned (`inset: 0`), so the element you
+append it to must establish a positioning context (`position: relative` and
+friends). Set `margin` directly on `ui.domElement` to space it within that
+context, and `padding` to inset the rendered surface inside the element. The
+canvas always fills the whole element (the padding box) regardless of padding;
+padding only moves the surface inward, leaving the renderer background around
+it. Both are read from the computed style every frame, so CSS transitions of
+the padding animate the inset.
+
 The renderer can snapshot and restore its state as versioned JSON:
 
 ```ts

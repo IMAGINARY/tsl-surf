@@ -35,6 +35,7 @@ import {
 import { AAMode } from "../types";
 import { brand } from "../rt/types";
 import { colorToCss, cssToColor } from "./utils";
+import { paddingViewOffset, type Padding } from "./viewport";
 import {
   BASIC_STATE_VERSION,
   validateBasicStateShape,
@@ -301,6 +302,8 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #fov: number;
   #viewportWidth = 1;
   #viewportHeight = 1;
+  /** Surface inset in CSS pixels, sampled from the wrapper's padding. */
+  #padding: Padding = { left: 0, right: 0, top: 0, bottom: 0 };
   /** Camera distance that makes the clip sphere touch the tight viewport axis. */
   #fitDistance = INITIAL_DISTANCE;
 
@@ -389,9 +392,14 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
 
     // The app styles its canvas via CSS; the bare canvas would otherwise take
     // its drawing-buffer size (× devicePixelRatio) as its CSS size and overflow
-    // the container.
+    // the container. Pin it to the padding box of the wrapper (absolute + 100%
+    // — a canvas is a replaced element, so `inset: 0` alone does not stretch
+    // it) so it fills the whole element even when the wrapper has padding (the
+    // padding only insets the surface via `setPadding`, never the canvas).
     const canvas = this.renderer.domElement;
     canvas.style.display = "block";
+    canvas.style.position = "absolute";
+    canvas.style.inset = "0";
     canvas.style.width = "100%";
     canvas.style.height = "100%";
 
@@ -622,6 +630,26 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     // renderer.setSize() cleared the drawing buffer. Render a frame
     // synchronously to fill it. Avoid flicker on resize.
     this.renderFrame();
+    this.requestRender();
+  }
+
+  /**
+   * Inset the rendered surface by `left`/`right`/`top`/`bottom` CSS pixels —
+   * e.g. the computed padding of the {@link BasicUI} wrapper. The canvas still
+   * fills the whole wrapper; only the surface (clip sphere) is scaled into the
+   * inner rectangle, leaving the renderer background around it. Value-level:
+   * no shader rebuild. Idempotent, so a per-frame caller is cheap.
+   */
+  setPadding(left: number, right: number, top: number, bottom: number): void {
+    if (
+      left === this.#padding.left &&
+      right === this.#padding.right &&
+      top === this.#padding.top &&
+      bottom === this.#padding.bottom
+    )
+      return;
+    this.#padding = { left, right, top, bottom };
+    this.#applyPadding();
     this.requestRender();
   }
 
@@ -861,14 +889,18 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   protected reshapeForCapture(width: number, height: number): () => void {
     const prevWidth = this.#viewportWidth;
     const prevHeight = this.#viewportHeight;
+    const prevPadding = this.#padding;
     this.#viewportWidth = Math.max(1, Math.round(width));
     this.#viewportHeight = Math.max(1, Math.round(height));
+    // Captures show the surface filling the frame, never the on-screen inset.
+    this.#padding = { left: 0, right: 0, top: 0, bottom: 0 };
     this.#applyProjection();
     this.#applyFit();
     this.#controls.handleResize();
     return () => {
       this.#viewportWidth = prevWidth;
       this.#viewportHeight = prevHeight;
+      this.#padding = prevPadding;
       this.#applyProjection();
       this.#applyFit();
       this.#controls.handleResize();
@@ -934,7 +966,33 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       camera.bottom = -halfHeight;
       camera.zoom = 1;
     }
+    this.#applyPadding();
     camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Rewrite the projection's NDC mapping to inset the surface by `#padding`
+   * (see {@link paddingViewOffset}). Must be called after the base projection
+   * and before `#applyFit`/`updateProjectionMatrix`, since it derives from the
+   * camera's current frustum.
+   */
+  #applyPadding(): void {
+    const camera = this.getCamera();
+    const view = paddingViewOffset(
+      this.#viewportWidth,
+      this.#viewportHeight,
+      this.#padding,
+    );
+    if (view)
+      camera.setViewOffset(
+        view.fullWidth,
+        view.fullHeight,
+        view.offsetX,
+        view.offsetY,
+        view.width,
+        view.height,
+      );
+    else camera.clearViewOffset();
   }
 
   /** Move the camera so the unit-sphere clip is as large as possible. */
