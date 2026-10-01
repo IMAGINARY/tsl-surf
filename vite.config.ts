@@ -7,6 +7,10 @@ export default defineConfig({
     target: "esnext",
     sourcemap: true,
     rolldownOptions: {
+      input: {
+        index: "index.html",
+        basic: "basic.html",
+      },
       output: {
         codeSplitting: {
           groups: [{ name: "vendor", test: /node_modules/ }],
