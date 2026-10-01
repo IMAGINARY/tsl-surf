@@ -99,10 +99,10 @@ const INITIAL_DISTANCE = 2;
 /**
  * Surface-scale range. Shared by {@link BasicRenderer.setScale}, the mouse-dolly
  * fold in `#onFrame`, and a UI slider (map it non-linearly across this range,
- * e.g. geometrically, so resolution is even over the ~3.4 decades).
+ * e.g. geometrically, so resolution is even over the ~3 decades).
  */
-export const SCALE_MIN = 0.02;
-export const SCALE_MAX = 50;
+export const SCALE_MIN = 0.01;
+export const SCALE_MAX = 10;
 
 /** Fixed world-space radius of the directional light rig around the proxy. */
 const LIGHT_RADIUS = 2.2;

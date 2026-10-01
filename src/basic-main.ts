@@ -131,7 +131,7 @@ const renderer = ui.renderer;
 /**
  * Rebuild the parameter sliders for `names` (on demand, per accepted
  * equation). Values are read from the renderer so they reflect the current
- * surface; each slider ranges over [0, 1].
+ * surface; each slider ranges over [-1, 1].
  */
 function syncParameterSliders(names: string[]): void {
   const values = renderer.getParameters();
@@ -154,10 +154,10 @@ function syncParameterSliders(names: string[]): void {
 
     const input = document.createElement("input");
     input.type = "range";
-    input.min = "0";
+    input.min = "-1";
     input.max = "1";
     input.step = "0.001";
-    input.value = String(Math.min(1, Math.max(0, value)));
+    input.value = String(Math.min(1, Math.max(-1, value)));
 
     input.addEventListener("input", () => {
       const next = Number(input.value);
