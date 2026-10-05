@@ -159,6 +159,17 @@ export abstract class BaseShadingBackend<
     };
     for (const c of channels) layout[c.name] = c.type;
 
+    // Match three's native `positionViewDirection`: a constant `(0,0,1)` for
+    // an orthographic camera, else the per-hit direction to the eye. An
+    // orthographic camera's rays share one view direction, so using
+    // `-viewPoint` here would shift the specular highlight off-center.
+    const isOrthographic =
+      (
+        builder as unknown as {
+          camera?: { isOrthographicCamera?: boolean };
+        }
+      ).camera?.isOrthographicCamera === true;
+
     const shadeFn = Fn(
       (a: Record<string, Node<any>>) => {
         const viewPoint = localPointToView(a.point as Vec3Node);
@@ -167,7 +178,9 @@ export abstract class BaseShadingBackend<
         ).normalize();
 
         normalVar.assign(viewNormal);
-        viewDirVar.assign(viewPoint.negate().normalize());
+        viewDirVar.assign(
+          isOrthographic ? vec3(0, 0, 1) : viewPoint.negate().normalize(),
+        );
         positionVar.assign(viewPoint);
 
         for (const c of channels) c.assign(stock, a[c.name]);
