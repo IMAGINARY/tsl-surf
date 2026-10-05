@@ -10,12 +10,19 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { MeshBasicNodeMaterial } from "three/webgpu";
+import type { Material } from "three";
 import { uniform } from "three/tsl";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
 import { CameraType } from "../rt/types";
-import { MaterialParams } from "../rt/material";
+import { ImplicitSurfaceNodeMaterial } from "../implicit-surface-node-material";
+import {
+  createMaterialPair,
+  createShadingBackend,
+  type ShadingBackend,
+  type SurfaceMaterialPair,
+  type SurfaceMaterialProperties,
+} from "../rt";
 import { NodeType } from "../algorithm/interpolation";
 import type { TSLNode } from "../expression/compile-tsl";
 import { ParseError, ErrorCode } from "../expression/errors";
@@ -26,7 +33,6 @@ import {
 } from "../renderer-base";
 import {
   analyzeSurface,
-  buildSurfaceMaterial,
   isValidatedSurfaceEquation,
   validatedSurfaceEquation,
   type AnalyzedSurface,
@@ -180,7 +186,7 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
 interface BasicRendererDeps {
   options: BasicRendererOptions;
-  materialParams: MaterialParams;
+  material: SurfaceMaterialPair<SurfaceMaterialProperties>;
 }
 
 /**
@@ -279,11 +285,11 @@ function clampFov(fov: number): number {
  */
 export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #controls: TrackballControls;
-  readonly #materialParams: MaterialParams;
+  readonly #material: SurfaceMaterialPair<SurfaceMaterialProperties>;
+  readonly #shading: ShadingBackend<SurfaceMaterialProperties>;
   readonly #scaleU: UniformNode<"float", number>;
   readonly #toleranceU: UniformNode<"float", number>;
-  #mesh: Mesh<BoxGeometry, MeshBasicNodeMaterial>;
-  #lights: DirectionalLight[];
+  #mesh: Mesh<BoxGeometry, Material>;
   #ambient: AmbientLight;
   /**
    * Parentless perspective camera that `TrackballControls` drives. Never
@@ -297,7 +303,9 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   #paramValues = new Map<string, number>();
   #analyzed: AnalyzedSurface;
   #equation: ValidatedSurfaceEquation;
-  #currentMaterial?: MeshBasicNodeMaterial;
+  #currentMaterial?: ImplicitSurfaceNodeMaterial<
+    ShadingBackend<SurfaceMaterialProperties>
+  >;
   #cameraType: CameraType;
   #fov: number;
   #viewportWidth = 1;
@@ -320,15 +328,18 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     const { positiveColor, negativeColor, opacity } = optionsWithDefault;
 
     // The positive side is where F > 0 (front = ∇F side); negative is F < 0.
-    const materialParams = new MaterialParams();
-    materialParams.baseColor.value.set(positiveColor);
-    materialParams.setAlpha(opacity);
-    materialParams.backBaseColor.value.set(negativeColor);
-    materialParams.setBackAlpha(opacity);
+    // The basic UI exposes only color/opacity, but the surface is lit (stock
+    // Standard model) — matching the old MaterialParams path (metalness 0,
+    // roughness ~0.22). An unlit backend would render the surface flat.
+    const material = createMaterialPair("standard");
+    material.front.color.value.set(positiveColor);
+    material.front.opacity.value = opacity;
+    material.back.color.value.set(negativeColor);
+    material.back.opacity.value = opacity;
 
     const deps: BasicRendererDeps = {
       options: optionsWithDefault,
-      materialParams,
+      material,
     };
     return { deps, superDeps };
   }
@@ -336,10 +347,11 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
   protected constructor(deps: BasicRendererDeps, superDeps: RendererBaseDeps) {
     super(superDeps);
 
-    const { options, materialParams } = deps;
+    const { options, material } = deps;
     const { container } = superDeps;
 
-    this.#materialParams = materialParams;
+    this.#material = material;
+    this.#shading = createShadingBackend("standard");
     this.#fov = clampFov(options.fov);
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
@@ -356,10 +368,14 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.#toleranceU = uniform(TOLERANCE);
 
     this.#mesh = new Mesh(new BoxGeometry(2, 2, 2));
+    // No real `normal` attribute on the proxy box: stock lit materials would
+    // add their screen-space specular-AA term, whose derivatives are undefined
+    // inside the non-uniform DFS loop (see renderer.ts / AGENTS.md).
+    this.#mesh.geometry.deleteAttribute("normal");
     this.scene.add(this.#mesh);
 
     // jsurf initial light rig (value-level color/position edits, no rebuild).
-    this.#lights = DIRECTIONAL_LIGHTS.map((spec) => {
+    DIRECTIONAL_LIGHTS.map((spec) => {
       const light = new DirectionalLight(new Color(...spec.color));
       const len = Math.hypot(...spec.dir) || 1;
       light.position.set(
@@ -522,12 +538,12 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
    * is a clone.
    */
   getPositiveColor(): Color {
-    return this.#materialParams.baseColor.value.clone();
+    return this.#material.front.color.value.clone();
   }
 
   /** Set the positive-side (`F > 0`) color; opacity is set via `setOpacity`. */
   setPositiveColor(color: Color): void {
-    this.#materialParams.baseColor.value.set(color);
+    this.#material.front.color.value.set(color);
     this.requestRender();
   }
 
@@ -536,25 +552,25 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
    * is a clone.
    */
   getNegativeColor(): Color {
-    return this.#materialParams.backBaseColor.value.clone();
+    return this.#material.back.color.value.clone();
   }
 
   /** Set the negative-side (`F < 0`) color; opacity is set via `setOpacity`. */
   setNegativeColor(color: Color): void {
-    this.#materialParams.backBaseColor.value.set(color);
+    this.#material.back.color.value.set(color);
     this.requestRender();
   }
 
   /** Surface opacity in [0, 1]; shared by the positive and negative sides. */
   getOpacity(): number {
-    return this.#materialParams.alpha.value;
+    return this.#material.front.opacity.value;
   }
 
   /** Set the surface opacity (clamped to [0, 1]); independent of the colors. */
   setOpacity(opacity: number): void {
     const clampedOpacity = Math.max(0, Math.min(opacity, 1));
-    this.#materialParams.alpha.value = clampedOpacity;
-    this.#materialParams.backAlpha.value = clampedOpacity;
+    this.#material.front.opacity.value = clampedOpacity;
+    this.#material.back.opacity.value = clampedOpacity;
     this.requestRender();
   }
 
@@ -1062,7 +1078,9 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.#currentMaterial = material;
   }
 
-  #buildMaterial(analyzed: AnalyzedSurface): MeshBasicNodeMaterial {
+  #buildMaterial(
+    analyzed: AnalyzedSurface,
+  ): ImplicitSurfaceNodeMaterial<ShadingBackend<SurfaceMaterialProperties>> {
     // Only parameters the expression actually defines are bound; any stale
     // uniform from a previous expression is dropped here.
     const paramNodes: Record<string, TSLNode> = {};
@@ -1076,13 +1094,13 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     }
     this.#paramUniforms = next;
 
-    return buildSurfaceMaterial({
+    return new ImplicitSurfaceNodeMaterial({
       surfaces: [
         {
           ast: analyzed.ast,
           gradAst: analyzed.gradAst,
           defs: analyzed.defs,
-          material: this.#materialParams,
+          material: this.#material,
           enabled: uniform(true),
           degree: analyzed.degree,
           nodeType: NodeType.chebyshev,
@@ -1090,11 +1108,10 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       ],
       params: paramNodes,
       zoom: this.#scaleU,
-      sceneLights: this.#lights,
-      ambient: this.#ambient,
       tolerance: this.#toleranceU,
       maxIterations: MAX_ITERATIONS,
       cameraType: this.#cameraType,
+      shading: this.#shading,
     });
   }
 }

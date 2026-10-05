@@ -1,13 +1,11 @@
 import {
   cameraPosition,
   cameraWorldMatrix,
-  modelWorldMatrix,
-  modelWorldMatrixInverse,
   positionLocal,
   positionView,
+  vec3,
   vec4,
 } from "three/tsl";
-import type Node from "three/src/nodes/core/Node.js";
 import {
   CameraType,
   normalizedRay,
@@ -15,14 +13,17 @@ import {
   type NormalizedRay,
   type NormalizedVec3Node,
 } from "./types";
+import {
+  viewPointToLocal,
+  worldPointToLocal,
+  worldVectorToLocal,
+} from "./transform";
 
 export interface BoxLocalRay {
   /** The box-local ray with a normalized direction, as the intersector expects. */
   nRay: NormalizedRay;
-  /** World-space direction from the hit point toward the camera (unit). */
+  /** Box-local unit direction from the hit point toward the camera. */
   nViewDir: NormalizedVec3Node;
-  /** Maps box-local direction vectors to world space (rigid transforms only). */
-  localToWorldDir: Node<"mat3">;
 }
 
 /** Build the box-local ray for the given projection type. Call inside a Fn body. */
@@ -35,19 +36,25 @@ export function buildRay(cameraType: CameraType): BoxLocalRay {
 /**
  * Perspective ray: origin at the camera (`cameraPosition` in box-local space),
  * direction toward the fragment (`positionLocal`). Call inside a Fn body.
+ *
+ * Emits `.toVar()` bindings — call from within the caller's Fn body
+ * (AGENTS.md invariant 3).
  */
 export function buildPerspectiveRay(): BoxLocalRay {
-  const localToWorldDir = modelWorldMatrix.toMat3();
-  const camLocal = modelWorldMatrixInverse
-    .mul(vec4(cameraPosition, 1.0))
-    .xyz.toVar();
+  const camLocal = worldPointToLocal(cameraPosition).toVar();
 
-  // normalizedRay() owns the .normalize(); ray(t) = camLocal + t·dir.
+  // The raw fragment-to-camera direction is handed to the constructor RAW;
+  // normalizedRay() owns the .normalize() call, so no cast here. ray(t) =
+  // camLocal + t * dir — affine in t, as the intersector expects.
   const nRayDir = normalizedVec3(positionLocal.sub(camLocal));
   const nRay = normalizedRay(camLocal, nRayDir);
-  const nViewDir = normalizedVec3(localToWorldDir.mul(nRayDir.negate()));
 
-  return { nRay, nViewDir, localToWorldDir };
+  // The view direction is the ray direction negated, so it stays box-local
+  // (shading's box→world→view mapping happens in shade.ts's `shadeHit`).
+  // The constructor owns this .normalize() too.
+  const nViewDir = normalizedVec3(nRayDir.negate());
+
+  return { nRay, nViewDir };
 }
 
 /**
@@ -58,23 +65,15 @@ export function buildPerspectiveRay(): BoxLocalRay {
  * inside a Fn body.
  */
 export function buildOrthographicRay(): BoxLocalRay {
-  const localToWorldDir = modelWorldMatrix.toMat3();
-
   const dirWorld = cameraWorldMatrix.mul(vec4(0.0, 0.0, -1.0, 0.0)).xyz;
-  const dirLocal = modelWorldMatrixInverse
-    .toMat3()
-    .mul(dirWorld)
-    .normalize()
-    .toVar();
+  const dirLocal = worldVectorToLocal(dirWorld).normalize().toVar();
 
-  const viewOrigin = vec4(positionView.x, positionView.y, 0.0, 1.0);
-  const origin = modelWorldMatrixInverse
-    .mul(cameraWorldMatrix.mul(viewOrigin))
-    .xyz.toVar();
+  const viewOrigin = vec3(positionView.x, positionView.y, 0.0);
+  const origin = viewPointToLocal(viewOrigin).toVar();
 
   const nRayDir = normalizedVec3(dirLocal);
   const nRay = normalizedRay(origin, nRayDir);
-  const nViewDir = normalizedVec3(localToWorldDir.mul(dirLocal.negate()));
+  const nViewDir = normalizedVec3(nRayDir.negate());
 
-  return { nRay, nViewDir, localToWorldDir };
+  return { nRay, nViewDir };
 }

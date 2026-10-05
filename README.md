@@ -58,7 +58,7 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 
 Controls: **drag** to orbit (trackball), scroll to dolly, right-drag to pan;
 `zoom` scales the surface itself (it evaluates `f(point/zoom)`, so the surface
-grows by `zoom`); `alpha` below ~0.99 turns
+grows by `zoom`); `opacity` below ~0.99 turns
 the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions. Available
@@ -151,8 +151,8 @@ changing a **parameter/zoom/material** value only updates a uniform.
 
 The `src/` tree is organized by concern: `expression/` (text → AST → TSL and
 symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
-`rt/` (ray, clip, isolate, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `surface-node.ts` (the
-ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
+`rt/` (ray, clip, nsign, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `implicit-surface-node-material.ts` (the
+ray tracer assembly), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.
 
 ## Credits

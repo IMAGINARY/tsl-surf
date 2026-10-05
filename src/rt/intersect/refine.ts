@@ -17,14 +17,14 @@ import type { TSLNode } from "../../expression/compile-tsl";
  * maxIterations = 0 yields zero iterations: the initial midpoint is returned.
  */
 export function makeBisector(
-  Fray: (t: TSLNode) => TSLNode,
+  f: (t: TSLNode) => TSLNode,
   tolerance: TSLNode,
   maxIterations: number,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
   return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
     const x0 = float(a).toVar();
     const x1 = float(b).toVar();
-    const v0 = Fray(x0).toVar();
+    const v0 = f(x0).toVar();
     const m = x0.add(x1).mul(0.5).toVar();
     Loop(maxIterations, () => {
       // early out once the bracket is tighter than the tolerance
@@ -32,7 +32,7 @@ export function makeBisector(
         Break();
       });
       m.assign(x0.add(x1).mul(0.5));
-      const vm = Fray(m).toVar();
+      const vm = f(m).toVar();
       If(
         v0.min(vm).lessThanEqual(0.0).and(v0.max(vm).greaterThanEqual(0.0)),
         () => {

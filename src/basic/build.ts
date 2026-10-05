@@ -1,11 +1,9 @@
-import { MeshBasicNodeMaterial, BackSide } from "three/webgpu";
 import { parseProgram } from "../expression/parser";
 import { collectParams, type GenNode } from "../expression/ast";
 import { polyDegree } from "../expression/degree";
 import { differentiateProgram } from "../expression/differentiate";
 import { ParseError, ErrorCode } from "../expression/errors";
 import type { DefinitionTSL } from "../expression/compile-tsl";
-import { buildSurfaceColorNode, type SurfaceConfig } from "../surface-node";
 import { brand, isBrandedType } from "../rt/types";
 
 /**
@@ -91,24 +89,4 @@ export function analyzeSurface(
     degree,
     params,
   };
-}
-
-/**
- * Wrap the surface color node in the material used by both the app and
- * `BasicRenderer`: fully-lit-in-shader (material-level lighting disabled to
- * avoid double-counting the ambient term), normal transparent blending with
- * the hit depth written for overlays.
- */
-export function buildSurfaceMaterial(
-  cfg: SurfaceConfig,
-): MeshBasicNodeMaterial {
-  const surf = buildSurfaceColorNode(cfg);
-  const mat = new MeshBasicNodeMaterial();
-  mat.colorNode = surf.rgb;
-  mat.opacityNode = surf.a;
-  mat.lights = false;
-  mat.transparent = true;
-  mat.depthWrite = true;
-  mat.side = BackSide;
-  return mat;
 }

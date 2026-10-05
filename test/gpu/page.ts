@@ -1,6 +1,6 @@
 /**
  * Browser side of the GPU intersector tests: for each case in cases.mjs,
- * build the intersector via the production TSL path (makeIntersector +
+ * build the intersector via the production TSL path (intersect +
  * compileProgram), run it in a compute dispatch, and read the hit buffer
  * back. Results land on window.__results; status on
  * document.documentElement.dataset.status, same hook convention as the app
@@ -24,9 +24,10 @@ import { Vector3 } from "three";
 import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
-import { makeIntersector } from "../../src/rt/intersect";
+import { clipToUnitSphere } from "../../src/rt/clip";
+import { defaultMaxSteps, intersect } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
-import { normalizedRay } from "../../src/rt/types";
+import { normalizedRay, type NormalizedVec3Node } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
 
 declare global {
@@ -59,7 +60,6 @@ async function main() {
     // Refinement knobs fixed at the app defaults: value-level tolerance
     // uniform + structural iteration cap.
     const tolerance = uniform(1e-5);
-    const intersector = makeIntersector({ tolerance, maxIterations: 24 });
 
     const out = new Float32Array(STRIDE);
     const outAttr = new StorageBufferAttribute(out, 1);
@@ -78,7 +78,7 @@ async function main() {
     // ray(t) = origin + t * dir; evalF has no zoom/params (test rays are
     // pre-scaled, expressions parameter-free). The constructor normalizes the
     // dir at runtime, so cases.mjs dirs need not be pre-normalized.
-    const ray = normalizedRay(origin, dir);
+    const ray = normalizedRay(origin, dir as unknown as NormalizedVec3Node);
     const evaluators = parsed.map((p) => {
       const defs = p.prog.defs.map((d) => ({
         name: d.name,
@@ -106,30 +106,26 @@ async function main() {
       const base = instanceIndex.mul(STRIDE);
       const count = float(0).toVar();
       outBuf.element(base).assign(0);
-      // The contributing surface index flows value-level through the shade
-      // fold: each surface reports its JS index as the alpha channel, the
-      // intersector select()s the contributor's, and the dispatch-free
-      // onRoot writes the root row (t, point, surface) to the buffer.
-      intersector.intersect(
-        ray,
-        evaluators.map((evalF, i) => ({
-          desc: {
-            degree: surfDefs[i].degree,
-            nodeType: NodeType.equidistant,
-          },
-          p: (t: TSLNode) => evalFns[i](ray.at(t)),
-          enabled: uniform(true),
-          shade: () => ({
-            worldGrad: ray.at(float(0)),
-            diffuse: ray.at(float(0)),
-            specular: ray.at(float(0)),
-            roughness: float(0.5),
-            alpha: float(i),
-          }),
-        })),
-        {
-          bounds: { l: boundL, u: boundU },
-          onRoot: (t, input) => {
+      // The intersector reports the contributing surface index directly via
+      // onRoot(t, contributor); the dispatch-free write records (t, point,
+      // surface) per root.
+      // The caller resolves the unit-sphere clip and gates the search on its
+      // validity; bounds are the resolved interval (sentinel uniforms keep an
+      // omitted side at the clip value).
+      const { l, u, valid } = clipToUnitSphere(ray);
+      If(valid, () => {
+        intersect(
+          ray,
+          evaluators.map((evalF, i) => ({
+            desc: {
+              degree: surfDefs[i].degree,
+              nodeType: NodeType.equidistant,
+            },
+            F: evalFns[i],
+            enabled: uniform(true),
+          })),
+          { l: l.max(boundL), u: u.min(boundU) },
+          (t, contributor) => {
             const p = ray.at(t);
             If(count.lessThan(MAX_ROOTS), () => {
               const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
@@ -137,15 +133,23 @@ async function main() {
               outBuf.element(slot.add(1)).assign(p.x);
               outBuf.element(slot.add(2)).assign(p.y);
               outBuf.element(slot.add(3)).assign(p.z);
-              outBuf.element(slot.add(4)).assign(input!.alpha);
+              outBuf.element(slot.add(4)).assign(float(contributor));
               count.assign(count.add(1));
               outBuf.element(base).assign(count);
             });
             // stop flag: firstOnly ends the traversal after the first root
             return firstOnly.greaterThan(0.5);
           },
-        },
-      );
+          {
+            tolerance,
+            maxIterations: 24,
+            maxSteps: defaultMaxSteps(
+              surfDefs.reduce((a, s) => a + s.degree, 0),
+              surfDefs.length,
+            ),
+          },
+        );
+      });
     })().compute(1);
 
     results[c.name] = {};

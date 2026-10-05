@@ -1,17 +1,41 @@
 import { uniform, float } from "three/tsl";
 import type UniformNode from "three/src/nodes/core/UniformNode.js";
-import { MeshBasicNodeMaterial, BackSide } from "three/webgpu";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import Stats from "stats.js";
-import { Color, Raycaster, Vector2, type Mesh } from "three";
+import {
+  Color,
+  Raycaster,
+  Vector2,
+  Vector3,
+  type DirectionalLight,
+  type Mesh,
+} from "three";
 
 import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
 import { type NodeType } from "./algorithm/interpolation";
-import { buildSurfaceColorNode } from "./surface-node";
+import { ImplicitSurfaceNodeMaterial } from "./implicit-surface-node-material";
+import {
+  PHYSICAL_FEATURE_NAMES,
+  SURFACE_MODEL_KINDS,
+  createMaterialPair,
+  createShadingBackend,
+  isSurfaceModelKind,
+  parsePhysicalFeatures,
+  parseSurfaceModelKind,
+  SurfacePhongMaterialProperties,
+  SurfaceStandardMaterialProperties,
+  type PhysicalFeatureName,
+  type PhysicalFeatures,
+  type ShadingBackend,
+  type SurfaceMaterialPair,
+  type SurfaceMaterialProperties,
+  type SurfaceModelKind,
+} from "./rt";
 import {
   demoSurfaceSpecs,
   makeSurfaceSpec,
@@ -55,6 +79,16 @@ const surfaceRowTemplate = document.getElementById(
   "surface-row-template",
 ) as HTMLTemplateElement;
 const presetSelect = document.getElementById("preset") as HTMLSelectElement;
+const modelSelect = document.getElementById("model") as HTMLSelectElement;
+const physicalFeaturesGroup = document.getElementById("physical-features")!;
+const featureInputs: Record<PhysicalFeatureName, HTMLInputElement> = {
+  clearcoat: document.getElementById("feat-clearcoat") as HTMLInputElement,
+  sheen: document.getElementById("feat-sheen") as HTMLInputElement,
+  iridescence: document.getElementById("feat-iridescence") as HTMLInputElement,
+  retroreflection: document.getElementById(
+    "feat-retroreflection",
+  ) as HTMLInputElement,
+};
 const sharedDefsInput = document.getElementById(
   "shared-defs",
 ) as HTMLInputElement;
@@ -83,6 +117,9 @@ const lightInputs = [0, 1, 2].map(
 const manipulateInput = document.getElementById(
   "manipulate",
 ) as HTMLInputElement;
+const lightTransformModeInput = document.getElementById(
+  "light-transform-mode",
+) as HTMLSelectElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
 const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
@@ -109,6 +146,15 @@ for (const group of PRESET_GROUPS) {
   presetSelect.appendChild(optgroup);
 }
 
+// Lighting-model selector: options from the registry. Changing it is a
+// structural rebuild (see switchModel below).
+for (const kind of SURFACE_MODEL_KINDS) {
+  const option = document.createElement("option");
+  option.value = kind;
+  option.textContent = kind;
+  modelSelect.appendChild(option);
+}
+
 // --- persistent uniforms / state (shared across rebuilds) ---
 const zoomU = uniform(Number(zoomInput.value));
 // Bisection tolerance: value-level float uniform. The slider stores the
@@ -118,7 +164,30 @@ const toleranceU = uniform(Math.pow(10, Number(toleranceInput.value)));
 // The surface list: rebuild() consumes all specs. Each spec has a SurfaceRow
 // in the UI (surface-row.ts): expression edits are structural, enable and
 // material edits are value-level.
-const surfaceSpecs: SurfaceSpec[] = demoSurfaceSpecs();
+// Lighting model: structural (fixes the backend, the material property class,
+// and therefore the shader). Initialized from `?model=<kind>`; the UI selector
+// below is the source of truth after load. Changing it is a rebuild, while
+// material value edits (setColor etc.) are value-level and never recompile.
+let modelKind = parseSurfaceModelKind(
+  new URLSearchParams(window.location.search).get("model"),
+);
+// Optional Physical features, seeded from
+// `?features=clearcoat,sheen,iridescence,retroreflection` and editable in the
+// UI while the Physical model is selected. Enabling a feature is structural
+// (it changes the compiled lighting model), so a toggle rebuilds the backend
+// and the shader (applyPhysicalFeatures). See `rt/shading/physical.ts` (and
+// AGENTS.md) for the infeasible features.
+let physicalFeatures = parsePhysicalFeatures(
+  new URLSearchParams(window.location.search).get("features"),
+);
+modelSelect.value = modelKind;
+syncPhysicalFeatureUI();
+let shadingBackend: ShadingBackend<SurfaceMaterialProperties> =
+  createShadingBackend(modelKind, physicalFeatures);
+const makeMaterialPair = () => createMaterialPair(modelKind);
+
+const surfaceSpecs: SurfaceSpec<SurfaceMaterialProperties>[] =
+  demoSurfaceSpecs(makeMaterialPair);
 const surfaceRows: SurfaceRow[] = [];
 // The active row receives preset selections and drives the reference sphere's
 // front material. Clicking/focusing a row's expression activates it.
@@ -129,9 +198,13 @@ let nodeType: NodeType = nodesSelect.value as NodeType;
 // Bisection iteration cap: structural — changing it rebuilds the shader
 // (it is the runtime Loop's build-time bound).
 let maxIterations = Math.round(Number(maxIterInput.value));
-let currentMaterial: MeshBasicNodeMaterial | null = null;
+let currentMaterial: ImplicitSurfaceNodeMaterial<
+  ShadingBackend<SurfaceMaterialProperties>
+> | null = null;
 
-function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
+function addSurfaceRow(
+  spec: SurfaceSpec<SurfaceMaterialProperties>,
+): SurfaceRow {
   const index = surfaceRows.length;
   const row = new SurfaceRow({
     spec,
@@ -150,7 +223,7 @@ function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
       surfaceRows.forEach((r, j) => r.setIndex(j));
       if (surfaceSpecs.length === 0) {
         // Keep at least one row so the UI is never empty; fresh default.
-        const fresh = makeSurfaceSpec("x^2+y^2+z^2-1");
+        const fresh = makeSurfaceSpec("x^2+y^2+z^2-1", makeMaterialPair());
         surfaceSpecs.push(fresh);
         addSurfaceRow(fresh);
       }
@@ -158,6 +231,7 @@ function addSurfaceRow(spec: SurfaceSpec): SurfaceRow {
       rebuild();
     },
     onActivate: () => setActive(surfaceRows.indexOf(row)),
+    physicalFeatures,
   });
   surfaceRows.push(row);
   surfacesEl.appendChild(row.root);
@@ -169,13 +243,169 @@ function setActive(index: number): void {
   activeIndex = index;
   surfaceRows.forEach((r, i) => r.setActive(i === index));
   const spec = surfaceSpecs[index];
-  if (spec) screen.setReferenceMaterial(spec.material);
+  if (spec) screen.setReferenceMaterial(spec.material.front);
+  // The reference sphere's material changed — it is visible state.
+  requestRender();
 }
+
+/** Snapshot of a surface's front/back material values across a model switch. */
+interface CapturedMaterial {
+  frontColor: string;
+  backColor: string;
+  frontOpacity: number;
+  backOpacity: number;
+  frontMetalness?: number;
+  backMetalness?: number;
+  frontRoughness?: number;
+  backRoughness?: number;
+  frontSpecular?: string;
+  backSpecular?: string;
+  frontShininess?: number;
+  backShininess?: number;
+}
+
+function colorToHex(c: Color): string {
+  return `#${c.getHexString()}`;
+}
+
+function captureMaterial(
+  pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
+): CapturedMaterial {
+  const out: CapturedMaterial = {
+    frontColor: colorToHex(pair.front.color.value),
+    backColor: colorToHex(pair.back.color.value),
+    frontOpacity: pair.front.opacity.value,
+    backOpacity: pair.back.opacity.value,
+  };
+  if (pair.front instanceof SurfaceStandardMaterialProperties) {
+    out.frontMetalness = pair.front.metalness.value;
+    out.frontRoughness = pair.front.roughness.value;
+  }
+  if (pair.back instanceof SurfaceStandardMaterialProperties) {
+    out.backMetalness = pair.back.metalness.value;
+    out.backRoughness = pair.back.roughness.value;
+  }
+  if (pair.front instanceof SurfacePhongMaterialProperties) {
+    out.frontSpecular = colorToHex(pair.front.specular.value);
+    out.frontShininess = pair.front.shininess.value;
+  }
+  if (pair.back instanceof SurfacePhongMaterialProperties) {
+    out.backSpecular = colorToHex(pair.back.specular.value);
+    out.backShininess = pair.back.shininess.value;
+  }
+  return out;
+}
+
+function restoreMaterial(
+  pair: SurfaceMaterialPair<SurfaceMaterialProperties>,
+  c: CapturedMaterial,
+): void {
+  pair.front.setColor(c.frontColor);
+  pair.back.setColor(c.backColor);
+  pair.front.setOpacity(c.frontOpacity);
+  pair.back.setOpacity(c.backOpacity);
+  if (pair.front instanceof SurfaceStandardMaterialProperties) {
+    if (c.frontMetalness !== undefined)
+      pair.front.setMetalness(c.frontMetalness);
+    if (c.frontRoughness !== undefined)
+      pair.front.setRoughness(c.frontRoughness);
+  }
+  if (pair.back instanceof SurfaceStandardMaterialProperties) {
+    if (c.backMetalness !== undefined) pair.back.setMetalness(c.backMetalness);
+    if (c.backRoughness !== undefined) pair.back.setRoughness(c.backRoughness);
+  }
+  if (pair.front instanceof SurfacePhongMaterialProperties) {
+    if (c.frontSpecular !== undefined)
+      pair.front.setSpecular(c.frontSpecular);
+    if (c.frontShininess !== undefined)
+      pair.front.setShininess(c.frontShininess);
+  }
+  if (pair.back instanceof SurfacePhongMaterialProperties) {
+    if (c.backSpecular !== undefined)
+      pair.back.setSpecular(c.backSpecular);
+    if (c.backShininess !== undefined) pair.back.setShininess(c.backShininess);
+  }
+}
+
+/**
+ * Switch the lighting model (structural). Rebuilds every surface's material
+ * pair for the new model, preserving overlapping values (color/opacity
+ * always; metalness/roughness across Standard-family models; specular/
+ * shininess across Phong models), recreates the per-model material rows (the
+ * link state is session-only, so it resets with the rows), swaps the reference
+ * sphere to the matching stock material, then rebuilds the shader.
+ */
+function switchModel(kind: SurfaceModelKind): void {
+  if (kind === modelKind) return;
+  const captured = surfaceSpecs.map((s) => captureMaterial(s.material));
+  modelKind = kind;
+  shadingBackend = createShadingBackend(modelKind, physicalFeatures);
+  syncPhysicalFeatureUI();
+  surfaceSpecs.forEach((s, i) => {
+    const pair = createMaterialPair(modelKind);
+    restoreMaterial(pair, captured[i]);
+    s.material = pair;
+  });
+
+  for (const row of surfaceRows) row.root.remove();
+  surfaceRows.length = 0;
+  for (const spec of surfaceSpecs) addSurfaceRow(spec);
+  activeIndex = Math.min(activeIndex, surfaceSpecs.length - 1);
+
+  screen.setReferenceModel(modelKind);
+  setActive(activeIndex);
+
+  // Keep the URL param in sync for reloads (value-level bookkeeping).
+  const url = new URL(window.location.href);
+  url.searchParams.set("model", kind);
+  window.history.replaceState(null, "", url);
+
+  modelSelect.value = kind;
+  rebuild();
+}
+
+/** Show/hide and sync the global Physical-feature checkboxes for the current model. */
+function syncPhysicalFeatureUI(): void {
+  physicalFeaturesGroup.style.display = modelKind === "physical" ? "" : "none";
+  for (const name of PHYSICAL_FEATURE_NAMES)
+    featureInputs[name].checked = physicalFeatures[name];
+}
+
+/**
+ * Toggle the compiled-in Physical feature set (structural): rebuild the
+ * backend + shader, re-gate every row's feature fields (link state preserved),
+ * re-apply the reference sphere, and keep `?features=` in sync for reloads.
+ */
+function applyPhysicalFeatures(next: PhysicalFeatures): void {
+  physicalFeatures = next;
+  shadingBackend = createShadingBackend(modelKind, physicalFeatures);
+  for (const row of surfaceRows) row.setPhysicalFeatures(physicalFeatures);
+  screen.setReferenceFeatures(physicalFeatures);
+  const url = new URL(window.location.href);
+  const enabled = PHYSICAL_FEATURE_NAMES.filter((n) => physicalFeatures[n]);
+  if (enabled.length > 0) url.searchParams.set("features", enabled.join(","));
+  else url.searchParams.delete("features");
+  window.history.replaceState(null, "", url);
+  rebuild();
+}
+
+for (const name of PHYSICAL_FEATURE_NAMES) {
+  featureInputs[name].addEventListener("change", () => {
+    applyPhysicalFeatures({
+      ...physicalFeatures,
+      [name]: featureInputs[name].checked,
+    });
+  });
+}
+
+modelSelect.addEventListener("change", () => {
+  if (isSurfaceModelKind(modelSelect.value)) switchModel(modelSelect.value);
+});
 
 for (const spec of surfaceSpecs) addSurfaceRow(spec);
 
 addSurfaceBtn.addEventListener("click", () => {
-  const spec = makeSurfaceSpec("x^2+y^2+z^2-1");
+  const spec = makeSurfaceSpec("x^2+y^2+z^2-1", makeMaterialPair());
   surfaceSpecs.push(spec);
   const row = addSurfaceRow(spec);
   setActive(surfaceRows.length - 1);
@@ -599,9 +829,9 @@ function rebuild(): void {
     for (const key of [...paramUniforms.keys()])
       if (!paramNames.includes(key)) paramUniforms.delete(key);
 
-    // Build the color node over the whole spec list (the nsign-sum union;
-    // ADR-0001).
-    const surf = buildSurfaceColorNode({
+    // Build the surface material over the whole spec list (the nsign-sum
+    // union; ADR-0001).
+    const mat = new ImplicitSurfaceNodeMaterial({
       surfaces: analyzed.map((a) => ({
         ast: a.ast,
         gradAst: a.gradAst,
@@ -613,28 +843,10 @@ function rebuild(): void {
       })),
       params: paramNodes,
       zoom: zoomU,
-      sceneLights: screen.lights,
-      ambient: screen.ambient,
       tolerance: toleranceU,
       maxIterations,
+      shading: shadingBackend,
     });
-
-    const mat = new MeshBasicNodeMaterial();
-    mat.colorNode = surf.rgb;
-    mat.opacityNode = surf.a;
-    // Lighting is fully evaluated inside colorNode (buildLightsNode). Disable
-    // the material-level lighting pass: MeshBasicNodeMaterial defaults
-    // lights=true, which builds the scene lights node a second time and
-    // re-adds the ambient irradiance into the shared lighting globals —
-    // the indirect diffuse term would be counted twice.
-    mat.lights = false;
-    mat.transparent = true;
-    // write hit depth (surface-node assigns the built-in depth output) so
-    // wireframe overlays and future scene objects occlude correctly
-    mat.depthWrite = true;
-    // Render the back side to avoid clipping parts of the surface geometry
-    // when the box intersects with the camera's near plane.
-    mat.side = BackSide;
 
     screen.setMaterial(mat);
     if (currentMaterial) currentMaterial.dispose();
@@ -652,7 +864,9 @@ placeholder.colorNode = float(0);
 const screen = await ScreenRenderer.createScreenRenderer(
   view,
   placeholder,
-  surfaceSpecs[activeIndex].material,
+  surfaceSpecs[activeIndex].material.front,
+  modelKind,
+  physicalFeatures,
 );
 // Point the dirty-flag helper at the renderer now that it exists.
 requestRender = () => screen.requestRender();
@@ -723,10 +937,13 @@ screen.setAntiAliasing(currentAA());
 
 // --- light manipulation gizmo ---
 // One TransformControls, attached on demand to a light marker (the proxy
-// spheres in renderer.ts). Rotate+translate both allowed; only the marker's
-// normalized position matters — it IS the world-space light direction. The
-// marker shares its position with the matching DirectionalLight, so moving it
-// updates the real rig (value-level change, no rebuild).
+// spheres/cones/slabs in renderer.ts). The marker mirrors its light's
+// transform: position for all kinds; orientation for the rect-area key and the
+// directional rim (their emitting/travel direction is local -Z). Moving or
+// rotating a marker writes the real rig (value-level change, no rebuild). The
+// translate/rotate mode is a UI toggle (a single TransformControls is one mode
+// at a time); rotate works in the marker's local frame, which is the light's
+// frame.
 const tcontrols = new TransformControls(
   screen.getCamera(),
   screen.renderer.domElement,
@@ -735,11 +952,39 @@ const tcontrolsHelper = tcontrols.getHelper();
 screen.scene.add(tcontrolsHelper);
 tcontrols.detach();
 
+function applyLightTransformMode(): void {
+  const mode =
+    lightTransformModeInput.value === "rotate" ? "rotate" : "translate";
+  tcontrols.setMode(mode);
+  tcontrols.setSpace(mode === "rotate" ? "local" : "world");
+  requestRender();
+}
+lightTransformModeInput.addEventListener("change", applyLightTransformMode);
+applyLightTransformMode();
+
+const _travel = new Vector3();
+
 function syncLightFromMarker(marker: Mesh): void {
   const i = marker.userData.lightIndex as number;
-  // DirectionalLight shines from light.position toward target (the origin);
-  // the normalized position IS the light direction.
-  screen.lights[i].position.copy(marker.position);
+  const light = screen.lights[i];
+  if (!light) return;
+  light.position.copy(marker.position);
+  const kind = marker.userData.lightKind as string;
+  // Rect-area lights shine along local -Z, so their orientation is part of the
+  // rig. Point lights are omnidirectional — position alone.
+  if (kind === "rectArea") {
+    light.quaternion.copy(marker.quaternion);
+  } else if (kind === "directional") {
+    // DirectionalLight derives its direction from `position - target` (the
+    // toward-light vector), not its quaternion. The marker's local -Z is the
+    // travel direction, so aim the target one marker-distance along it.
+    const dl = light as DirectionalLight;
+    _travel.set(0, 0, -1).applyQuaternion(marker.quaternion);
+    dl.target.position
+      .copy(marker.position)
+      .addScaledVector(_travel, marker.position.length() || 1);
+    dl.target.updateMatrixWorld();
+  }
 }
 tcontrols.addEventListener("objectChange", () => {
   const obj = tcontrols.object;
@@ -747,8 +992,11 @@ tcontrols.addEventListener("objectChange", () => {
   requestRender();
 });
 tcontrols.addEventListener("dragging-changed", (e) => {
-  // never let the gizmo and the trackball fight over the same drag
-  controls.enabled = !e.value && !manipulateInput.checked;
+  // never let the gizmo and the trackball fight over the same drag: disable
+  // the trackball only while a gizmo handle is being dragged. Outside a drag
+  // the trackball stays live so the camera can be orbited to reach markers
+  // that start off-screen (the rim light sits outside the initial frustum).
+  controls.enabled = !e.value;
   requestRender();
 });
 
@@ -782,13 +1030,19 @@ screen.renderer.domElement.addEventListener("pointerdown", (e) => {
 });
 
 function applyManipulateMode(): void {
+  lightTransformModeInput.disabled = !manipulateInput.checked;
+  // TrackballControls stays enabled in manipulate mode so the camera can be
+  // orbited to reach off-screen markers; a gizmo drag disables it for the
+  // duration (see `dragging-changed`).
+  controls.enabled = true;
   if (manipulateInput.checked) {
     // markers are the handles — force them visible while manipulating
-    controls.enabled = false;
     lightInputs.forEach((_, i) => screen.setLightVisible(i, true));
   } else {
     tcontrols.detach();
-    controls.enabled = true;
+    // leave manipulation in translate mode so re-entry starts from the default
+    lightTransformModeInput.value = "translate";
+    applyLightTransformMode();
     lightInputs.forEach((input, i) => screen.setLightVisible(i, input.checked));
   }
   requestRender(); // markers/gizmo visibility changed
