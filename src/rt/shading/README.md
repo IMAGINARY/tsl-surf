@@ -43,7 +43,26 @@ front/back property set chosen by the gradient sign.
 
 In this codebase the overrides are applied uniformly for all models
 (`overrideHitGeometry` in `geometry.ts`): a model simply ignores globals it does
-not read, so only the first column's intent is normative.
+not read, so only the first column's intent is normative. The
+`positionViewDirection` slot is `(0,0,1)` for an orthographic camera and the
+per-hit `-positionView` direction otherwise, matching three's native definition
+(jsurf's orthographic rays have a constant view vector, so the per-hit form
+would shift the specular highlight off-center).
+
+### jsurf Phong (basic renderer)
+
+`JsurfPhongBackend` (`jsurf-phong.ts`) is not in the model registry: it is used
+only by the self-contained `BasicRenderer` to reproduce jsurf's raw
+(un-gamma-corrected) Phong look. It subclasses `MeshPhongNodeMaterial` and
+injects a `JsurfPhongLightingModel` through `setupLightingModel`, which shades in
+jsurf's display space: sRGB-encode the linear material color, add
+`(n·l)·color·diffuseIntensity` and, only when `n·l > 0`,
+`(n·h)^shininess·specularIntensity` scaled by the light color, then sRGB-decode
+the accumulated light so the standard sRGB output reproduces jsurf's bytes. The
+backend owns jsurf's diffuse/specular intensity and shininess defaults (no `1/π`
+compensation); the renderer keeps only the scene light rig (positions/intensities)
+and a grey ambient. The shared `PhongBackend` used by the main app stays the
+stock `MeshPhongNodeMaterial`.
 
 Physical with every feature off (clearcoat / sheen / iridescence / anisotropy /
 transmission / dispersion / retroreflection = 0) reduces to Standard's BSDF; the

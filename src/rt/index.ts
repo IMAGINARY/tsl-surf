@@ -84,6 +84,8 @@ export type { Compositor } from "./shade";
 export { BasicBackend } from "./shading/basic";
 export { LambertBackend } from "./shading/lambert";
 export { PhongBackend } from "./shading/phong";
+export { JsurfPhongBackend } from "./shading/jsurf-phong";
+export type { JsurfPhongParams } from "./shading/jsurf-phong";
 export { ToonBackend } from "./shading/toon";
 export { PhysicalBackend } from "./shading/physical";
 export {
