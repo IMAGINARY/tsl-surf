@@ -19,6 +19,7 @@ import { ImplicitSurfaceNodeMaterial } from "../implicit-surface-node-material";
 import {
   createMaterialPair,
   createShadingBackend,
+  SurfacePhongMaterialProperties,
   type ShadingBackend,
   type SurfaceMaterialPair,
   type SurfaceMaterialProperties,
@@ -118,18 +119,41 @@ const MAX_FOV = 180;
 /** Margin kept below {@link MAX_FOV} so the fitted camera stays off the clip sphere. */
 const FOV_EPSILON = 1e-3;
 
-/** jsurf` enabled lights 0,1,2 as world-space directions with intensities folded into the color. */
+/**
+ * jsurf Phong material/shading parameters. jsurf shades in raw
+ * (un-gamma-corrected) space; three's stock Phong divides diffuse/ambient by π
+ * (`BRDF_Lambert`) and uses a normalized Blinn-Phong specular BRDF. The rig
+ * below folds these jsurf factors so the stock model reproduces jsurf's
+ * `LightProducts` (see the compensation comments at each use site).
+ */
+const JSURF_DIFFUSE_INTENSITY = 0.8;
+const JSURF_AMBIENT_INTENSITY = 0.4;
+const JSURF_SPECULAR_INTENSITY = 0.5;
+const JSURF_SHININESS = 30;
+
+/**
+ * jsurf's enabled lights as world-space directions and intensities. Positions
+ * point toward the light; the renderer places a `DirectionalLight` along each
+ * direction.
+ */
 const DIRECTIONAL_LIGHTS: {
   dir: [number, number, number];
-  color: [number, number, number];
+  intensity: number;
 }[] = [
-  { dir: [-100, 100, 100], color: [0.5, 0.5, 0.5] },
-  { dir: [100, 100, 100], color: [0.7, 0.7, 0.7] },
-  { dir: [0, -100, 100], color: [0.3, 0.3, 0.3] },
+  { dir: [-100, 100, 100], intensity: 0.7 },
+  { dir: [100, 100, 100], intensity: 0.5 },
+  { dir: [0, -100, 100], intensity: 0.3 },
 ];
 
-/** jsurf positive-material ambient intensity, as a grey fill. */
-const AMBIENT_LIGHT: [number, number, number] = [0.4, 0.4, 0.4];
+/**
+ * Stock `MeshPhongNodeMaterial` specular color matching jsurf's specular
+ * product. jsurf adds `specularIntensity · lightIntensity · dotNH^s`; three
+ * adds `dotNL · (π·I·diffuse) · F_schlick·0.25·(s/2+1)/π·dotNH^s · specular`.
+ * Setting `specular = specularIntensity / (diffuseIntensity · (s/2+1))`
+ * cancels the normalized BRDF and the folded light scale (the `F_schlick` and
+ * `dotNL` factors are ≈1 at the highlight).
+ */
+const SPECULAR_COLOR = JSURF_SPECULAR_INTENSITY / (JSURF_DIFFUSE_INTENSITY * 4);
 
 /**
  * Construction options for {@link BasicRenderer}. Colors are three.js `Color`
@@ -153,34 +177,27 @@ export interface BasicRendererOptions {
   rotation: Quaternion;
 }
 
-/** Default {@link BasicRendererOptions}, inlined from the jsurf example. */
+/**
+ * Default {@link BasicRendererOptions}. Colors are jsurf's
+ * `front_material_color` / `back_material_color`, stored as canonical sRGB
+ * (linear working space in memory; the renderer converts to jsurf's raw
+ * display space internally). jsurf stores its zoom as a base-10 exponent
+ * (`surface_transform` scale `10^scale_factor`); the basic renderer's zoom is
+ * the reciprocal surface scale, so `10^-scale_factor`.
+ */
 const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
-  equation:
-    "(b-0.5)*(x+y+z-1)^2+(a-0.5)*(x+y+z+3)^2+x^3+y^3+z^3+1-0.25*(x+y+z+1)^3",
-  parameters: { a: 0.5, b: 0.5 },
-  positiveColor: new Color().setRGB(
-    0.7058824,
-    0.47843137,
-    0.45882353,
-    LinearSRGBColorSpace,
-  ),
-  negativeColor: new Color().setRGB(
-    0.8392157,
-    0.06666667,
-    0.24705882,
-    LinearSRGBColorSpace,
-  ),
+  equation: "x^2+y^2+z^2+2*x*y*z-1",
+  parameters: {},
+  positiveColor: new Color("#b43a24"),
+  negativeColor: new Color("#ffcc66"),
   opacity: 1,
   bgColor: new Color("white"),
   bgOpacity: 0,
   fov: 0,
-  scale: 0.66,
-  rotation: new Quaternion(
-    0.6704339210541185,
-    0.029780515085823554,
-    -0.6057037759388971,
-    -0.4275002069545708,
-  ),
+  // jsurf `scale_factor = 0.64`; the basic renderer's zoom is the reciprocal
+  // of jsurf's `10^scale_factor` surface transform.
+  scale: Math.pow(10, -0.64),
+  rotation: new Quaternion(),
 };
 
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
@@ -269,6 +286,20 @@ function clampFov(fov: number): number {
 }
 
 /**
+ * jsurf shades in raw (un-gamma-corrected) display space, so the material
+ * uniforms and the (linear-output) framebuffer hold sRGB-encoded values, while
+ * the public API and serialized state use canonical linear working space.
+ * These convert between the two at the boundary, keeping the state format
+ * independent of the lighting model.
+ */
+function toRawDisplay(color: Color): Color {
+  return color.clone().convertLinearToSRGB();
+}
+function fromRawDisplay(color: Color): Color {
+  return color.clone().convertSRGBToLinear();
+}
+
+/**
  * A self-contained implicit-surface renderer with a small public API. It
  * builds its own Three.js scene (box proxy + jsurf light rig) through
  * {@link RendererBase} — same ray-tracing parts, stock lighting and AA render
@@ -320,6 +351,12 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     options: Partial<BasicRendererOptions> = {},
   ): Promise<{ deps: BasicRendererDeps; superDeps: RendererBaseDeps }> {
     const superDeps = await super.prepareRendererBaseDeps(container);
+    // jsurf shades in raw (un-gamma-corrected) space and writes the result
+    // verbatim. Three's default pipeline sRGB-encodes the linear framebuffer;
+    // output raw/linear here so the shaded values match jsurf's bytes. Set
+    // before the AA passes build (they capture the output color space).
+    superDeps.renderer.outputColorSpace = LinearSRGBColorSpace;
+
     const optionsWithDefault: BasicRendererOptions = {
       ...DEFAULT_BASIC_RENDERER_OPTIONS,
       ...options,
@@ -328,14 +365,32 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     const { positiveColor, negativeColor, opacity } = optionsWithDefault;
 
     // The positive side is where F > 0 (front = ∇F side); negative is F < 0.
-    // The basic UI exposes only color/opacity, but the surface is lit (stock
-    // Standard model) — matching the old MaterialParams path (metalness 0,
-    // roughness ~0.22). An unlit backend would render the surface flat.
-    const material = createMaterialPair("standard");
-    material.front.color.value.set(positiveColor);
-    material.front.opacity.value = opacity;
-    material.back.color.value.set(negativeColor);
-    material.back.opacity.value = opacity;
+    // The basic UI exposes only color/opacity, but the surface is lit with
+    // jsurf's Phong model — the stock Phong BRDF differs from jsurf's, so the
+    // specular color folds jsurf's `specular_intensity` (see SPECULAR_COLOR).
+    const material = createMaterialPair("phong");
+    const front = material.front as SurfacePhongMaterialProperties;
+    const back = material.back as SurfacePhongMaterialProperties;
+    // Uniforms hold jsurf's raw display-space values; the API/state colors are
+    // canonical linear (see `toRawDisplay`).
+    front.color.value.copy(toRawDisplay(positiveColor));
+    front.specular.value.setRGB(
+      SPECULAR_COLOR,
+      SPECULAR_COLOR,
+      SPECULAR_COLOR,
+      LinearSRGBColorSpace,
+    );
+    front.shininess.value = JSURF_SHININESS;
+    front.opacity.value = opacity;
+    back.color.value.copy(toRawDisplay(negativeColor));
+    back.specular.value.setRGB(
+      SPECULAR_COLOR,
+      SPECULAR_COLOR,
+      SPECULAR_COLOR,
+      LinearSRGBColorSpace,
+    );
+    back.shininess.value = JSURF_SHININESS;
+    back.opacity.value = opacity;
 
     const deps: BasicRendererDeps = {
       options: optionsWithDefault,
@@ -351,7 +406,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     const { container } = superDeps;
 
     this.#material = material;
-    this.#shading = createShadingBackend("standard");
+    this.#shading = createShadingBackend("phong");
     this.#fov = clampFov(options.fov);
     this.#cameraType =
       this.#fov > 0 ? CameraType.perspective : CameraType.orthographic;
@@ -375,8 +430,15 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.scene.add(this.#mesh);
 
     // jsurf initial light rig (value-level color/position edits, no rebuild).
+    // The stock Phong model divides diffuse by π (`BRDF_Lambert`), so the
+    // directional color folds jsurf's `intensity · diffuseIntensity` scaled by
+    // π to reproduce jsurf's `diffuseProduct`.
     DIRECTIONAL_LIGHTS.map((spec) => {
-      const light = new DirectionalLight(new Color(...spec.color));
+      const intensity =
+        Math.PI * spec.intensity * JSURF_DIFFUSE_INTENSITY;
+      const light = new DirectionalLight(
+        new Color(intensity, intensity, intensity),
+      );
       const len = Math.hypot(...spec.dir) || 1;
       light.position.set(
         (spec.dir[0] / len) * LIGHT_RADIUS,
@@ -386,7 +448,10 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       this.scene.add(light, light.target);
       return light;
     });
-    this.#ambient = new AmbientLight(new Color(...AMBIENT_LIGHT));
+    // jsurf's ambient term is `color · ambientIntensity`; the stock Phong
+    // ambient is `ambientColor · color / π`, so scale by π.
+    const ambient = Math.PI * JSURF_AMBIENT_INTENSITY;
+    this.#ambient = new AmbientLight(new Color(ambient, ambient, ambient));
     this.scene.add(this.#ambient);
 
     this.#controlCamera = new PerspectiveCamera(90, 1, 0.01, 100);
@@ -538,12 +603,12 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
    * is a clone.
    */
   getPositiveColor(): Color {
-    return this.#material.front.color.value.clone();
+    return fromRawDisplay(this.#material.front.color.value);
   }
 
   /** Set the positive-side (`F > 0`) color; opacity is set via `setOpacity`. */
   setPositiveColor(color: Color): void {
-    this.#material.front.color.value.set(color);
+    this.#material.front.color.value.copy(toRawDisplay(color));
     this.requestRender();
   }
 
@@ -552,12 +617,12 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
    * is a clone.
    */
   getNegativeColor(): Color {
-    return this.#material.back.color.value.clone();
+    return fromRawDisplay(this.#material.back.color.value);
   }
 
   /** Set the negative-side (`F < 0`) color; opacity is set via `setOpacity`. */
   setNegativeColor(color: Color): void {
-    this.#material.back.color.value.set(color);
+    this.#material.back.color.value.copy(toRawDisplay(color));
     this.requestRender();
   }
 
@@ -576,8 +641,13 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
 
   /** Set the scene background color (linear working space). */
   setBackgroundColor(color: Color) {
-    super.setBackgroundColor(color);
+    super.setBackgroundColor(toRawDisplay(color));
     this.requestRender();
+  }
+
+  /** Scene background color (linear working space); the returned `Color` is a clone. */
+  getBackgroundColor(): Color {
+    return fromRawDisplay(super.getBackgroundColor());
   }
 
   /** Set the background opacity in [0, 1]; independent of the color. */
