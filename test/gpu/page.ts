@@ -18,12 +18,11 @@ import {
   instanceIndex,
   storage,
   uniform,
-  vec3,
 } from "three/tsl";
 import { Vector3 } from "three";
-import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
-import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
+import { differentiateProgram } from "../../src/expression/differentiate";
+import { makeEvaluators } from "../../src/rt/evaluator";
 import { clipToUnitSphere } from "../../src/rt/clip";
 import { defaultMaxSteps, intersect } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
@@ -38,8 +37,6 @@ declare global {
     >;
   }
 }
-
-type Vec3Node = Node<"vec3">;
 
 /** Normalize a case to the multi-surface shape. */
 function surfacesOf(c: any): { src: string; degree: number }[] {
@@ -79,26 +76,26 @@ async function main() {
     // pre-scaled, expressions parameter-free). The constructor normalizes the
     // dir at runtime, so cases.mjs dirs need not be pre-normalized.
     const ray = normalizedRay(origin, dir as unknown as NormalizedVec3Node);
+    // Production evaluator pair per surface (Fn-wrapped F and ∇F), matching
+    // the app: the intersector needs both (F for the sign count, ∇F for the
+    // multiplicity classifier).
+    const zoom = uniform(1);
     const evaluators = parsed.map((p) => {
       const defs = p.prog.defs.map((d) => ({
         name: d.name,
         node: d.expr.node,
       }));
-      return (point: Vec3Node): TSLNode =>
-        compileProgram(defs, [p.prog.expr.node], {
-          x: point.x,
-          y: point.y,
-          z: point.z,
-          params: {},
-        })[0];
+      const { grad, derivDefs } = differentiateProgram(defs, p.prog.expr.node);
+      return makeEvaluators(
+        [...defs, ...derivDefs],
+        p.prog.expr.node,
+        grad,
+        {},
+        zoom,
+      );
     });
 
     const computeNode = Fn(() => {
-      // Shared Fn-wrapped evaluators, as the app builds them (one Fn
-      // instance per surface, called from every sample site).
-      const evalFns = evaluators.map((evalF) =>
-        Fn(([pt]: [Vec3Node]) => evalF(pt)),
-      );
       // instanceIndex is uint; storage element() wants a uint index. The
       // dispatch is a single invocation, so base = 0 and only the within-case
       // offset is needed — computed in float (the intersector's domain) and
@@ -116,12 +113,13 @@ async function main() {
       If(valid, () => {
         intersect(
           ray,
-          evaluators.map((evalF, i) => ({
+          evaluators.map((_ev, i) => ({
             desc: {
               degree: surfDefs[i].degree,
               nodeType: NodeType.equidistant,
             },
-            F: evalFns[i],
+            F: evaluators[i].evalF,
+            grad: evaluators[i].evalGrad,
             enabled: uniform(true),
           })),
           { l: l.max(boundL), u: u.min(boundU) },

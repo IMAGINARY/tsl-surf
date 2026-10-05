@@ -505,9 +505,9 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   robust clip / recentering note in Gotchas).
   Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
-  `{boundRoots, refine}` RootFinder per surface passed to
-  `traverseIntervals` (concept names; nsign and bisection are the concrete
-  implementations): each DFS
+  `{boundRoots, derivSign, refine}` RootFinder per surface passed to
+  `traverseIntervals` (concept names; nsign, the direct-gradient derivative
+  test and bisection are the concrete implementations): each DFS
   interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last-positive
   contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
   the contributing surface
@@ -515,6 +515,24 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `(t, contributor)` (the surface index as a `uint`) to
   `buildSurfaceColorNode`'s `onRoot`, which runs the contributor's shade `Fn`
   and composites inside that branch — see the lighting invariant above.
+  **Multiplicity > 1 (ADR-0002):** a root of multiplicity m gives `cnt == m`,
+  which never reaches 1, so the old finder dropped the entire component. The
+  DFS now subdivides any `cnt > 1` to a terminal width (`tolerance`) and then
+  classifies: a single contributor with an odd count is an odd-multiplicity
+  root, a single contributor with an even count and `derivSign` true is a
+  touching even-multiplicity root, and an even count with no `p'` sign change
+  is a positive dip (pruned). A multiple root is emitted on the viewer-facing
+  side of the terminal interval (half a terminal step before the near
+  endpoint), not at the root: `∇F = m·G^{m-1}·∇G` vanishes on the surface, so
+  the normal is undefined at the root and its sign is numerical noise there. `derivSign` evaluates `p' = ∇F·ray.dir` from the direct gradient,
+  not from the Bernstein differences (cancellation-free at the terminal
+  width). `countSignChanges` skips zero coefficients (the Descartes
+  convention — a zero run between same-signed coefficients is not a change),
+  carrying the last nonzero sign; the count's parity is what the odd/even
+  classifier reads, so do not revert it to an adjacent-pair difference. The
+  DFS `Break`s at the 0 sentinel, so the step cap is a safety bound, and the
+  search interval is inset by a tiny relative pad so a root on a dyadic
+  subdivision point is not split away as an endpoint non-root.
   Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
   wins — accepted v1 limitation). There is no CPU

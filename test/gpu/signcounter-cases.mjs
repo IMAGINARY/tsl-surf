@@ -99,4 +99,16 @@ export const SIGNCOUNTER_CASES = [
     b: 2,
     want: 2,
   },
+  {
+    name: "zero coefficient skipped, N=2 equidistant",
+    // 2t^2 - 2t + 1 has Bernstein coefficients [1, 0, 1] on [0,1]: a zero
+    // between equal signs is NOT a sign change (Descartes convention). The
+    // old pairwise-difference count returned 1 here.
+    f: (t) => t.mul(t).mul(2).sub(t.mul(2)).add(1),
+    degree: 2,
+    nodeType: "equidistant",
+    a: 0,
+    b: 1,
+    want: 0,
+  },
 ];

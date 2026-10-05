@@ -256,4 +256,97 @@ export const CASES = [
       },
     ],
   },
+  {
+    // Multiplicity-2 component: (sphere)^2 has the same zero set as the
+    // sphere, but every crossing is a double root of p(t). The sign count
+    // never reaches 1 there, so the old finder missed the whole component;
+    // the terminal classifier emits at the interval midpoint.
+    name: "double sphere (multiplicity 2)",
+    src: "(x^2+y^2+z^2-0.25)^2",
+    degree: 4,
+    origin: [0, 0, 0],
+    dir: [0, 0, 1],
+    variants: [
+      {
+        name: "finds both double roots front-to-back",
+        firstOnly: false,
+        roots: [
+          { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
+  {
+    // Multiplicity-3 component: p changes sign across the root, so the
+    // bisector refines it (odd count at the terminal width).
+    name: "triple sphere (multiplicity 3)",
+    src: "(x^2+y^2+z^2-0.25)^3",
+    degree: 6,
+    origin: [0, 0, 0],
+    dir: [0, 0, 1],
+    variants: [
+      {
+        name: "finds both triple roots",
+        firstOnly: false,
+        roots: [
+          { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
+  {
+    // Positive dip: (sphere)^2 + 0.01 has no real zeros. The sign count
+    // collapses to 0 as the interval shrinks past the dip, so nothing emits.
+    name: "no-root dip (sphere)^2 + 0.01",
+    src: "(x^2+y^2+z^2-0.25)^2 + 0.01",
+    degree: 4,
+    origin: [0, 0, 0],
+    dir: [0, 0, 1],
+    variants: [
+      {
+        name: "finds no roots",
+        firstOnly: false,
+        roots: [],
+      },
+    ],
+  },
+  {
+    // Mixed multiplicities in one product: (t-0.5)^3 (t+0.5)^2 along the ray
+    // — an odd root (bisected) and an even root (midpoint).
+    name: "double * simple sphere (mixed multiplicity)",
+    src: "(x^2+y^2+z^2-0.25)^2 * (z-0.5)",
+    degree: 5,
+    origin: [0, 0, 0],
+    dir: [0, 0, 1],
+    variants: [
+      {
+        name: "finds the even and odd roots",
+        firstOnly: false,
+        roots: [
+          { t: -0.5, tol: 1e-3 },
+          { t: 0.5, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
+  {
+    // Doubled plane: F = (x+y+z-0.3)^2 has the plane as a multiplicity-2
+    // component; ∇F vanishes on it, so the hit is emitted on the
+    // viewer-facing side (the terminal interval's near endpoint) to keep the
+    // normal well-defined.
+    name: "double plane (x+y+z-0.3)^2",
+    src: "(x+y+z-0.3)^2",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [0, 0, 1],
+    variants: [
+      {
+        name: "finds the double plane root",
+        firstOnly: false,
+        roots: [{ t: 0.3, tol: 1e-3 }],
+      },
+    ],
+  },
 ];

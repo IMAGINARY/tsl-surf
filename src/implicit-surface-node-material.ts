@@ -242,6 +242,7 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
         surfaces.map((s, i) => ({
           desc: { degree: s.degree, nodeType: s.nodeType },
           F: evaluators[i].evalF,
+          grad: evaluators[i].evalGrad,
           enabled: s.enabled,
         })),
         bounds,

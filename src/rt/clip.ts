@@ -93,7 +93,10 @@ export function clipToUnitSphere(ray: NormalizedRay): ClipResult {
 export function recenterRay(ray: NormalizedRay): RecenteredClip {
   const { direction, b, center, h, valid } = sphereClip(ray);
   return {
-    ray: { at: (s: TSLNode): Vec3Node => center.add(direction.mul(s)) },
+    ray: {
+      at: (s: TSLNode): Vec3Node => center.add(direction.mul(s)),
+      dir: ray.dir,
+    },
     h,
     b,
     valid,

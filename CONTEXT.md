@@ -66,15 +66,30 @@ maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
   degree).
 - **active row** — the currently selected surface in the list. Preset picks and
   the reference-sphere material bind target it.
-- **root finder** — one surface's interval pair `{boundRoots, refine}` passed
-  to `traverseIntervals` (`src/rt/intersect/traverse.ts`): `boundRoots(a,b)`
-  bounds the root count on an interval (the Bernstein sign count,
-  `nsign.ts`), `refine(a,b)` converges a bracketed root (bisection,
-  `refine.ts`, a TSL Fn). All K-unrolled in JS — no dynamic indexing.
+- **root finder** — one surface's interval triple `{boundRoots, derivSign,
+  refine}` passed to `traverseIntervals` (`src/rt/intersect/traverse.ts`):
+  `boundRoots(a,b)` bounds the root count on an interval (the zero-skipping
+  Bernstein sign count, `nsign.ts`; its parity bounds the root count with
+  multiplicity), `derivSign(a,b)` reports whether `p' = ∇F·ray.dir`
+  changes sign (the even-multiplicity test, evaluated from the direct
+  gradient), `refine(a,b)` converges a bracketed root (bisection, `refine.ts`,
+  a TSL Fn). All K-unrolled in JS — no dynamic indexing.
 - **nsign-sum** — the multi-surface classification (ADR-0001): each DFS
   interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` over the K surfaces plus the
-  last-positive contributor index. `cnt == 0` prunes the subtree, `cnt > 1`
-  subdivides, `cnt == 1` refines the contributing surface.
+  last-positive contributor index. `cnt == 0` prunes the subtree, `cnt == 1`
+  refines the contributing surface; a count > 1 means a multiple root or
+  several roots, so the interval subdivides to the terminal width
+  (`tolerance`) and then classifies (ADR-0002).
+- **multiplicity classification** (ADR-0002) — a root of multiplicity m gives
+  `cnt == m` on every interval holding it, so it never reaches `cnt == 1`. At
+  the terminal width: a single contributor with an odd count is an
+  odd-multiplicity root, a single contributor with an even count and
+  `derivSign` true is an even-multiplicity (touching) root, and an even count
+  with no `p'` sign change is a positive dip (pruned). A multiple root is
+  emitted on the viewer-facing side of the terminal interval (half a terminal
+  step before the near endpoint), not at the root: `∇F = m·G^{m-1}·∇G` vanishes
+  on the surface, so the normal is undefined at the root and its sign is
+  numerical noise there.
 - **contributor** — the last surface index whose per-interval count was
   positive. On `cnt == 1` it unambiguously picks the surface to refine and
   shade; overlapping/tangent roots at sub-tolerance width resolve in reverse

@@ -67,6 +67,8 @@ export type RayFn = (t: TSLNode) => Vec3Node;
  */
 export interface NormalizedRay {
   at: RayFn;
+  /** Unit direction; `at(t) = origin + dir * t`. */
+  dir: NormalizedVec3Node;
 }
 
 /**
@@ -81,5 +83,6 @@ export function normalizedRay(
     : normalizedVec3(dir);
   return {
     at: (t) => origin.add(d.mul(t)),
+    dir: d,
   };
 }

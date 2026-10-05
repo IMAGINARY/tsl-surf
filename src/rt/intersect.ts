@@ -1,4 +1,4 @@
-import { select, uint } from "three/tsl";
+import { Fn, dot, select, uint } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 import { makeSignCounter } from "./intersect/nsign";
@@ -38,6 +38,14 @@ export interface IntersectSurface {
   /** Fᵢ(point) in box-local space — `intersect` composes it with the ray. */
   F: (point: Vec3Node) => TSLNode;
   /**
+   * ∇Fᵢ(point) in box-local space. The multiplicity classifier uses it to
+   * test whether `p' = ∇Fᵢ·ray.dir` changes sign on a terminal interval
+   * (even-multiplicity / tangential roots), evaluated directly rather than
+   * from Bernstein coefficient differences (cancellation-free at the tiny
+   * terminal interval width).
+   */
+  grad: (point: Vec3Node) => Vec3Node;
+  /**
    * Value-level enable flag: false skips the surface (its nsign contributes
    * 0 to the per-interval sum, so it is never the contributor). Toggling
    * never rebuilds the shader.
@@ -67,16 +75,19 @@ export interface IntersectOptions {
 }
 
 /**
- * Tuned default DFS step cap: `min((ΣNᵢ + 8·(K−1)) · 8, 160)`.
+ * Tuned default DFS step cap: `min((ΣNᵢ + 8·(K−1)) · 16 + 256, 1024)`.
  *
  * `IntersectOptions.maxSteps` is required, so callers that want the default
  * opt in here (the app's ray tracer and the GPU tests). The summed count
  * classifies the union like a degree-ΣNᵢ object (ADR-0001), and disjoint
  * surfaces need extra DFS nodes to isolate their separate clusters, so the cap
- * grows with K.
+ * grows with K. The multiplicity classifier subdivides a multiple root down to
+ * the terminal width (`tolerance`) before emitting, which needs ~`2·log₂(range/
+ * tolerance)` extra nodes per root; the DFS `Break`s as soon as it drains, so a
+ * generous cap costs nothing on the common path.
  */
 export function defaultMaxSteps(totalDegree: number, K: number): number {
-  return Math.min((totalDegree + (K - 1) * 8) * 8, 160);
+  return Math.min((totalDegree + (K - 1) * 8) * 16 + 256, 1024);
 }
 
 /**
@@ -87,17 +98,23 @@ export function defaultMaxSteps(totalDegree: number, K: number): number {
  * (clip.ts) and passes the resulting interval as `bounds`.
  *
  * The multi-surface scheme is the nsign-sum of ADR-0001, wired as one
- * `{boundRoots, refine}` RootFinder per surface (traverse.ts): each DFS
- * interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last surface index
- * with a positive count (both unrolled in JS over K). `cnt == 0` prunes,
- * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
- * dispatch — the contributing surface's refiner produces the root — then
- * `onRoot(t, contributor)` reports it (contributor is the surface index as
- * `uint`) for the caller to shade + composite. The sum
- * carries non-contributing surfaces: a surface with boundRootsᵢ == 0 on an
- * interval is never re-searched in that subtree. Sub-tolerance overlapping
- * roots resolve in reverse surface order (last contributor wins — accepted
- * v1 limitation).
+ * `{boundRoots, derivSign, refine}` RootFinder per surface (traverse.ts): each
+ * DFS interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last surface index
+ * with a positive count (unrolled in JS over K). `cnt == 0` prunes, `cnt == 1`
+ * runs the unrolled `If(contributor == i)` dispatch — the contributing
+ * surface's refiner produces the root — then `onRoot(t, contributor)` reports
+ * it (contributor is the surface index as `uint`) for the caller to shade +
+ * composite. The sum carries non-contributing surfaces: a surface with
+ * boundRootsᵢ == 0 on an interval is never re-searched in that subtree.
+ *
+ * Multiplicity > 1 (ADR-0002): a root of multiplicity m gives `cnt == m`, so
+ * `cnt > 1` cannot be refined by sign bisection. `traverse.ts` subdivides to a
+ * terminal width (`tolerance`), then emits when the single contributor's count
+ * is odd (a sign-changing odd-multiple root) or even with `derivSign` true (a
+ * touching even-multiple root, emitted at the interval midpoint); an even
+ * count with no `p'` sign change is a positive dip and is pruned.
+ * Sub-tolerance overlapping roots resolve in reverse surface order (last
+ * contributor wins — accepted v1 limitation).
  *
  * The runtime loops are the DFS interval search and the bisection
  * refinement. Emits `If`/`Loop` control flow: call `intersect` from within
@@ -134,11 +151,20 @@ export function intersect(
     const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
     const boundRoots = (a: TSLNode, b: TSLNode): Node<"uint"> =>
       select(s.enabled, countSigns(a, b), uint(0));
+    // p'(t) = ∇Fᵢ(ray(t)) · ray.dir, evaluated directly at the interval
+    // endpoints. Only called on terminal intervals of the contributor; a
+    // sign change means an even-multiplicity (touching) root there.
+    const derivSign = Fn(([a, b]: [TSLNode, TSLNode]): Node<"bool"> => {
+      const da = dot(s.grad(ray.at(a)), ray.dir);
+      const db = dot(s.grad(ray.at(b)), ray.dir);
+      return da.mul(db).lessThan(0.0);
+    });
     const refine = makeBisector(p, opts.tolerance, opts.maxIterations);
-    return { boundRoots, refine };
+    return { boundRoots, derivSign, refine };
   });
 
   traverseIntervals(bounds.l, bounds.u, finders, onRoot, {
     maxSteps: opts.maxSteps,
+    tolerance: opts.tolerance,
   });
 }

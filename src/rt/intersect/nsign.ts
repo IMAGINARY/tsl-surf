@@ -1,4 +1,4 @@
-import { Fn, abs, add, float, mix, sign } from "three/tsl";
+import { Fn, add, float, mix, not, select, sign } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 import {
@@ -67,18 +67,49 @@ function mulMatVec(
 }
 
 /**
- * Number of sign changes of a coefficient sequence, as a TSL node:
- * |sign(a) − sign(b)| / 2 per consecutive pair, so a zero coefficient counts
- * as half a change on each side. The half-integer sum is rounded toward zero
- * (`trunc`) and returned as a `uint`. Build-time unrolled over the sequence
- * into straight-line TSL (AGENTS.md invariant 1); no control flow.
+ * Number of sign changes of a coefficient sequence, as a TSL node. Zeros are
+ * skipped — the standard Descartes/Bernstein convention, so `[+, 0, +]` has
+ * zero changes and `[+, 0, −]` has one. Carrying the last nonzero sign through
+ * the sequence is required for the count's parity to bound the number of roots
+ * counted with multiplicity, which the multiplicity classifier relies on.
+ *
+ * Do NOT replace this with a naive adjacent-pair difference
+ * (`Σ |sign(bₖ) − sign(bₖ₋₁)| / 2`): half credit per zero adjacency scores a
+ * zero run between two same-signed coefficients as 1.0 (e.g. `[1, 0, 1]` → 1),
+ * which is not a sign change and corrupts the parity. Skipping zeros — i.e.
+ * carrying `last` — is the point.
+ *
+ * Build-time unrolled over the sequence into straight-line TSL (AGENTS.md
+ * invariant 1); no control flow.
  */
 export function countSignChanges(poly: TSLNode[]): Node<"uint"> {
   let cnt: TSLNode = float(0.0);
-  for (let k = 1; k < poly.length; k++) {
-    cnt = cnt.add(abs(sign(poly[k]).sub(sign(poly[k - 1]))).mul(0.5));
+  let last: TSLNode = float(0.0);
+  for (const coeff of poly) {
+    const s = sign(coeff);
+    const isZero = s.equal(0.0);
+    const changed = not(isZero)
+      .and(not(last.equal(0.0)))
+      .and(not(s.equal(last)));
+    cnt = cnt.add(select(changed, float(1.0), float(0.0)));
+    last = select(isZero, last, s);
   }
-  return cnt.trunc().toUint();
+  return cnt.toUint();
+}
+
+/**
+ * Sign-change count of the derivative's Bernstein coefficients. The first
+ * differences `Δbᵢ = bᵢ₊₁ − bᵢ` are proportional (by the positive factor
+ * `N/(b−a)`) to the Bernstein coefficients of `p'` on `[a,b]`, so their
+ * zero-skipping sign count classifies `p'`. The intersector classifies the
+ * derivative from the direct gradient instead (cancellation-free at the
+ * terminal interval); this helper pins the coefficient-side count in the GPU
+ * sign-counter suite.
+ */
+export function derivativeSignChanges(poly: TSLNode[]): Node<"uint"> {
+  const d: TSLNode[] = [];
+  for (let i = 0; i + 1 < poly.length; i++) d.push(poly[i + 1].sub(poly[i]));
+  return countSignChanges(d);
 }
 
 /**
