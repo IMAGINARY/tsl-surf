@@ -16,7 +16,7 @@
 import { WebGPURenderer, StorageBufferAttribute } from "three/webgpu";
 import { Fn, float, instanceIndex, storage, uniform } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
-import { makeSignCounter } from "../../src/rt/intersect/isolate";
+import { makeSignCounter } from "../../src/rt/intersect/nsign";
 import { NodeType } from "../../src/algorithm/interpolation";
 import { SIGNCOUNTER_CASES } from "./signcounter-cases.mjs";
 
@@ -55,7 +55,7 @@ async function main() {
 
     const computeNode = Fn(() => {
       const cnt = nsign(a, b);
-      outBuf.element(instanceIndex).assign(cnt);
+      outBuf.element(instanceIndex).assign(float(cnt));
     })().compute(1);
 
     await renderer.computeAsync(computeNode);

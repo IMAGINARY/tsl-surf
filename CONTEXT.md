@@ -11,14 +11,20 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **intersection finder** — the module that, given a ray and the scalar field
   F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
   discriminant → Bernstein sign count → bisection → heap-index DFS
-  (`src/rt/`). The only consumer is the TSL shader path.
-  Interface: `makeIntersector({tolerance, maxIterations}) → intersector`;
-  `intersector.intersect(ray, surfaces, {bounds?, onRoot?})` — front-to-back;
-  `onRoot(t, input)` consumes each accepted root and returns a stop flag
-  (truthy ends traversal).
+  (`src/rt/`). The only consumer is the TSL shader path. It is root-finding
+  only — shading lives in the caller (`buildSurfaceColorNode`'s `onRoot`,
+  `src/implicit-surface-node-material.ts`).
+  Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations,
+maxSteps})` — front-to-back (all arguments mandatory; `defaultMaxSteps`
+  supplies the tuned cap, `bounds` is the required resolved `{l, u}`
+  interval). The caller resolves the unit-sphere clip and gates the call on
+  its `valid` flag; `onRoot(t, contributor)` receives each accepted root and
+  the contributing surface index (`int`), and returns a stop flag (truthy
+  ends traversal).
 - **shading** — per-hit normal orientation, PBR lighting, and front-to-back
   premultiplied over-compositing with opacity-saturation early-out
-  (`src/rt/shade.ts`, wired via `onRoot`).
+  (`src/rt/shade.ts`), driven by the caller's contributor dispatch
+  (`buildSurfaceColorNode`'s `onRoot`, `src/implicit-surface-node-material.ts`).
 - **proxy geometry** — the bounding box (`BoxGeometry(2,2,2)`) the surface
   material renders on. It is the rasterization mask and the transform handle:
   the ray tracer runs in box-local space, so transforming the box transforms
@@ -26,15 +32,23 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **box space** — the coordinate system of the expression F and the
   unit-sphere clip: the box's local frame. Rays are built per fragment from
   the live scene camera mapped through `modelWorldMatrixInverse`.
-- **light rig** — three world-space directional lights; directions live in
-  persistent `lightDirUniforms` and are editable at runtime via the
-  TransformControls gizmo on the proxy-sphere markers (value change).
+- **light rig** — three world-space scene lights of mixed kinds (a
+  `RectAreaLight` key, a `PointLight` fill, a `DirectionalLight` rim); their
+  transforms are the real Three light objects and are editable at runtime via
+  the TransformControls gizmo on the markers (value change: move any marker,
+  rotate the rect-area slab).
+- **surface rotation (BasicRenderer only)** — `mesh.quaternion` is the
+  surface's world rotation. A parentless interaction camera drives
+  `TrackballControls`; dragging rotates the box, so the world-fixed light rig
+  sweeps across the surface and fov changes never move the rig. The render
+  camera stays fixed. `ScreenRenderer` is unchanged: `TrackballControls` orbits
+  its render camera, and the box is not rotated.
 - **field scale** — the `zoom` uniform: scales F sampling (`F(point/zoom)`),
   i.e. grows/shrinks the surface. Distinct from camera dolly (moves the eye)
   and from box scale (object transform).
 - **structural change** — expression text or interpolation node type changed;
   requires a full rebuild of the node graph and material.
-- **value change** — parameter slider, zoom, alpha, material tweak, light
+- **value change** — parameter slider, zoom, opacity, material tweak, light
   direction; mutates a persistent uniform only, no rebuild.
 
 ## Multi-surface terms
@@ -53,7 +67,7 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **root finder** — one surface's interval pair `{boundRoots, refine}` passed
   to `traverseIntervals` (`src/rt/intersect/traverse.ts`): `boundRoots(a,b)`
   bounds the root count on an interval (the Bernstein sign count,
-  `isolate.ts`), `refine(a,b)` converges a bracketed root (bisection,
+  `nsign.ts`), `refine(a,b)` converges a bracketed root (bisection,
   `refine.ts`, a TSL Fn). All K-unrolled in JS — no dynamic indexing.
 - **nsign-sum** — the multi-surface classification (ADR-0001): each DFS
   interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` over the K surfaces plus the

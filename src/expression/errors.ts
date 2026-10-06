@@ -44,8 +44,20 @@ export class ParseError extends Error {
   readonly code: ErrorCode;
   readonly pos?: number;
   readonly input?: string;
+  /**
+   * Offset just past the end of the offending source range. `pos` alone is a
+   * point; `[pos, end)` is the span the UI highlights. Undefined when the
+   * failure has no locatable range (e.g. an empty or non-surface expression).
+   */
+  readonly end?: number;
 
-  constructor(message: string, code: ErrorCode, pos?: number, input?: string) {
+  constructor(
+    message: string,
+    code: ErrorCode,
+    pos?: number,
+    input?: string,
+    end?: number,
+  ) {
     super(
       pos !== undefined && input !== undefined
         ? formatError(message, input, pos)
@@ -55,12 +67,19 @@ export class ParseError extends Error {
     this.code = code;
     this.pos = pos;
     this.input = input;
+    this.end = end;
   }
 }
 
 export class TokenizeError extends ParseError {
-  constructor(message: string, code: ErrorCode, pos: number, input: string) {
-    super(message, code, pos, input);
+  constructor(
+    message: string,
+    code: ErrorCode,
+    pos: number,
+    input: string,
+    end?: number,
+  ) {
+    super(message, code, pos, input, end);
     this.name = "TokenizeError";
   }
 }

@@ -1,10 +1,16 @@
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 
+/** Projection type the box-local ray is built for. */
+export enum CameraType {
+  perspective = "perspective",
+  orthographic = "orthographic",
+}
+
 /**
  * Brand a value with a symbol.
  */
-function brand<T, B extends symbol>(value: Object | Function, brand: B): T {
+export function brand<T, B extends symbol>(value: Object | Function, brand: B): T {
   Object.defineProperty(value, brand, {
     value: true,
     enumerable: false,
@@ -15,12 +21,12 @@ function brand<T, B extends symbol>(value: Object | Function, brand: B): T {
 /**
  * Runtime brand check.
  */
-function isBrandedType<T, B extends symbol>(
+export function isBrandedType<T, B extends symbol>(
   value: unknown,
   brand: B,
 ): value is T & Record<B, true> {
   const type = typeof value;
-  if (!(type in ["object", "function", "string"])) return false;
+  if (type !== "object" && type !== "function" && type !== "string") return false;
   if (value === null) return false;
   return (value as Record<symbol, unknown>)[brand] === true;
 }

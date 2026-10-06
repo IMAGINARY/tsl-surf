@@ -204,4 +204,33 @@ export const CASES = [
       },
     ],
   },
+  {
+    // Deep-subdivision regression: eight real roots, two of them only 2e-5
+    // apart (0.55, 0.55002). The Bernstein count stays >=2 for the interval
+    // holding the pair until it is narrower than their separation, so the DFS
+    // descends past level 15 (measured max depth 17) — where the old float
+    // `gets` saturated s at 2^15 and silently mis-computed the sub-interval.
+    // Degree 8 -> defaultMaxSteps 64, well above the 39 steps it needs.
+    name: "deep subdivision: close root pair",
+    src: "(x+0.66)*(x+0.22)*(x-0.11)*(x-0.33)*(x-0.44)*(x-0.55)*(x-0.55002)*(x-0.77)",
+    degree: 8,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "resolves the close pair past level 15",
+        firstOnly: false,
+        roots: [
+          { t: -0.66, tol: 1e-3 },
+          { t: -0.22, tol: 1e-3 },
+          { t: 0.11, tol: 1e-3 },
+          { t: 0.33, tol: 1e-3 },
+          { t: 0.44, tol: 1e-3 },
+          { t: 0.55, tol: 1e-3 },
+          { t: 0.55002, tol: 1e-4 },
+          { t: 0.77, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
 ];

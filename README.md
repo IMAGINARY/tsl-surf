@@ -58,7 +58,7 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 
 Controls: **drag** to orbit (trackball), scroll to dolly, right-drag to pan;
 `zoom` scales the surface itself (it evaluates `f(point/zoom)`, so the surface
-grows by `zoom`); `alpha` below ~0.99 turns
+grows by `zoom`); `opacity` below ~0.99 turns
 the surface translucent; the _Material & algorithm_ panel exposes base
 color/metalness/roughness, two-sidedness, the interpolation node type, and the
 approximation degree used for non-polynomial expressions. Available
@@ -70,6 +70,53 @@ desirable (spectral collocation, endpoint constraints).
 Examples to try: `n=6; x^n+y^n+z^n-1` (superellipsoid), `x^2+y^2+z^2+x*y*z-4*a`, `x^4+y^4+z^4-x^2-y^2-z^2+a` (with `a`
 negative), `x^2+y^2+z^2-sin(a)`, and non-polynomial ones like
 `sin(4*x)+y^2+z^2-0.5`, `x^2+y^2+tanh(3*z)-z` or `(x^2+y^2-0.3)/(z^2+0.1)-1`.
+
+## Programmatic API
+
+Besides the full app (`index.html` / `src/main.ts`), the repo ships a
+self-contained renderer with a small public API: `BasicRenderer` does the
+rendering and `BasicUI` wraps it in a sized DOM `div`. `basic.html` /
+`src/basic-main.ts` is a complete, runnable example (equation box, color and
+opacity controls, capture button).
+
+```ts
+import { BasicUI, cssToColor } from "./basic";
+
+const ui = await BasicUI.createBasicUI({ equation: "x^2+y^2+z^2-1" });
+document.body.append(ui.domElement);
+
+ui.renderer.setPositiveColor(cssToColor("#b37a75"));
+ui.renderer.setOpacity(0.8);
+ui.renderer.setBackgroundColor(cssToColor("white"));
+```
+
+`ui.domElement` is absolutely positioned (`inset: 0`), so the element you
+append it to must establish a positioning context (`position: relative` and
+friends). Set `margin` directly on `ui.domElement` to space it within that
+context, and `padding` to inset the rendered surface inside the element. The
+canvas always fills the whole element (the padding box) regardless of padding;
+padding only moves the surface inward, leaving the renderer background around
+it. Both are read from the computed style every frame, so CSS transitions of
+the padding animate the inset.
+
+The renderer can snapshot and restore its state as versioned JSON:
+
+```ts
+const saved = ui.renderer.export(); // string; version "1"
+ui.renderer.import(saved); // atomic; throws nothing, reports nothing
+```
+
+`validateState` is available without a renderer via
+`BasicRenderer.validateState(value, base?)`, which returns a discriminated
+result and mints a deep-readonly `ValidatedBasicRendererState`; `getState()`
+and `setState()` read and apply such a value directly. `import` is atomic —
+absent optional fields keep their current value, and a malformed document
+leaves the renderer untouched.
+
+Colors and rotations are plain three.js `Color` / `Quaternion` values — the
+API intentionally exposes them rather than hiding them behind wrapper types.
+Treat both as opaque: build colors from CSS strings with `cssToColor` and read
+them back with `colorToCss`, leaving the three.js color API untouched.
 
 ## How it works
 
@@ -104,8 +151,8 @@ changing a **parameter/zoom/material** value only updates a uniform.
 
 The `src/` tree is organized by concern: `expression/` (text → AST → TSL and
 symbolic derivatives), `algorithm/` (Bernstein interpolation and matrices),
-`rt/` (ray, clip, isolate, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `surface-node.ts` (the
-ray tracer), `renderer.ts`, `ui.ts`, and `main.ts`. Each
+`rt/` (ray, clip, nsign, refine, traverse, finder, normal, shade, BRDF, lights, material params), plus `implicit-surface-node-material.ts` (the
+ray tracer assembly), `renderer.ts`, `ui.ts`, and `main.ts`. Each
 module carries doc comments; see `AGENTS.md` for the design invariants.
 
 ## Credits
