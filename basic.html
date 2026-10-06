@@ -265,13 +265,19 @@
       #capture-size {
         min-width: 6ex;
       }
-      #capture-format {
+      #capture-format,
+      #renderer-mode {
+        min-width: 0;
         padding: 5px 8px;
         border: 1px solid #888;
         border-radius: 4px;
         background: #f3f3f3;
         font: inherit;
         cursor: pointer;
+      }
+      #renderer-mode {
+        grid-column: 1;
+        grid-row: 2;
       }
       #state-export,
       #state-import,
@@ -578,6 +584,19 @@
             spellcheck="false"
             readonly
           ></textarea>
+        </details>
+
+        <details>
+          <summary>Renderer</summary>
+          <div class="field-grid">
+            <label class="field-label" for="renderer-mode">backend</label>
+            <select id="renderer-mode">
+              <option value="webgpu" selected>
+                WebGPU (with WebGL2 fallback)
+              </option>
+              <option value="webgl">WebGL2</option>
+            </select>
+          </div>
         </details>
       </div>
     </div>

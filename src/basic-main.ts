@@ -132,9 +132,60 @@ fullscreenButton.addEventListener("click", () => {
 document.addEventListener("fullscreenchange", syncFullscreenButton);
 syncFullscreenButton();
 
-const ui = await BasicUI.createBasicUI();
+const FORCE_WEBGL_PARAM = "forceWebGL";
+
+/** Backend mode seeded from the URL (`?forceWebGL` present and truthy). */
+function readForcedWebGL(): boolean {
+  const value = new URLSearchParams(location.search).get(FORCE_WEBGL_PARAM);
+  return value !== null && value !== "0" && value !== "false";
+}
+
+/** Mirror the selected backend into the URL so a reload restores it. */
+function writeForcedWebGL(forceWebGL: boolean): void {
+  const url = new URL(location.href);
+  if (forceWebGL) url.searchParams.set(FORCE_WEBGL_PARAM, "1");
+  else url.searchParams.delete(FORCE_WEBGL_PARAM);
+  history.replaceState(null, "", url);
+}
+
+let ui = await BasicUI.createBasicUI({ forceWebGL: readForcedWebGL() });
 app.appendChild(ui.domElement);
-const renderer = ui.renderer;
+let renderer = ui.renderer;
+
+// Backend switcher. WebGPURenderer's `forceWebGL` is construction-time, so a
+// switch snapshots the current state, disposes this UI, and boots a fresh
+// BasicUI (new renderer) with the state restored.
+const rendererModeSelect = document.getElementById(
+  "renderer-mode",
+) as HTMLSelectElement;
+rendererModeSelect.value = readForcedWebGL() ? "webgl" : "webgpu";
+let switchingRenderer = false;
+
+async function switchRendererMode(forceWebGL: boolean): Promise<void> {
+  if (switchingRenderer) return;
+  switchingRenderer = true;
+  rendererModeSelect.disabled = true;
+  const state = renderer.getState();
+  ui.dispose();
+  ui.domElement.remove();
+  ui = await BasicUI.createBasicUI({ forceWebGL });
+  renderer = ui.renderer;
+  app.appendChild(ui.domElement);
+  renderer.setState(state);
+  // Renderer-event subscriptions live on the renderer instance; re-attach.
+  renderer.on("scale", syncScale);
+  renderer.on("afterRender", syncExportText);
+  window.basicUI = ui;
+  syncFromRenderer();
+  writeForcedWebGL(forceWebGL);
+  document.documentElement.dataset.status = "rendered";
+  rendererModeSelect.disabled = false;
+  switchingRenderer = false;
+}
+
+rendererModeSelect.addEventListener("change", () => {
+  void switchRendererMode(rendererModeSelect.value === "webgl");
+});
 
 /**
  * Rebuild the parameter sliders for `names` (on demand, per accepted
