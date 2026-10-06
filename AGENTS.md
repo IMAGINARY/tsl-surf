@@ -174,7 +174,8 @@ every other branch then reads that var uninitialized. The failure is K-dependent
 (whichever branch builds first wins), so it shows up on a different surface
 index as K changes — easy to mistake for a material problem. The two shared
 inputs are the hit point and the box-local view direction:
-`buildSurfaceColorNode`'s `onRoot` does `const point = nRay.at(t).toVar()` and
+`buildSurfaceColorNode`'s `onRoot` does `const point = cRay.at(t).toVar()` (the
+recentered ray) and
 the surrounding `Fn` body does `const viewDir = nViewDir.toVar()`, both at the
 common ancestor _before_ the dispatch, and passes those vars into the shade Fns
 and `compositor.composite`. Symptom when missed: the affected surface's normal
@@ -499,8 +500,9 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   the caller's `Fn` body, fragment or compute context alike). The
   unit-sphere clip (`clip.ts`) is resolved by the caller —
   `buildSurfaceColorNode` (`implicit-surface-node-material.ts`) via
-  `clipToUnitSphere` / the GPU test page — which gates
-  `intersect` on its `valid` flag and passes the resolved `{l, u}` interval.
+  `recenterRay` / the GPU test page via `clipToUnitSphere` — which gates
+  `intersect` on its `valid` flag and passes the resolved interval (see the
+  robust clip / recentering note in Gotchas).
   Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
   `{boundRoots, refine}` RootFinder per surface passed to
@@ -530,10 +532,23 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   Regression-tested in isolation on the GPU (`test/gpu/traverse.html`, full
   uint range); `cases.mjs`'s "close root pair" case forces depth > 15.
 
+- **The unit-sphere clip is robust (perpendicular-foot), and the app recenters
+  the ray.** `clipToUnitSphere` uses `D = 1 − |foot|²` with
+  `foot = origin − (origin·dir)·dir`, never the naive `b² − c` (both ~|origin|²
+  while `D ≤ 1`, so it cancels catastrophically at far origins and collapses
+  `[l,u]` to a point). `recenterRay` — what `buildSurfaceColorNode` uses (the
+  GPU test page uses `clipToUnitSphere`) — reparametrizes about the chord
+  midpoint (`|foot| ≤ 1`) and searches `s ∈ [-h, h]` (`h` the half-chord), so
+  the DFS interval math, Bernstein sampling and bisection are O(1) regardless
+  of camera distance, and the hit point reads back as `foot + s·dir`, avoiding
+  the far-origin `origin + t·dir` cancellation. The box-length `tolerance` is
+  scaled into s (`tolerance / h`, clamped) so the slider keeps its meaning.
+  Both emit `.toVar()` — call inside a Fn. Regression-locked by the
+  `cases.mjs` "far origin" case.
 - `implicit-surface-node-material.ts` is orchestration only: its private
   `buildSurfaceColorNode` builds the parts inline (`buildRay` (`rt/ray.ts`),
   `makeEvaluators` (`rt/evaluator.ts`, per-surface Fᵢ/∇Fᵢ as shared TSL
-  `Fn()`s), `clipToUnitSphere` (`rt/clip.ts`), the per-surface shade Fns +
+  `Fn()`s), `recenterRay` (`rt/clip.ts`), the per-surface shade Fns +
   contributor dispatch with the shared `Compositor` (`rt/shade.ts`), and
   `intersect` (`rt/intersect.ts`)) and drives the pre-wired pipeline directly:
   traversal is front-to-back, the `intersect` `onRoot` runs the contributor's

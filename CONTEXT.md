@@ -9,9 +9,11 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **interpolation** — the degree-N Bernstein setup (nodes `li`, matrix `B`,
   clip matrix `B3`) computed per structural rebuild (`src/algorithm/`).
 - **intersection finder** — the module that, given a ray and the scalar field
-  F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: sphere-clip
-  discriminant → Bernstein sign count → bisection → heap-index DFS
-  (`src/rt/`). The only consumer is the TSL shader path. It is root-finding
+  F, finds roots of F(ray(t)) = 0 inside the unit-sphere clip: robust
+  sphere-clip (perpendicular-foot discriminant; the app then searches a
+  chord-recentered parameter, `recenterRay`) → Bernstein sign count →
+  bisection → heap-index DFS (`src/rt/`). The only consumer is the TSL shader
+  path. It is root-finding
   only — shading lives in the caller (`buildSurfaceColorNode`'s `onRoot`,
   `src/implicit-surface-node-material.ts`).
   Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations,

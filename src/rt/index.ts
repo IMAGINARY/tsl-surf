@@ -10,7 +10,9 @@
  *                  (TSL Fn()s)
  *   evaluator.ts — makeEvaluators(): per-surface Fᵢ / ∇Fᵢ as TSL Fn()s
  *                  (shader functions — called per sample, not inlined)
- *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid (pure values)
+ *   clip.ts      — clipToUnitSphere(): ray → [l, u] + valid; recenterRay():
+ *                  reparametrize about the unit-sphere chord for robust root
+ *                  finding at far origins (both robust, emit .toVar())
  *   shade.ts     — the GENERIC hit pipeline: the premultiplied compositor
  *                  (compositeHit + finalizeFragment) over an injected
  *                  `ShadingBackend`. Lighting/material specifics live behind
@@ -50,8 +52,8 @@ export type {
   IntersectSurface,
   SurfaceIntersectionDesc,
 } from "./intersect";
-export { clipToUnitSphere } from "./clip";
-export type { ClipResult } from "./clip";
+export { clipToUnitSphere, recenterRay } from "./clip";
+export type { ClipResult, RecenteredClip } from "./clip";
 export {
   bernsteinCoefficients,
   countBernsteinSignChanges,

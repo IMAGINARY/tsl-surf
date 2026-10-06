@@ -233,4 +233,27 @@ export const CASES = [
       },
     ],
   },
+  {
+    // Far-origin regression: the ray starts at z=1e4 (camera far from the
+    // unit clip sphere). The naive sphere discriminant D = b² − c loses all
+    // bits here (b² and c are ~1e8 while D ≤ 1) and used to collapse to
+    // [l,u] = [b,b] (no roots). The robust perpendicular-foot clip keeps D
+    // O(1), so both roots of the r=0.5 sphere are found. f32 point
+    // reconstruction at |origin|~1e4 costs ~6e-4, hence the looser tolerance.
+    name: "far origin (robust clip)",
+    src: "x^2+y^2+z^2-0.25",
+    degree: 2,
+    origin: [0, 0, 1e4],
+    dir: [0, 0, -1],
+    variants: [
+      {
+        name: "finds both roots at far origin",
+        firstOnly: false,
+        roots: [
+          { t: 9999.5, tol: 5e-3 },
+          { t: 10000.5, tol: 5e-3 },
+        ],
+      },
+    ],
+  },
 ];

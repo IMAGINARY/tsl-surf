@@ -9,13 +9,13 @@ import type { NodeType } from "./algorithm/interpolation";
 import {
   buildRay,
   CameraType,
-  clipToUnitSphere,
   defaultMaxSteps,
   finalizeFragment,
   intersect,
   makeCompositor,
   makeEvaluators,
   normalizedVec3,
+  recenterRay,
   type MaterialPropsOf,
   type NormalizedVec3Node,
   type ShadingBackend,
@@ -162,7 +162,8 @@ export class ImplicitSurfaceNodeMaterial<
  *
  * The single `Fn` body below is the whole shader-construction sequence:
  * per-surface `evalF`/`evalGrad` Fns (`makeEvaluators`), the box-local ray
- * (`buildRay`), the unit-sphere clip (`clipToUnitSphere`), the shared
+ * (`buildRay`), the unit-sphere clip recentered about its chord
+ * (`recenterRay`), the shared
  * premultiplied compositor (`makeCompositor`), and the nsign-sum union over
  * the K surfaces (`intersect`).
  *
@@ -193,7 +194,11 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
     const { nRay, nViewDir } = buildRay(
       cfg.cameraType ?? CameraType.perspective,
     ); // originates at the camera
-    const { l, u, valid } = clipToUnitSphere(nRay);
+    // Reparametrize about the unit-sphere chord: the search runs in
+    // s ∈ [-h, h] around the chord midpoint (O(1) magnitude, unlike the ray's
+    // camera origin), so the DFS interval math, Bernstein sampling, bisection
+    // and the recovered hit point stay conditioned however far the camera is.
+    const { ray: cRay, h, b, valid } = recenterRay(nRay);
     const prepared = shading.prepare(builder, lightsNode);
     const comp = makeCompositor();
     // Materialize the box-local view direction ONCE, at the common ancestor of
@@ -225,11 +230,15 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
       }),
     );
 
-    const inFrontOfCamera = u.greaterThan(float(0.0));
+    const inFrontOfCamera = h.sub(b).greaterThan(float(0.0));
     If(and(valid, inFrontOfCamera), () => {
-      const bounds = { l: l.max(float(0.0)), u };
+      // s is the ORIGINAL t shifted by the chord midpoint: t = s − b. Clamp the
+      // lower edge so the search stays in front of the camera (t ≥ 0), as the
+      // old `l.max(0)` did — a camera inside the sphere would otherwise reach a
+      // root behind it.
+      const bounds = { l: h.negate().max(b), u: h };
       intersect(
-        nRay,
+        cRay,
         surfaces.map((s, i) => ({
           desc: { degree: s.degree, nodeType: s.nodeType },
           F: evaluators[i].evalF,
@@ -239,7 +248,7 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
         (t, contributor) => {
           // Materialize the hit point at the COMMON ANCESTOR of the dispatch
           // branches (shared node — see the viewDir note above).
-          const point = nRay.at(t).toVar();
+          const point = cRay.at(t).toVar();
           // Stop flag: declared at the common ancestor, assigned inside the
           // contributor branch (a common-ancestor var, so branch-safe).
           const stop = bool(false).toVar();
@@ -262,7 +271,10 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
           return stop;
         },
         {
-          tolerance: cfg.tolerance,
+          // tolerance is a box-length in the ORIGINAL ray parameter; scale it
+          // into the recentered s-parameter (s spans 2h). Clamp h to avoid a
+          // blow-up on a tangent chord (h → 0).
+          tolerance: cfg.tolerance.div(h.max(1e-6)),
           maxIterations: cfg.maxIterations,
           maxSteps: defaultMaxSteps(totalDegree, K),
         },
