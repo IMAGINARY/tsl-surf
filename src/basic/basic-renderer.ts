@@ -158,6 +158,11 @@ export interface BasicRendererOptions {
   fov: number;
   scale: number;
   rotation: Quaternion;
+  /**
+   * Pin the WebGL2 backend instead of WebGPU (with automatic fallback).
+   * Construction-time only: changing it requires a new renderer.
+   */
+  forceWebGL: boolean;
 }
 
 /**
@@ -181,6 +186,7 @@ const DEFAULT_BASIC_RENDERER_OPTIONS: BasicRendererOptions = {
   // of jsurf's `10^scale_factor` surface transform.
   scale: Math.pow(10, -0.64),
   rotation: new Quaternion(),
+  forceWebGL: false,
 };
 
 /** Async deps for {@link BasicRenderer}: shared base deps + basic scene setup. */
@@ -319,7 +325,10 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     container: HTMLElement,
     options: Partial<BasicRendererOptions> = {},
   ): Promise<{ deps: BasicRendererDeps; superDeps: RendererBaseDeps }> {
-    const superDeps = await super.prepareRendererBaseDeps(container);
+    const superDeps = await super.prepareRendererBaseDeps(
+      container,
+      options.forceWebGL ?? false,
+    );
     const optionsWithDefault: BasicRendererOptions = {
       ...DEFAULT_BASIC_RENDERER_OPTIONS,
       ...options,

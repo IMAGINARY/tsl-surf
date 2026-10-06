@@ -117,12 +117,19 @@ export abstract class RendererBase<
    */
   protected static async prepareRendererBaseDeps(
     container: HTMLElement,
+    forceWebGL = false,
   ): Promise<RendererBaseDeps> {
     // antialias:false — MSAA only smooths triangle edges, never the ray-traced
     // surface, and its 4× sample count conflicts with SSAAPassNode's internal
     // depth copy (WebGPU forbids 1×→4× texture copies). AA is handled by the
     // RenderPipeline. alpha:true so the page background shows through.
-    const renderer = new WebGPURenderer({ antialias: false, alpha: true });
+    // forceWebGL:true pins the WebGL2 backend instead of WebGPU (with
+    // automatic fallback); it is a construction-time option.
+    const renderer = new WebGPURenderer({
+      antialias: false,
+      alpha: true,
+      forceWebGL,
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(new Color(0xffffff), 0);
     container.appendChild(renderer.domElement);
