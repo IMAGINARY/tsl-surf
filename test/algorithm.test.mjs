@@ -31,6 +31,7 @@ import {
   validateBasicStateShape,
 } from "../src/basic/serialize.ts";
 import { paddingViewOffset } from "../src/basic/viewport.ts";
+import { runJsurfTests } from "./jsurf.test.mjs";
 
 let failed = 0;
 function check(name, cond) {
@@ -1340,6 +1341,8 @@ check(
       clamped.height > 0,
   );
 }
+
+runJsurfTests(check, approx);
 
 console.log(failed === 0 ? "\nALL PASS" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

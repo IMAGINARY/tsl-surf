@@ -28,6 +28,12 @@ export type {
   StateSchemaFailure,
   StateShapeResult,
 } from "./serialize";
+export { parseJsurf, jsurfToState, jsurfToWireState } from "./jsurf";
+export type {
+  JsurfConversionResult,
+  JsurfIssue,
+  JsurfStateResult,
+} from "./jsurf";
 export { BasicUI } from "./basic-ui";
 export type {
   EquationValidationResult,
