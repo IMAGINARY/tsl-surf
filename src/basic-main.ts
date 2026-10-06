@@ -418,6 +418,8 @@ function syncColorInputs(): void {
   opacityInput.value = String(opacity);
   opacityVal.textContent = opacity.toFixed(2);
   const bgOpacity = renderer.getBackgroundOpacity();
+  if (bgOpacity !== 0 && bgOpacity !== 1)
+    bgOpacityInput.step = bgOpacityInput.dataset.fineStep!;
   bgOpacityInput.value = String(bgOpacity);
   bgOpacityVal.textContent = bgOpacity.toFixed(2);
   syncBackgroundColorEnabled();
