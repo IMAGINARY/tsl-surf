@@ -405,6 +405,11 @@ const bgOpacityInput = document.getElementById(
 ) as HTMLInputElement;
 const bgOpacityVal = document.getElementById("bg-opacity-val")!;
 
+/** A fully transparent background makes its colour chooser irrelevant. */
+function syncBackgroundColorEnabled(): void {
+  bgColorInput.disabled = Number(bgOpacityInput.value) === 0;
+}
+
 function syncColorInputs(): void {
   positiveColorInput.value = colorToCss(renderer.getPositiveColor());
   negativeColorInput.value = colorToCss(renderer.getNegativeColor());
@@ -415,6 +420,7 @@ function syncColorInputs(): void {
   const bgOpacity = renderer.getBackgroundOpacity();
   bgOpacityInput.value = String(bgOpacity);
   bgOpacityVal.textContent = bgOpacity.toFixed(2);
+  syncBackgroundColorEnabled();
 }
 syncColorInputs();
 
@@ -437,6 +443,7 @@ bgOpacityInput.addEventListener("input", () => {
   const opacity = Number(bgOpacityInput.value);
   bgOpacityVal.textContent = opacity.toFixed(2);
   renderer.setBackgroundOpacity(opacity);
+  syncBackgroundColorEnabled();
 });
 
 // --- camera fov (0 = orthographic) -----------------------------------------
