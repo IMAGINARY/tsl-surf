@@ -1,6 +1,14 @@
-import { BasicUI, SCALE_MAX, SCALE_MIN, cssToColor, colorToCss } from "./basic";
+import {
+  BasicUI,
+  SCALE_MAX,
+  SCALE_MIN,
+  cssToColor,
+  colorToCss,
+  jsurfToState,
+} from "./basic";
 import type {
   EquationValidationResult,
+  JsurfStateResult,
   SetEquationResult,
   StateImportResult,
   ValidatedSurfaceEquation,
@@ -572,11 +580,13 @@ declare global {
     ) => Promise<CaptureResult>;
     exportBasic?: () => string;
     importBasic?: (text: string) => StateImportResult;
+    importBasicJsurf?: (text: string) => JsurfStateResult;
   }
 }
 window.basicUI = ui;
 window.exportBasic = () => renderer.export();
 window.importBasic = (text) => renderer.import(text);
+window.importBasicJsurf = (text) => jsurfToState(text);
 window.captureBasic = (
   size = 512,
   mode = AAMode.ssaa,
@@ -673,6 +683,73 @@ stateParseButton.addEventListener("click", () => {
   } else {
     document.documentElement.dataset.status = "error: " + result.message;
     alert(result.message);
+  }
+});
+
+// --- jsurf import -----------------------------------------------------------
+const jsurfFileButton = document.getElementById(
+  "jsurf-import-file",
+) as HTMLButtonElement;
+const jsurfUrlButton = document.getElementById(
+  "jsurf-import-url",
+) as HTMLButtonElement;
+const jsurfFileInput = document.getElementById(
+  "jsurf-file",
+) as HTMLInputElement;
+const jsurfUrlInput = document.getElementById("jsurf-url") as HTMLInputElement;
+
+/**
+ * Convert and apply a `.jsurf` document. Conversion failures block the import;
+ * warnings (features the renderer approximates) still import and are surfaced.
+ */
+function importJsurf(text: string): void {
+  const result = jsurfToState(text);
+  if (!result.ok) {
+    document.documentElement.dataset.status = "error: " + result.message;
+    alert(`jsurf import failed:\n\n${result.message}`);
+    return;
+  }
+  renderer.setState(result.state);
+  syncFromRenderer();
+  if (result.warnings.length > 0) {
+    console.warn("jsurf import warnings:", result.warnings);
+    const list = result.warnings
+      .map((w) => `- ${w.where}: ${w.message}`)
+      .join("\n");
+    document.documentElement.dataset.status = "imported-with-warnings";
+    alert(`jsurf imported with warnings:\n\n${list}`);
+  } else {
+    document.documentElement.dataset.status = "imported";
+  }
+}
+
+jsurfFileButton.addEventListener("click", () => jsurfFileInput.click());
+
+jsurfFileInput.addEventListener("change", async () => {
+  const file = jsurfFileInput.files?.[0];
+  jsurfFileInput.value = "";
+  if (!file) return;
+  importJsurf(await file.text());
+});
+
+jsurfUrlButton.addEventListener("click", async () => {
+  const url = jsurfUrlInput.value.trim();
+  if (url === "") {
+    alert("Enter a .jsurf URL first.");
+    return;
+  }
+  jsurfUrlButton.disabled = true;
+  try {
+    const response = await fetch(url);
+    if (!response.ok)
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    importJsurf(await response.text());
+  } catch (e) {
+    const message = (e as Error)?.message ?? String(e);
+    document.documentElement.dataset.status = "error: " + message;
+    alert(`Could not fetch ${url}:\n\n${message}`);
+  } finally {
+    jsurfUrlButton.disabled = false;
   }
 });
 

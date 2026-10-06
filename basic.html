@@ -271,7 +271,9 @@
       }
       #state-export,
       #state-import,
-      #state-parse {
+      #state-parse,
+      #jsurf-import-file,
+      #jsurf-import-url {
         flex: 1;
         padding: 6px 12px;
         border: 1px solid #888;
@@ -279,6 +281,21 @@
         background: #f3f3f3;
         font: inherit;
         cursor: pointer;
+      }
+      #jsurf-url {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 6px;
+        padding: 5px 8px;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        background: #fff;
+        font: inherit;
+      }
+      #jsurf-url:focus-visible {
+        outline: 2px solid -webkit-focus-ring-color;
+        outline-offset: -2px;
       }
       .state-text {
         display: block;
@@ -502,6 +519,39 @@
             id="state-file"
             type="file"
             accept="application/json,.json"
+            hidden
+          />
+        </details>
+
+        <details>
+          <summary>Import (jsurf)</summary>
+          <div class="row">
+            <button
+              id="jsurf-import-file"
+              type="button"
+              title="import a jSurfer .jsurf file from disk"
+            >
+              jsurf from file
+            </button>
+            <button
+              id="jsurf-import-url"
+              type="button"
+              title="import a jSurfer .jsurf file from a URL"
+            >
+              jsurf from URL
+            </button>
+          </div>
+          <input
+            id="jsurf-url"
+            type="url"
+            placeholder="https://…/example.jsurf"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <input
+            id="jsurf-file"
+            type="file"
+            accept=".jsurf,text/plain"
             hidden
           />
         </details>
