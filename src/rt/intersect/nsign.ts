@@ -36,7 +36,7 @@ import {
  * at the N+1 nodes, then map the samples through B (`poly = B · samples`).
  */
 export function bernsteinCoefficients(
-  f: (t: TSLNode) => TSLNode,
+  f: TSLFn<[TSLNode], TSLNode>,
   { nodes, B }: Interpolation,
   a: TSLNode,
   b: TSLNode,
@@ -90,7 +90,7 @@ export function countSignChanges(poly: TSLNode[]): Node<"uint"> {
  * built (inside a Fn body).
  */
 export function countBernsteinSignChanges(
-  f: (t: TSLNode) => TSLNode,
+  f: TSLFn<[TSLNode], TSLNode>,
   interp: Interpolation,
   a: TSLNode,
   b: TSLNode,
@@ -99,7 +99,7 @@ export function countBernsteinSignChanges(
 }
 
 export function makeSignCounter(
-  f: (t: TSLNode) => TSLNode,
+  f: TSLFn<[TSLNode], TSLNode>,
   N: number,
   nodeType: NodeType,
 ): TSLFn<[TSLNode, TSLNode], Node<"uint">> {

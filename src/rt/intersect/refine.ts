@@ -17,7 +17,7 @@ import type { TSLFn } from "../types";
  * (AGENTS.md invariant 3).
  */
 export function makeBisector(
-  f: (t: TSLNode) => TSLNode,
+  f: TSLFn<[TSLNode], TSLNode>,
   tolerance: TSLNode,
 ): TSLFn<[TSLNode, TSLNode], TSLNode> {
   return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {

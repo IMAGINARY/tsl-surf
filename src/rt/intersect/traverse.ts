@@ -64,7 +64,7 @@ export interface TraverseOpts {
  * bisection in refine.ts, a TSL Fn — structurally branch-safe).
  */
 export interface RootFinder {
-  boundRoots: (a: TSLNode, b: TSLNode) => Node<"uint">;
+  boundRoots: TSLFn<[TSLNode, TSLNode], Node<"uint">>;
   refine: TSLFn<[TSLNode, TSLNode], TSLNode>;
 }
 

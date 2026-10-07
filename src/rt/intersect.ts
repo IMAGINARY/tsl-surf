@@ -1,11 +1,11 @@
-import { select, uint } from "three/tsl";
+import { Fn, select, uint } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
 import { makeSignCounter } from "./intersect/nsign";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
-import type { NormalizedRay, Vec3Node } from "./types";
+import type { NormalizedRay, TSLFn, Vec3Node } from "./types";
 
 /**
  * One surface's build-time intersection signature: the degree-dependent
@@ -110,10 +110,14 @@ export function intersect(
   // The ray composition p(t) = Fᵢ(ray(t)) happens once per evaluator and is
   // shared by both consumers.
   const finders = surfaces.map((s) => {
-    const p = (t: TSLNode) => s.F(ray.at(t));
+    const p: TSLFn<[TSLNode], TSLNode> = Fn(([t]: [TSLNode]): TSLNode =>
+      s.F(ray.at(t)),
+    );
     const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
-    const boundRoots = (a: TSLNode, b: TSLNode): Node<"uint"> =>
-      select(s.enabled, countSigns(a, b), uint(0));
+    const boundRoots: TSLFn<[TSLNode, TSLNode], Node<"uint">> = Fn(
+      ([a, b]: [TSLNode, TSLNode]): Node<"uint"> =>
+        select(s.enabled, countSigns(a, b), uint(0)),
+    );
     const refine = makeBisector(p, opts.tolerance);
     return { boundRoots, refine };
   });
