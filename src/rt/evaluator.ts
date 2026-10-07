@@ -41,22 +41,28 @@ export function makeEvaluators(
   params: Record<string, TSLNode>,
   zoom: UniformNode<"float", number>,
 ): SurfaceEvaluators {
-  const evalF = Fn(([point]: [Vec3Node]): TSLNode => {
-    return compileProgram(defs, [ast], {
-      x: point.x.div(zoom),
-      y: point.y.div(zoom),
-      z: point.z.div(zoom),
-      params,
-    })[0];
-  });
-  const evalGrad = Fn(([point]: [Vec3Node]): Vec3Node => {
-    const [gx, gy, gz] = compileProgram(defs, gradAst, {
-      x: point.x.div(zoom),
-      y: point.y.div(zoom),
-      z: point.z.div(zoom),
-      params,
-    });
-    return vec3(gx, gy, gz);
-  });
+  const evalF = Fn(
+    ([point]: [Vec3Node]): TSLNode => {
+      return compileProgram(defs, [ast], {
+        x: point.x.div(zoom),
+        y: point.y.div(zoom),
+        z: point.z.div(zoom),
+        params,
+      })[0];
+    },
+    { point: "vec3", return: "float" },
+  );
+  const evalGrad = Fn(
+    ([point]: [Vec3Node]): Vec3Node => {
+      const [gx, gy, gz] = compileProgram(defs, gradAst, {
+        x: point.x.div(zoom),
+        y: point.y.div(zoom),
+        z: point.z.div(zoom),
+        params,
+      });
+      return vec3(gx, gy, gz);
+    },
+    { point: "vec3", return: "vec3" },
+  );
   return { evalF, evalGrad };
 }
