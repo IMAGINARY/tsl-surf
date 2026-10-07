@@ -301,6 +301,11 @@
       .field + .field {
         margin-top: var(--field-gap);
       }
+      #params,
+      #params + .field,
+      .panel-colors {
+        margin-top: 3ex;
+      }
       .field-grid:has(> .span2) > :nth-child(7),
       .field-grid:has(> .span2) > :nth-child(8) {
         margin-top: var(--field-gap);
@@ -502,7 +507,7 @@
             </span>
             <input id="fov" type="range" min="0" max="179" step="1" />
           </div>
-          <div class="field-grid">
+          <div class="field-grid panel-colors">
             <span class="field-label">+</span>
             <span class="field-label">-</span>
             <span class="field-head">

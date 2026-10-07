@@ -192,6 +192,7 @@ rendererModeSelect.addEventListener("change", () => {
 function syncParameterSliders(names: string[]): void {
   const values = renderer.getParameters();
   paramsEl.replaceChildren();
+  paramsEl.hidden = names.length === 0;
   for (const name of names) {
     const field = document.createElement("div");
     field.className = "field";
