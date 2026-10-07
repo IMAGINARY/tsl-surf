@@ -113,6 +113,39 @@
       }
       .equation-editor {
         position: relative;
+        display: block;
+      }
+      .equation-editor::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 4px;
+        pointer-events: none;
+      }
+      .equation-box {
+        display: flex;
+        align-items: stretch;
+        box-sizing: border-box;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        background: transparent;
+        resize: vertical;
+        overflow: hidden;
+        min-height: calc(1.45em + 14px);
+        max-height: calc(29em + 14px);
+      }
+      .equation-field {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .equation-equals {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        padding: 0 8px;
+        border-left: 1px solid #e4e4e4;
+        white-space: nowrap;
       }
       #equation,
       .state-text,
@@ -130,27 +163,37 @@
         tab-size: 2;
         scrollbar-gutter: stable;
       }
-      #equation,
       .state-text {
         min-height: calc(1.45em + 14px);
         max-height: calc(29em + 14px);
+      }
+      #equation,
+      .equation-highlight {
+        border: none;
+        border-radius: 0;
       }
       #equation {
         position: relative;
         z-index: 1;
         display: block;
+        height: 100%;
         overflow-y: auto;
-        resize: vertical;
+        resize: none;
+        outline: none;
       }
-      #equation:focus-visible,
+      .equation-editor:focus-within::after {
+        outline: 2px solid AccentColor;
+        outline-color: -webkit-focus-ring-color;
+        outline-offset: -2px;
+      }
       .state-text:focus-visible {
-        outline: 2px solid -webkit-focus-ring-color;
+        outline: 2px solid AccentColor;
+        outline-color: -webkit-focus-ring-color;
         outline-offset: -2px;
       }
       .equation-highlight {
         position: absolute;
         inset: 0;
-        border-color: transparent;
         overflow: hidden;
         color: transparent;
         pointer-events: none;
@@ -159,30 +202,32 @@
         background: rgba(192, 57, 43, 0.28);
         border-radius: 2px;
       }
-      .equation-status-wrap {
-        display: inline-flex;
-        vertical-align: middle;
-      }
-      #equation-status {
-        background: none;
-        border: none;
-        padding: 0;
-        font-size: 15px;
-        line-height: 1;
-        color: #c0392b;
-        cursor: pointer;
-      }
-      .equation-editor.invalid .equation-highlight {
+      .equation-editor.invalid .equation-box {
         background: #fdecea;
       }
-      .equation-editor.invalid #equation {
-        border-color: #c0392b;
+      .equation-editor.invalid .equation-equals {
+        cursor: help;
+        animation: equation-error-pulse 1s ease-in-out infinite alternate;
+      }
+      @keyframes equation-error-pulse {
+        from {
+          background: #fdecea;
+        }
+        to {
+          background: rgba(192, 57, 43, 0.28);
+        }
+      }
+      .equation-editor.invalid::after {
+        outline: 2px solid #c0392b;
+        outline-offset: -2px;
       }
       .equation-error-popup {
         position: absolute;
         top: calc(100% + 4px);
-        right: 0;
+        left: 50%;
+        transform: translateX(-50%);
         z-index: 20;
+        display: none;
         width: 320px;
         max-width: calc(100vw - 32px);
         box-sizing: border-box;
@@ -193,6 +238,10 @@
         box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
         white-space: pre-wrap;
         color: #c0392b;
+      }
+      .equation-editor.invalid:has(.equation-equals:hover)
+        .equation-error-popup {
+        display: block;
       }
       .row {
         display: flex;
@@ -419,32 +468,24 @@
       <div id="panel-scroll">
         <div class="panel-main">
           <h1 class="panel-title">SURFER</h1>
-          <span class="equation-status-wrap">
-            <button
-              id="equation-status"
-              type="button"
-              aria-label="equation error — click for details"
-              aria-haspopup="true"
-              aria-expanded="false"
-              hidden
-            >
-              ⓘ
-            </button>
+          <div class="equation-editor">
+            <div class="equation-box">
+              <div class="equation-field">
+                <div class="equation-highlight" aria-hidden="true"></div>
+                <textarea
+                  id="equation"
+                  rows="2"
+                  spellcheck="false"
+                  autocomplete="off"
+                ></textarea>
+              </div>
+              <span class="equation-equals">= 0</span>
+            </div>
             <div
               id="equation-error"
               class="equation-error-popup"
               role="tooltip"
-              hidden
             ></div>
-          </span>
-          <div class="equation-editor">
-            <div class="equation-highlight" aria-hidden="true"></div>
-            <textarea
-              id="equation"
-              rows="2"
-              spellcheck="false"
-              autocomplete="off"
-            ></textarea>
           </div>
           <div id="params"></div>
           <div class="field">

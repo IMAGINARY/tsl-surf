@@ -39,9 +39,6 @@ const equationInput = document.getElementById(
 const equationHighlight = document.querySelector<HTMLDivElement>(
   ".equation-highlight",
 )!;
-const equationStatus = document.getElementById(
-  "equation-status",
-) as HTMLButtonElement;
 const equationEditor = equationInput.closest(".equation-editor")!;
 const equationErrorPopup = document.getElementById("equation-error")!;
 const paramsEl = document.getElementById("params")!;
@@ -281,34 +278,14 @@ function renderHighlight(): void {
   syncHighlightScroll();
 }
 
-/** Grow the textarea to its content, up to the CSS `max-height` (then scroll). */
-function autoGrow(): void {
-  equationInput.style.height = "auto";
-  equationInput.style.height = `${equationInput.scrollHeight}px`;
-  syncHighlightScroll();
-}
-
 function setStatus(ok: boolean, message: string | null): void {
   // The error span sits in the pointer-events:none backdrop behind the
   // textarea, so its `title` is unreachable; mirror the message onto the
   // textarea to make the hover tooltip work.
   equationInput.title = ok ? "" : (message ?? "");
-  if (ok) {
-    equationStatus.hidden = true;
-    equationEditor.classList.remove("invalid");
-    lastErrorMessage = null;
-  } else {
-    equationStatus.hidden = false;
-    equationStatus.textContent = "ⓘ";
-    equationEditor.classList.add("invalid");
-    lastErrorMessage = message;
-  }
-  closeErrorPopup();
-}
-
-function closeErrorPopup(): void {
-  equationErrorPopup.hidden = true;
-  equationStatus.setAttribute("aria-expanded", "false");
+  equationErrorPopup.textContent = ok ? "" : (message ?? "");
+  equationEditor.classList.toggle("invalid", !ok);
+  lastErrorMessage = ok ? null : message;
 }
 
 function showResult(result: SetEquationResult): void {
@@ -324,7 +301,6 @@ function showResult(result: SetEquationResult): void {
     setStatus(false, result.message);
   }
   renderHighlight();
-  autoGrow();
 }
 
 /**
@@ -343,38 +319,7 @@ function showValidation(result: EquationValidationResult): void {
     setStatus(false, result.message);
   }
   renderHighlight();
-  autoGrow();
 }
-
-// Clicking ❌ reveals the full error text; ✅ is inert.
-equationStatus.addEventListener("click", (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  if (!lastErrorMessage) return;
-  if (equationErrorPopup.hidden) {
-    equationErrorPopup.textContent = lastErrorMessage;
-    equationErrorPopup.hidden = false;
-    equationStatus.setAttribute("aria-expanded", "true");
-  } else {
-    closeErrorPopup();
-  }
-});
-
-// The popup lives inside the section `<summary>`; keep clicks on it from
-// toggling the section.
-equationErrorPopup.addEventListener("click", (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-});
-
-document.addEventListener("pointerdown", (e) => {
-  if (equationErrorPopup.hidden) return;
-  if (!equationStatus.parentElement!.contains(e.target as Node))
-    closeErrorPopup();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeErrorPopup();
-});
 
 /** Last source that passed validation, or null while the input is invalid. */
 let pendingEquation: ValidatedSurfaceEquation | null = null;
@@ -395,7 +340,6 @@ function commitValidated(): void {
   errorRange = null;
   setStatus(true, null);
   renderHighlight();
-  autoGrow();
   syncParameterSliders(params);
 }
 
@@ -437,7 +381,6 @@ equationInput.addEventListener("keydown", (e) => {
     applyEquation();
   }
 });
-window.addEventListener("resize", autoGrow);
 applyEquation();
 
 // --- material and background colors & opacities -------------------------------------------------------
@@ -691,7 +634,6 @@ function syncFromRenderer(): void {
   errorRange = null;
   setStatus(true, null);
   renderHighlight();
-  autoGrow();
   syncParameterSliders(Object.keys(renderer.getParameters()));
   syncColorInputs();
   syncFov();
