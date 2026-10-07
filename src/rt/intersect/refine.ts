@@ -1,5 +1,6 @@
 import { Break, Fn, If, Loop, bool, float } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
+import type { TSLFn } from "../types";
 
 /**
  * Root refinement: bisect a bracketed root of F(ray(·)) on (a,b), returned
@@ -18,7 +19,7 @@ import type { TSLNode } from "../../expression/compile-tsl";
 export function makeBisector(
   f: (t: TSLNode) => TSLNode,
   tolerance: TSLNode,
-): (a: TSLNode, b: TSLNode) => TSLNode {
+): TSLFn<[TSLNode, TSLNode], TSLNode> {
   return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
     const x0 = float(a).toVar();
     const x1 = float(b).toVar();

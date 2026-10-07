@@ -128,8 +128,9 @@ export type { SurfaceMaterialPair } from "./material";
 export { normalizedRay, normalizedVec3 } from "./types";
 export { CameraType } from "./types";
 export type {
-  RayFn,
-  Vec3Node,
-  NormalizedVec3Node,
   NormalizedRay,
+  NormalizedVec3Node,
+  RayFn,
+  TSLFn,
+  Vec3Node,
 } from "./types";

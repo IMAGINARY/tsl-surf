@@ -6,7 +6,7 @@ import {
   type TSLNode,
 } from "../expression/compile-tsl";
 import type { GenNode } from "../expression/ast";
-import type { Vec3Node } from "./types";
+import type { TSLFn, Vec3Node } from "./types";
 
 /**
  * Evaluators for one surface: the expression Fᵢ and its gradient ∇Fᵢ as TSL
@@ -20,9 +20,9 @@ import type { Vec3Node } from "./types";
  */
 export interface SurfaceEvaluators {
   /** Fᵢ(point) as a TSL function — point in box-local space. */
-  evalF: (point: Vec3Node) => TSLNode;
+  evalF: TSLFn<[Vec3Node], TSLNode>;
   /** ∇Fᵢ(point) as a TSL function — point in box-local space. */
-  evalGrad: (point: Vec3Node) => Vec3Node;
+  evalGrad: TSLFn<[Vec3Node], Vec3Node>;
 }
 
 /**

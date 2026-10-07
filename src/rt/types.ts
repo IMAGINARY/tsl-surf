@@ -1,4 +1,5 @@
 import type Node from "three/src/nodes/core/Node.js";
+import type { FnNode } from "three/src/nodes/tsl/TSLCore.js";
 import type { TSLNode } from "../expression/compile-tsl";
 
 /** Projection type the box-local ray is built for. */
@@ -33,6 +34,18 @@ export function isBrandedType<T, B extends symbol>(
 
 /** Generic 3-component node used for ray/surface points. */
 export type Vec3Node = Node<"vec3">;
+
+/**
+ * A TSL `Fn` — a callable node the shader backend calls as a real WGSL
+ * function. `@types/three` declares it (`FnNode`) but, unlike the `Fn`
+ * factory, does not re-export it from `three/tsl`, hence the deep type import
+ * above. Declaring factory return types with this alias keeps the Fn identity
+ * (encapsulation) instead of erasing it to a plain function type.
+ */
+export type TSLFn<TArgs extends readonly unknown[], TReturn> = FnNode<
+  TArgs,
+  TReturn
+>;
 
 /** Runtime brand key: a real symbol so it can be stamped on and read back. */
 const normalizedBrand: unique symbol = Symbol("tsl-surf/NormalizedVec3");

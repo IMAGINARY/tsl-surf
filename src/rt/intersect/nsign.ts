@@ -1,6 +1,7 @@
 import { Fn, abs, add, float, mix, sign } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
+import type { TSLFn } from "../types";
 import {
   buildInterpolation,
   NodeType,
@@ -101,7 +102,7 @@ export function makeSignCounter(
   f: (t: TSLNode) => TSLNode,
   N: number,
   nodeType: NodeType,
-): (a: TSLNode, b: TSLNode) => Node<"uint"> {
+): TSLFn<[TSLNode, TSLNode], Node<"uint">> {
   const interp = buildInterpolation(N, nodeType);
   return Fn(([a, b]: [TSLNode, TSLNode]): Node<"uint"> =>
     countBernsteinSignChanges(f, interp, a, b),

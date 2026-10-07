@@ -12,6 +12,7 @@ import {
 } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../../expression/compile-tsl";
+import type { TSLFn } from "../types";
 
 // s = 2^floor(log2(id))  (heap-index level). `id > 0` is guaranteed by the
 // caller, so 31 - clz is the index of the highest set bit. Exact over the full
@@ -64,7 +65,7 @@ export interface TraverseOpts {
  */
 export interface RootFinder {
   boundRoots: (a: TSLNode, b: TSLNode) => Node<"uint">;
-  refine: (a: TSLNode, b: TSLNode) => TSLNode;
+  refine: TSLFn<[TSLNode, TSLNode], TSLNode>;
 }
 
 /**
