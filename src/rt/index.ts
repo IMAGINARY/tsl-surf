@@ -45,7 +45,7 @@
  * (value-level).
  */
 
-export { defaultMaxSteps, intersect } from "./intersect";
+export { intersect } from "./intersect";
 export type {
   IntersectBounds,
   IntersectOptions,

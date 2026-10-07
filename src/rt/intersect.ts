@@ -59,24 +59,6 @@ export interface IntersectOptions {
   tolerance: TSLNode;
   /** Bisection iteration cap (build-time JS number — structural). */
   maxIterations: number;
-  /** DFS step cap — use `defaultMaxSteps(totalDegree, K)` for the tuned
-   *  default. The summed count classifies the union like a degree-ΣNᵢ object
-   *  (ADR-0001), and disjoint surfaces need extra DFS nodes to isolate their
-   *  separate clusters, so the cap grows with K. */
-  maxSteps: number;
-}
-
-/**
- * Tuned default DFS step cap: `min((ΣNᵢ + 8·(K−1)) · 8, 160)`.
- *
- * `IntersectOptions.maxSteps` is required, so callers that want the default
- * opt in here (the app's ray tracer and the GPU tests). The summed count
- * classifies the union like a degree-ΣNᵢ object (ADR-0001), and disjoint
- * surfaces need extra DFS nodes to isolate their separate clusters, so the cap
- * grows with K.
- */
-export function defaultMaxSteps(totalDegree: number, K: number): number {
-  return Math.min((totalDegree + (K - 1) * 8) * 8, 160);
 }
 
 /**
@@ -139,6 +121,6 @@ export function intersect(
   });
 
   traverseIntervals(bounds.l, bounds.u, finders, onRoot, {
-    maxSteps: opts.maxSteps,
+    tolerance: opts.tolerance,
   });
 }

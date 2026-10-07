@@ -25,7 +25,7 @@ import type Node from "three/src/nodes/core/Node.js";
 import { parseProgram } from "../../src/expression/parser";
 import { compileProgram, type TSLNode } from "../../src/expression/compile-tsl";
 import { clipToUnitSphere } from "../../src/rt/clip";
-import { defaultMaxSteps, intersect } from "../../src/rt/intersect";
+import { intersect } from "../../src/rt/intersect";
 import { NodeType } from "../../src/algorithm/interpolation";
 import { normalizedRay, type NormalizedVec3Node } from "../../src/rt/types";
 import { CASES, MAX_ROOTS, STRIDE, ROOT_SLOTS } from "./cases.mjs";
@@ -143,10 +143,6 @@ async function main() {
           {
             tolerance,
             maxIterations: 24,
-            maxSteps: defaultMaxSteps(
-              surfDefs.reduce((a, s) => a + s.degree, 0),
-              surfDefs.length,
-            ),
           },
         );
       });

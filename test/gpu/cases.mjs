@@ -210,7 +210,7 @@ export const CASES = [
     // holding the pair until it is narrower than their separation, so the DFS
     // descends past level 15 (measured max depth 17) — where the old float
     // `gets` saturated s at 2^15 and silently mis-computed the sub-interval.
-    // Degree 8 -> defaultMaxSteps 64, well above the 39 steps it needs.
+    // The DFS subdivides until the interval narrows below the tolerance.
     name: "deep subdivision: close root pair",
     src: "(x+0.66)*(x+0.22)*(x-0.11)*(x-0.33)*(x-0.44)*(x-0.55)*(x-0.55002)*(x-0.77)",
     degree: 8,

@@ -1,6 +1,9 @@
 import {
+  Break,
+  Continue,
   If,
   Loop,
+  bool,
   countLeadingZeros,
   countTrailingZeros,
   float,
@@ -39,18 +42,18 @@ export function interval(
   l: TSLNode,
   u: TSLNode,
   id: Node<"uint">,
-): { a: TSLNode; b: TSLNode } {
+): { a: TSLNode; b: TSLNode; size: TSLNode } {
   const s = gets(id); // 2^k
   const invS = float(1).div(float(s)); // exact reciprocal (power of two)
-  const step = u.sub(l).mul(invS).toVar(); // interval width (u-l)/s
-  const a = l.add(step.mul(float(id.sub(s)))).toVar(); // id.sub(s) == id mod s
-  const b = a.add(step).toVar();
-  return { a, b };
+  const size = u.sub(l).mul(invS).toVar(); // interval width (u-l)/s
+  const a = l.add(size.mul(float(id.sub(s)))).toVar(); // id.sub(s) == id mod s
+  const b = a.add(size).toVar();
+  return { a, b, size };
 }
 
 export interface TraverseOpts {
-  /** DFS step cap. */
-  maxSteps: number;
+  /** Interval-width early-stop tolerance (the refinement tolerance, s-units). */
+  tolerance: TSLNode;
 }
 
 /**
@@ -92,12 +95,23 @@ export function traverseIntervals(
   onRoot: (t: TSLNode, contributor: Node<"uint">) => Node<"bool">,
   opts: TraverseOpts,
 ): void {
-  const { maxSteps } = opts;
+  const { tolerance } = opts;
   const K = finders.length;
   const id = uint(1).toVar();
-  Loop(maxSteps, () => {
-    If(id.greaterThan(uint(0)), () => {
-      const { a, b } = interval(l, u, id);
+  // @types/three omits Loop's boolean-condition (while) overload; the runtime
+  // supports it. Traversal ends via Break (id == 0, or sub-tolerance width).
+  // @ts-expect-error TS2769: No overload matches this call for bool(true)
+  Loop(bool(true), () => {
+    If(id.equal(uint(0)), () => {
+      Break();
+    }).Else(() => {
+      const { a, b, size } = interval(l, u, id);
+      // TODO: assume root of multiplicity > 1 for size <= tolerance.
+      //       Classify and emit!
+      If(size.lessThan(tolerance), () => {
+        id.assign(next(id));
+        Continue();
+      });
 
       // Per-finder counts + last positive contributor (unrolled over K).
       // Sentinel = surface count (out of the valid 0..K-1 range); unreachable

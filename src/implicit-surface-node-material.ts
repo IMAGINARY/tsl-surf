@@ -9,7 +9,6 @@ import type { NodeType } from "./algorithm/interpolation";
 import {
   buildRay,
   CameraType,
-  defaultMaxSteps,
   finalizeFragment,
   intersect,
   makeCompositor,
@@ -188,7 +187,6 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
     makeEvaluators(s.defs, s.ast, s.gradAst, params, zoom),
   );
   const K = surfaces.length;
-  const totalDegree = surfaces.reduce((acc, s) => acc + s.degree, 0);
 
   const surfaceColor = Fn(() => {
     const { nRay, nViewDir } = buildRay(
@@ -276,7 +274,6 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
           // blow-up on a tangent chord (h → 0).
           tolerance: cfg.tolerance.div(h.max(1e-6)),
           maxIterations: cfg.maxIterations,
-          maxSteps: defaultMaxSteps(totalDegree, K),
         },
       );
     });
