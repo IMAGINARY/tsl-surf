@@ -142,7 +142,6 @@ async function main() {
           },
           {
             tolerance,
-            maxIterations: 24,
           },
         );
       });

@@ -8,8 +8,8 @@
  *
  * Unlike page.ts (which exercises the bisector through the whole
  * intersector), this page tests makeBisector in ISOLATION: the Fn wrapper,
- * its function-local state, and the maxIterations contract (0 = initial
- * midpoint, no iterations) — the regression surface of the Fn refactor.
+ * its function-local state, and the tolerance early-stop — the regression
+ * surface of the Fn refactor.
  */
 import { WebGPURenderer, StorageBufferAttribute } from "three/webgpu";
 import { Fn, float, instanceIndex, storage, uniform } from "three/tsl";
@@ -33,13 +33,13 @@ async function main() {
 
   for (const c of BISECTOR_CASES) {
     // Per-case knobs as uniforms so one compute node serves the case; a/b
-    // and tolerance are value-level, maxIterations is structural (baked).
+    // and tolerance are value-level.
     const a = uniform(c.a);
     const b = uniform(c.b);
     const tolerance = uniform(c.tolerance);
     // f as a Fn — matches how the intersector passes evalF-based closures.
     const f = Fn(([t]: [TSLNode]): TSLNode => c.f(t));
-    const bisect = makeBisector(f, tolerance, c.maxIterations);
+    const bisect = makeBisector(f, tolerance);
 
     const out = new Float32Array(1);
     const outAttr = new StorageBufferAttribute(out, 1);

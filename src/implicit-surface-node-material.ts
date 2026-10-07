@@ -51,8 +51,6 @@ export interface SurfaceConfig<B extends ShadingBackend<any>> {
   zoom: UniformNode<"float", number>;
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
   tolerance: TSLNode;
-  /** Bisection iteration cap (build-time JS number — structural). */
-  maxIterations: number;
   /** Projection type for the box-local ray (default: perspective). */
   cameraType?: CameraType;
   /** Injected shading backend: owns the lighting model + material specifics. */
@@ -273,7 +271,6 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
           // into the recentered s-parameter (s spans 2h). Clamp h to avoid a
           // blow-up on a tangent chord (h → 0).
           tolerance: cfg.tolerance.div(h.max(1e-6)),
-          maxIterations: cfg.maxIterations,
         },
       );
     });

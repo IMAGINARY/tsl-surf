@@ -28,12 +28,10 @@ uniform copies.
 
 Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
 
-- **Structural** (equation text, surface add/remove, interpolation node type,
-  or bisection `maxIterations`): recompute per-surface degree `Nᵢ`, nodes,
-  matrix `Bᵢ`, rebuild the node graph, swap the material. `maxIterations` is
-  structural because it is the build-time bound of the bisection's runtime
-  `Loop`. K (the surface count) is structural too — the nsign-sum is unrolled
-  over K in JS.
+- **Structural** (equation text, surface add/remove, interpolation node type):
+  recompute per-surface degree `Nᵢ`, nodes, matrix `Bᵢ`, rebuild the node
+  graph, swap the material. K (the surface count) is structural too — the
+  nsign-sum is unrolled over K in JS.
 - **Value** (parameter slider, zoom, opacity, material, per-surface enable,
   bisection `tolerance`): mutate a persistent uniform only. No rebuild.
 
@@ -44,7 +42,7 @@ Two change granularities, do not conflate them (`src/main.ts` `rebuild()`):
    is **unrolled in JavaScript** into straight-line TSL. There are exactly two
    runtime `Loop`s over TSL `Var`s: the DFS interval search
    (`intersect/traverse.ts`) and the bisection refinement
-   (`intersect/refine.ts` — `Loop(maxIterations)` with an early `Break()` when
+   (`intersect/refine.ts` — an unbounded `Loop` with an early `Break()` when
    the bracket is tighter than `tolerance`). When editing the algorithm, keep
    this split — do not introduce runtime loops bounded by `Nᵢ`.
 2. **No dynamic array indexing in the shader.** Coefficients live in unrolled

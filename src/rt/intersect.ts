@@ -57,8 +57,6 @@ export interface IntersectBounds {
 export interface IntersectOptions {
   /** Bisection early-stop tolerance (runtime float uniform, value-level). */
   tolerance: TSLNode;
-  /** Bisection iteration cap (build-time JS number — structural). */
-  maxIterations: number;
 }
 
 /**
@@ -116,7 +114,7 @@ export function intersect(
     const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
     const boundRoots = (a: TSLNode, b: TSLNode): Node<"uint"> =>
       select(s.enabled, countSigns(a, b), uint(0));
-    const refine = makeBisector(p, opts.tolerance, opts.maxIterations);
+    const refine = makeBisector(p, opts.tolerance);
     return { boundRoots, refine };
   });
 

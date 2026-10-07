@@ -63,9 +63,9 @@ one), `cnt > 1` descends.
   cap; shader size grows with K and the prototype accepts that the shader
   eventually stops compiling.
 - **The runtime-loop story is unchanged.** Still exactly two runtime loops
-  (DFS + bisection); the bisector keeps `maxIterations` as its build-time
-  bound and `tolerance` as its value-level early stop. Everything
-  degree-dependent stays unrolled in JS (AGENTS.md invariant 1).
+  (DFS + bisection); the bisector's only stop is its value-level `tolerance`
+  early stop. Everything degree-dependent stays unrolled in JS (AGENTS.md
+  invariant 1).
 - **Definitions and parameters are global**: one shared def block parsed
   once, visible to every surface, built/differentiated/compiled once;
   surfaces share the parameter namespace.

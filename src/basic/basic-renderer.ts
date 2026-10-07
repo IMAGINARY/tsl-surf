@@ -93,8 +93,6 @@ const parseFailure = (e: ParseError): SetEquationFailure => ({
 
 /** Fallback interpolation degree for non-polynomial expressions. */
 const APPROX_DEGREE = 8;
-/** Bisection runtime-loop bound. */
-const MAX_ITERATIONS = 16;
 /** Bisection early-stop tolerance. */
 const TOLERANCE = 1e-4;
 
@@ -1126,7 +1124,6 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
       params: paramNodes,
       zoom: this.#scaleU,
       tolerance: this.#toleranceU,
-      maxIterations: MAX_ITERATIONS,
       cameraType: this.#cameraType,
       shading: this.#shading,
     });

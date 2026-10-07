@@ -40,9 +40,8 @@
  * Invariants: degree N is a build-time JS constant — everything N-dependent
  * is unrolled in JS; no dynamic array indexing; control flow only inside a
  * caller's Fn body (see AGENTS.md). The runtime loops are the DFS traversal
- * and the bisection refinement; the bisection's maxIterations is a
- * build-time number (structural) while its tolerance is a runtime uniform
- * (value-level).
+ * and the bisection refinement; both are bounded at runtime only by the
+ * value-level tolerance.
  */
 
 export { intersect } from "./intersect";

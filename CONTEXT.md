@@ -16,7 +16,7 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   path. It is root-finding
   only — shading lives in the caller (`buildSurfaceColorNode`'s `onRoot`,
   `src/implicit-surface-node-material.ts`).
-  Interface: `intersect(surfaces, bounds, onRoot, {tolerance, maxIterations})`
+  Interface: `intersect(surfaces, bounds, onRoot, {tolerance})`
   — front-to-back (all arguments mandatory; `bounds` is the required resolved
   `{l, u}` interval). The caller resolves the unit-sphere clip and gates the
   call on

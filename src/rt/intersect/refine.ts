@@ -1,4 +1,4 @@
-import { Break, Fn, If, Loop, float } from "three/tsl";
+import { Break, Fn, If, Loop, bool, float } from "three/tsl";
 import type { TSLNode } from "../../expression/compile-tsl";
 
 /**
@@ -8,30 +8,36 @@ import type { TSLNode } from "../../expression/compile-tsl";
  * per-surface dispatch (`If(contributor == i)` in intersect.ts) can call it
  * without depending on builder var-stack behavior inside branches.
  *
- * Runs as a runtime `Loop(maxIterations)` with an early `Break()` once the
- * bracket is tighter than `tolerance`. `maxIterations` is a build-time JS
- * number (structural — changing it recompiles the shader); `tolerance` is a
- * runtime float uniform (value-level). The Fn call must happen inside the
- * caller's Fn body (AGENTS.md invariant 3).
- *
- * maxIterations = 0 yields zero iterations: the initial midpoint is returned.
+ * Runs as an unbounded runtime `Loop` (a WGSL `while`), breaking once the
+ * bracket is tighter than `tolerance` (a runtime float uniform, value-level)
+ * or the midpoint stops making progress (the bracket reached float
+ * resolution — without this a `tolerance` at or below the float ULP would
+ * never terminate). The Fn call must happen inside the caller's Fn body
+ * (AGENTS.md invariant 3).
  */
 export function makeBisector(
   f: (t: TSLNode) => TSLNode,
   tolerance: TSLNode,
-  maxIterations: number,
 ): (a: TSLNode, b: TSLNode) => TSLNode {
   return Fn(([a, b]: [TSLNode, TSLNode]): TSLNode => {
     const x0 = float(a).toVar();
     const x1 = float(b).toVar();
     const v0 = f(x0).toVar();
     const m = x0.add(x1).mul(0.5).toVar();
-    Loop(maxIterations, () => {
+    // @types/three omits Loop's boolean-condition (while) overload; the
+    // runtime supports it. The bracket/convergence Breaks end the loop.
+    // @ts-expect-error TS2769: No overload matches this call for bool(true)
+    Loop(bool(true), () => {
       // early out once the bracket is tighter than the tolerance
       If(x1.sub(x0).lessThan(tolerance), () => {
         Break();
       });
       m.assign(x0.add(x1).mul(0.5));
+      // no progress: the midpoint rounds to an endpoint, so the bracket is at
+      // float resolution and a tighter tolerance is unreachable — stop.
+      If(m.equal(x0).or(m.equal(x1)), () => {
+        Break();
+      });
       const vm = f(m).toVar();
       If(
         v0.min(vm).lessThanEqual(0.0).and(v0.max(vm).greaterThanEqual(0.0)),

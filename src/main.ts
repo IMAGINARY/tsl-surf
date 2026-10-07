@@ -122,11 +122,9 @@ const lightTransformModeInput = document.getElementById(
 ) as HTMLSelectElement;
 const nodesSelect = document.getElementById("nodes") as HTMLSelectElement;
 const toleranceInput = document.getElementById("tolerance") as HTMLInputElement;
-const maxIterInput = document.getElementById("max-iter") as HTMLInputElement;
 
 const zoomVal = document.getElementById("zoom-val")!;
 const toleranceVal = document.getElementById("tolerance-val")!;
-const maxIterVal = document.getElementById("max-iter-val")!;
 
 // Populate the preset dropdown from src/presets.ts. `parameters`/`zoom` land
 // in the option's dataset (parameters JSON-encoded) so the change handler
@@ -195,9 +193,6 @@ let activeIndex = 0;
 const paramUniforms = new Map<string, UniformNode<"float", number>>();
 
 let nodeType: NodeType = nodesSelect.value as NodeType;
-// Bisection iteration cap: structural — changing it rebuilds the shader
-// (it is the runtime Loop's build-time bound).
-let maxIterations = Math.round(Number(maxIterInput.value));
 let currentMaterial: ImplicitSurfaceNodeMaterial<
   ShadingBackend<SurfaceMaterialProperties>
 > | null = null;
@@ -844,7 +839,6 @@ function rebuild(): void {
       params: paramNodes,
       zoom: zoomU,
       tolerance: toleranceU,
-      maxIterations,
       shading: shadingBackend,
     });
 
@@ -1079,18 +1073,6 @@ nodesSelect.addEventListener("change", () => {
   nodeType = nodesSelect.value as NodeType;
   rebuild();
 });
-// Structural: maxIterations is the runtime Loop's build-time bound, so each
-// knob move rebuilds the shader (input, live) — not just on release.
-maxIterInput.addEventListener("input", () => {
-  const v = Math.round(Number(maxIterInput.value));
-  const clamped = Math.min(32, Math.max(0, v));
-  maxIterInput.value = String(clamped);
-  maxIterVal.textContent = String(clamped);
-  if (clamped !== maxIterations) {
-    maxIterations = clamped;
-    rebuild();
-  }
-});
 
 zoomInput.addEventListener("input", () => {
   zoomU.value = Number(zoomInput.value);
@@ -1158,7 +1140,6 @@ toleranceVal.textContent = Math.pow(
   10,
   Number(toleranceInput.value),
 ).toExponential(1);
-maxIterVal.textContent = String(Math.round(Number(maxIterInput.value)));
 
 rebuild();
 
