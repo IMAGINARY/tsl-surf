@@ -13,7 +13,7 @@ import {
   type Mesh,
 } from "three";
 
-import { parseProgram, ParseError, ErrorCode } from "./expression/parser";
+import { parseProgram, ParseError, ErrorCode, formatParseError } from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
@@ -712,10 +712,11 @@ function showError(err: unknown): void {
     return;
   }
   // Parse/tokenize errors carry a machine-readable code; prefix it so the UI
-  // shows the error type alongside the caret-annotated message.
+  // shows the error type alongside the caret-annotated message (rebuilt from
+  // the error's stored pos/input by `formatParseError`).
   errorEl.textContent =
     err instanceof ParseError
-      ? `[${err.code}] ${err.message}`
+      ? `[${err.code}] ${formatParseError(err)}`
       : err instanceof Error
         ? err.message
         : String(err);

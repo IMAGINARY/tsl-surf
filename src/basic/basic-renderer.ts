@@ -59,7 +59,7 @@ export interface SetEquationFailure {
   ok: false;
   /** Machine-readable error code (see `ErrorCode`). */
   code: ErrorCode;
-  /** Human-readable message; when `pos` is present it carries a caret snippet. */
+  /** Human-readable message, plain; reconstruct a caret snippet from `pos`/`input`. */
   message: string;
   /** Zero-based offset of the failure in the source string, if known. */
   pos?: number;

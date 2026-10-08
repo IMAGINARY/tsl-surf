@@ -1,8 +1,9 @@
 /**
  * Errors raised while turning expression text into an AST, plus the machine-
  * readable codes the UI uses to pick display names/styling. `pos`/`input`
- * locate the failure inside the source string; when present, the message
- * carries a snippet with a caret under the offending character.
+ * locate the failure inside the source string. The message itself is plain;
+ * `formatParseError` reconstructs the snippet with a caret under the
+ * offending character from `pos`/`input` for consumers that render it.
  */
 
 export enum ErrorCode {
@@ -31,13 +32,24 @@ export enum ErrorCode {
 }
 
 /** Render `message` followed by the input line and a caret under `pos`. */
-export function formatError(
+function formatError(
   message: string,
   input: string,
   pos: number,
 ): string {
   const col = Math.max(0, Math.min(pos, input.length));
   return `${message}\n  ${input}\n  ${" ".repeat(col)}^`;
+}
+
+/**
+ * Reconstruct the caret-annotated snippet for a `ParseError` from the
+ * `pos`/`input` it stored. Returns the plain message when the failure has no
+ * locatable range (e.g. an empty or non-surface expression).
+ */
+export function formatParseError(error: ParseError): string {
+  return error.pos !== undefined && error.input !== undefined
+    ? formatError(error.message, error.input, error.pos)
+    : error.message;
 }
 
 export class ParseError extends Error {
@@ -58,11 +70,7 @@ export class ParseError extends Error {
     input?: string,
     end?: number,
   ) {
-    super(
-      pos !== undefined && input !== undefined
-        ? formatError(message, input, pos)
-        : message,
-    );
+    super(message);
     this.name = "ParseError";
     this.code = code;
     this.pos = pos;

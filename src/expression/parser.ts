@@ -3,7 +3,7 @@ import * as A from "./ast";
 import { ErrorCode, ParseError } from "./errors";
 import { tokenize, TokenKind, type Token } from "./tokenizer";
 
-export { ErrorCode, ParseError, TokenizeError } from "./errors";
+export { ErrorCode, ParseError, TokenizeError, formatParseError } from "./errors";
 
 const VARS: ReadonlySet<string> = new Set(["x", "y", "z"]);
 
@@ -398,8 +398,8 @@ class Parser {
  * fixed-degree polynomial interpolant along each ray.
  *
  * Every node carries `data.span` with its source offsets. Throws `ParseError`
- * (or `TokenizeError`) with a machine-readable `code` and a caret-annotated
- * message on failure.
+ * (or `TokenizeError`) with a machine-readable `code`, a plain message, and
+ * `pos`/`input`/`end` locating the failure on error.
  */
 export function parseExpression(input: string): Expression<SpanData> {
   if (input.trim() === "")

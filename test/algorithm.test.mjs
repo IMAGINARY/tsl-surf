@@ -3,6 +3,7 @@ import {
   parseProgram,
   ParseError,
   TokenizeError,
+  formatParseError,
 } from "../src/expression/parser.ts";
 import { ErrorCode } from "../src/expression/errors.ts";
 import { tokenize, TokenKind } from "../src/expression/tokenizer.ts";
@@ -473,7 +474,7 @@ check(
     }
   };
   const caretCol = (e) => {
-    const lines = e.message.split("\n");
+    const lines = formatParseError(e).split("\n");
     return lines.length >= 3 ? lines[2].indexOf("^") - 2 : -1; // -2: 2-space indent
   };
 
@@ -567,11 +568,18 @@ check(
     e.code === ErrorCode.UnexpectedToken && e.pos === 5,
   );
 
-  // message format: message line, input line, caret line
+  // message is plain; the caret snippet is reconstructed on demand from
+  // the error's stored pos/input.
   e = grab("x @ 2");
-  const lines = e.message.split("\n");
-  check("err: message has 3 lines", lines.length === 3);
+  check(
+    "err: message is plain (no input/caret)",
+    !e.message.includes("\n") && !e.message.includes("x @ 2"),
+  );
+  const formatted = formatParseError(e);
+  const lines = formatted.split("\n");
+  check("err: formatted has 3 lines", lines.length === 3);
   check("err: snippet is the input", lines[1] === "  x @ 2");
+  check("err: formatted caret column", caretCol(e) === 2);
 
   // token spans skip whitespace
   const toks = tokenize("  1.5 +ab ");

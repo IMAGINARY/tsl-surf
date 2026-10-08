@@ -370,10 +370,12 @@ mains, ctx)` (`compile-tsl.ts`) compiles each def body once per invocation
 
 - All failures throw `ParseError` (parser) or `TokenizeError` (tokenizer, a
   subclass) from `src/expression/errors.ts`. Each carries a machine-readable
-  `code` from the `ErrorCode` enum plus optional `pos`/`input`; when both are
-  present the message embeds a snippet with a caret under the offending
-  character. The UI prefixes `[code]` in `#error` — keep display-name mapping
-  of codes/token kinds at the UI level, not in the parser.
+  `code` from the `ErrorCode` enum plus optional `pos`/`input`/`end`. The
+  message is plain; `formatParseError(err)` rebuilds the snippet with a caret
+  under the offending character from `pos`/`input` for consumers that render
+  it (`main.ts`'s `#error`). The UI prefixes `[code]` in `#error` — keep
+  display-name mapping of codes/token kinds at the UI level, not in the
+  parser.
 - Token kinds are the string enum `TokenKind` (`src/expression/tokenizer.ts`),
   not string literals. Tokens carry `start`/`end` offsets into the raw input.
 
