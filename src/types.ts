@@ -19,6 +19,14 @@ export function isAAMode(m: unknown): m is AAMode {
   return Object.values(AAMode).includes(m);
 }
 
+/** Concrete GPU backend a `WebGPURenderer` resolved to after `init()`. */
+export enum RendererType {
+  /** WebGPU backend in use. */
+  webgpu = "webgpu",
+  /** WebGL2 backend in use (explicitly selected or automatic fallback). */
+  webgl2 = "webgl2",
+}
+
 /**
  * Valid SSAA sample levels: 2^level samples per pixel. three's SSAAPassNode has
  * no jitter table beyond 5, so larger levels are meaningless.

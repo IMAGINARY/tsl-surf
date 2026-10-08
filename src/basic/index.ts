@@ -45,5 +45,6 @@ export type {
 export type { ValidatedSurfaceEquation } from "./build";
 export { isValidatedSurfaceEquation } from "./build";
 export { cssToColor, colorToCss } from "./utils";
+export { RendererType } from "../types";
 export type { CaptureFailure, CaptureResult } from "../types";
 export { isCaptureFailure, captureFailureMessage } from "../types";

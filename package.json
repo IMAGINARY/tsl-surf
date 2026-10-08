@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node test/bundle.mjs && node node_modules/.cache/algo-test.mjs",
+    "test": "node test/bundle.mjs && node node_modules/.cache/algo-test.mjs && node test/backend-contract.test.mjs",
     "test:gpu": "node test/gpu/run.mjs",
     "jsurf-to-json": "tsx scripts/jsurf-to-json.ts"
   },

@@ -19,6 +19,7 @@ import type TypedEmitter from "typed-emitter";
 import type { EventMap } from "typed-emitter";
 import {
   AAMode,
+  RendererType,
   type AAOptions,
   type CaptureOptions,
   type CaptureResult,
@@ -156,6 +157,21 @@ export abstract class RendererBase<
   /** The current scene camera (changes when `setCamera` is called). */
   getCamera(): PerspectiveCamera | OrthographicCamera {
     return this._camera;
+  }
+
+  /**
+   * Concrete GPU backend the `WebGPURenderer` resolved to after `init()`.
+   * `webgl2` may be either an explicit `forceWebGL` selection or the automatic
+   * fallback when WebGPU is unavailable; the caller distinguishes those.
+   */
+  getRendererType(): RendererType {
+    const backend = this.renderer.backend as {
+      isWebGPUBackend?: boolean;
+      isWebGLBackend?: boolean;
+    };
+    return backend.isWebGPUBackend === true
+      ? RendererType.webgpu
+      : RendererType.webgl2;
   }
 
   protected get disposed(): boolean {
