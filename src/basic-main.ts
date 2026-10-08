@@ -16,6 +16,7 @@ import type {
 import {
   AAMode,
   ImageFormat,
+  RendererType,
   supportedImageFormats,
   toImageFormatOptions,
   captureFailureMessage,
@@ -155,7 +156,24 @@ let renderer = ui.renderer;
 const rendererModeSelect = document.getElementById(
   "renderer-mode",
 ) as HTMLSelectElement;
+const rendererBackendEl = document.getElementById("renderer-backend")!;
 rendererModeSelect.value = readForcedWebGL() ? "webgl" : "webgpu";
+
+/**
+ * Show which backend is actually running: the selected mode combined with the
+ * renderer's resolved type. A WebGPU selection that resolved to WebGL2 is the
+ * automatic fallback; an explicit WebGL2 selection is just WebGL2.
+ */
+function syncRendererBackend(): void {
+  rendererBackendEl.textContent =
+    rendererModeSelect.value === "webgl"
+      ? "WebGL2"
+      : renderer.getRendererType() === RendererType.webgl2
+        ? "WebGL2 (fallback)"
+        : "WebGPU";
+}
+syncRendererBackend();
+
 let switchingRenderer = false;
 
 async function switchRendererMode(forceWebGL: boolean): Promise<void> {
@@ -174,6 +192,7 @@ async function switchRendererMode(forceWebGL: boolean): Promise<void> {
   renderer.on("afterRender", syncExportText);
   window.basicUI = ui;
   syncFromRenderer();
+  syncRendererBackend();
   writeForcedWebGL(forceWebGL);
   document.documentElement.dataset.status = "rendered";
   rendererModeSelect.disabled = false;

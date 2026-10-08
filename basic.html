@@ -339,10 +339,6 @@
         font: inherit;
         cursor: pointer;
       }
-      #renderer-mode {
-        grid-column: 1;
-        grid-row: 2;
-      }
       #state-export,
       #state-import,
       #state-parse,
@@ -634,13 +630,20 @@
           <details>
             <summary>Renderer</summary>
             <div class="field-grid">
-              <label class="field-label" for="renderer-mode">backend</label>
-              <select id="renderer-mode">
+              <span class="field-label span2">requested backend</span>
+              <span class="field-label">active backend</span>
+
+              <select
+                id="renderer-mode"
+                class="span2"
+                aria-label="requested backend"
+              >
                 <option value="webgpu" selected>
                   WebGPU (with WebGL2 fallback)
                 </option>
                 <option value="webgl">WebGL2</option>
               </select>
+              <span class="field-value" id="renderer-backend">WebGPU</span>
             </div>
           </details>
         </details>
