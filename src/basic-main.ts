@@ -46,7 +46,7 @@ const paramsEl = document.getElementById("params")!;
 
 // Panel sidebar: close hides it (renderer reflows to fill) and reveals the ✎
 // button; the sidebar is user-resizable via its inner edge handle.
-const MIN_PANEL_WIDTH = 380;
+const MIN_PANEL_WIDTH = 390;
 const MIN_RENDERER_WIDTH = 120;
 const PANEL_MAX_WIDTH = 1600;
 
