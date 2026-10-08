@@ -166,8 +166,8 @@
         justify-content: space-between;
         gap: 8px;
       }
-      /* make the toggle a compact square and remove default margins */
-      #panel .panel-header button {
+      /* compact square icon buttons (panel + fullscreen toggles) */
+      .panel-icon-btn {
         background: transparent;
         border: 1px solid var(--panel-border-weak);
         color: inherit;
@@ -183,24 +183,28 @@
         font-size: 12px;
         line-height: 1;
       }
-      #panel .panel-header button:hover {
+      .panel-icon-btn:hover {
         background: rgba(255, 255, 255, 0.02);
       }
 
-      #panel.collapsed {
-        /* Wider collapsed width so header can contain both panel and fullscreen toggles */
-        width: 96px;
-        padding: 8px;
-        max-height: 48px; /* header-only height when collapsed */
-        overflow: hidden;
+      /* Two mutually exclusive views: the full controls (open) and the
+         open/fullscreen buttons alone (collapsed). CSS shows one at a time. */
+      #panel-closed-view {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
-      /* center header content when collapsed and remove heading margin */
-      #panel.collapsed .panel-header {
-        margin: 0;
-        justify-content: center;
-      }
-      #panel.collapsed .panel-header span {
+      #panel.collapsed #panel-open-view {
         display: none;
+      }
+      #panel:not(.collapsed) #panel-closed-view {
+        display: none;
+      }
+      #panel.collapsed {
+        width: auto;
+        max-height: none;
+        padding: 8px;
+        overflow: hidden;
       }
       /* ensure panel width fixed so no horizontal scroll appears */
       #panel {
@@ -293,292 +297,323 @@
   <body>
     <div id="view"></div>
     <div id="panel">
-      <h1 class="panel-header">
-        <span>TSL Surf</span>
-        <div style="display: inline-flex; gap: 8px; align-items: center">
-          <label for="theme-select" style="font-size: 12px; color: var(--muted)"
-            >Theme</label
-          >
-          <select id="theme-select" title="Theme: Light, Dark, Auto">
-            <option value="auto">Auto</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </div>
-        <div style="display: inline-flex; gap: 8px; align-items: center">
-          <button
-            id="panel-toggle"
-            type="button"
-            aria-expanded="true"
-            title="Toggle panel (P)"
-          >
-            ▾
-          </button>
-          <button
-            id="fullscreen-toggle"
-            type="button"
-            aria-pressed="false"
-            title="Toggle fullscreen (F)"
-          >
-            ⤢
-          </button>
-        </div>
-      </h1>
-      <div id="panel-body">
-        <div class="row">
-          <label for="preset">Predefined surfaces</label>
-          <!-- options populated from src/presets.ts in main.ts -->
-          <select id="preset">
-            <option value="">— choose a surface —</option>
-          </select>
-        </div>
-        <!-- Shared sub-expression definitions, visible to every row
+      <div id="panel-open-view">
+        <h1 class="panel-header">
+          <span>TSL Surf</span>
+          <div style="display: inline-flex; gap: 8px; align-items: center">
+            <label
+              for="theme-select"
+              style="font-size: 12px; color: var(--muted)"
+              >Theme</label
+            >
+            <select id="theme-select" title="Theme: Light, Dark, Auto">
+              <option value="auto">Auto</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+          <div style="display: inline-flex; gap: 8px; align-items: center">
+            <button
+              id="panel-toggle"
+              class="panel-icon-btn"
+              type="button"
+              aria-expanded="true"
+              title="Toggle panel (P)"
+            >
+              ▾
+            </button>
+            <button
+              id="fullscreen-toggle"
+              class="panel-icon-btn"
+              type="button"
+              aria-pressed="false"
+              title="Toggle fullscreen (F)"
+            >
+              ⛶
+            </button>
+          </div>
+        </h1>
+        <div id="panel-body">
+          <div class="row">
+            <label for="preset">Predefined surfaces</label>
+            <!-- options populated from src/presets.ts in main.ts -->
+            <select id="preset">
+              <option value="">— choose a surface —</option>
+            </select>
+          </div>
+          <!-- Shared sub-expression definitions, visible to every row
              (sequential scope). Parsed/differentiated/compiled once per
              rebuild; editing is structural. -->
-        <div class="row">
-          <label for="shared-defs">shared definitions (name = expr; …)</label>
-          <input
-            id="shared-defs"
-            type="text"
-            spellcheck="false"
-            placeholder="e.g. r = x^2+y^2+z^2;"
-          />
-        </div>
-        <!-- Surface list: rows are cloned from #surface-row-template by
-             src/surface-row.ts and appended here (src/main.ts). -->
-        <div id="surfaces"></div>
-        <div class="row">
-          <button id="add-surface" type="button">+ add surface</button>
-        </div>
-        <div id="error"></div>
-        <div id="params"></div>
-        <div class="row">
-          <label for="zoom">zoom <span class="val" id="zoom-val"></span></label>
-          <input
-            id="zoom"
-            type="range"
-            min="0.05"
-            max="2"
-            step="0.01"
-            value="0.44"
-          />
-        </div>
-
-        <details open>
-          <summary>Material</summary>
           <div class="row">
-            <label for="model">lighting model</label>
-            <!-- options populated from SURFACE_MODEL_KINDS in src/main.ts -->
-            <select id="model"></select>
+            <label for="shared-defs">shared definitions (name = expr; …)</label>
+            <input
+              id="shared-defs"
+              type="text"
+              spellcheck="false"
+              placeholder="e.g. r = x^2+y^2+z^2;"
+            />
           </div>
-          <div class="hint">
-            Switching the model rebuilds the shader. Per-surface material values
-            live in each surface row above.
+          <!-- Surface list: rows are cloned from #surface-row-template by
+             src/surface-row.ts and appended here (src/main.ts). -->
+          <div id="surfaces"></div>
+          <div class="row">
+            <button id="add-surface" type="button">+ add surface</button>
           </div>
-          <div id="physical-features" style="display: none">
+          <div id="error"></div>
+          <div id="params"></div>
+          <div class="row">
+            <label for="zoom"
+              >zoom <span class="val" id="zoom-val"></span
+            ></label>
+            <input
+              id="zoom"
+              type="range"
+              min="0.05"
+              max="2"
+              step="0.01"
+              value="0.44"
+            />
+          </div>
+
+          <details open>
+            <summary>Material</summary>
             <div class="row">
-              <label>physical features</label>
-              <label
-                ><input id="feat-clearcoat" type="checkbox" /> clearcoat</label
-              >
-              <label><input id="feat-sheen" type="checkbox" /> sheen</label>
-              <label
-                ><input id="feat-iridescence" type="checkbox" />
-                iridescence</label
-              >
-              <label
-                ><input id="feat-retroreflection" type="checkbox" />
-                retroreflection</label
-              >
-            </div>
-            <div class="row">
-              <label
-                title="Derives a tangent frame from UV/tangent attributes the ray-traced proxy box lacks"
-                ><input type="checkbox" disabled /> anisotropy</label
-              >
-              <label
-                title="Samples the framebuffer behind the hit at a refracted screen position — impossible per-hit in one forward pass"
-                ><input type="checkbox" disabled /> transmission</label
-              >
-              <label title="Requires transmission; same framebuffer limitation"
-                ><input type="checkbox" disabled /> dispersion</label
-              >
+              <label for="model">lighting model</label>
+              <!-- options populated from SURFACE_MODEL_KINDS in src/main.ts -->
+              <select id="model"></select>
             </div>
             <div class="hint">
-              Toggling a feature rebuilds the shader. Feature values are
-              per-surface, in each row's material panel above.
+              Switching the model rebuilds the shader. Per-surface material
+              values live in each surface row above.
             </div>
-          </div>
-        </details>
-
-        <details>
-          <summary>Lights</summary>
-          <div class="row">
-            <label
-              ><input id="manipulate" type="checkbox" /> manipulate lights
-              (click marker, drag gizmo)</label
-            >
-          </div>
-          <div class="row">
-            <label
-              >gizmo
-              <select id="light-transform-mode" title="Transform gizmo mode">
-                <option value="translate">Translate</option>
-                <option value="rotate">Rotate</option>
-              </select></label
-            >
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-light-0" type="checkbox" /> show key light
-              (area)</label
-            >
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-light-1" type="checkbox" /> show fill light
-              (point)</label
-            >
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-light-2" type="checkbox" /> show rim light
-              (directional)</label
-            >
-          </div>
-        </details>
-
-        <details>
-          <summary>Algorithm</summary>
-          <div class="row">
-            <label for="nodes">interpolation nodes</label>
-            <select id="nodes">
-              <option value="equidistant">equidistant</option>
-              <option value="chebyshev" selected>chebyshev</option>
-              <option value="chebyshev-lobatto">chebyshev-lobatto</option>
-            </select>
-          </div>
-          <div class="row">
-            <label for="tolerance"
-              >bisection tolerance <span class="val" id="tolerance-val"></span
-            ></label>
-            <input
-              id="tolerance"
-              type="range"
-              min="-7"
-              max="-1"
-              step="0.5"
-              value="-5"
-            />
-          </div>
-        </details>
-
-        <details>
-          <summary>Misc</summary>
-          <div class="row">
-            <label for="bg-color">background color</label>
-            <input id="bg-color" type="color" value="#ffffff" />
-          </div>
-          <div class="row">
-            <label for="bg-opacity"
-              >background opacity <span class="val" id="bg-opacity-val"></span
-            ></label>
-            <input
-              id="bg-opacity"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value="0"
-            />
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-proxy" type="checkbox" /> show proxy
-              geometry</label
-            >
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-clip" type="checkbox" /> show clip
-              geometry</label
-            >
-          </div>
-          <div class="row">
-            <label
-              ><input id="show-reference" type="checkbox" /> show reference
-              sphere (mesh)</label
-            >
-          </div>
-          <div class="row">
-            <label for="antialias">anti-aliasing</label>
-            <select id="antialias">
-              <option value="off">off</option>
-              <option value="fxaa" selected>FXAA</option>
-              <option value="ssaa">SSAA</option>
-            </select>
-          </div>
-          <div class="row">
-            <label for="ssaa-level"
-              >super-sampling level <span class="val" id="ssaa-level-val"></span
-            ></label>
-            <input
-              id="ssaa-level"
-              type="range"
-              min="0"
-              max="5"
-              step="1"
-              value="2"
-            />
-          </div>
-          <div class="row">
-            <label
-              ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
-              render every frame)</label
-            >
-          </div>
-        </details>
-        <details>
-          <summary>Capture</summary>
-          <div class="row capture-row">
-            <div class="capture-field">
-              <label for="capture-width">width (px)</label>
-              <input id="capture-width" type="number" min="1" value="512" />
+            <div id="physical-features" style="display: none">
+              <div class="row">
+                <label>physical features</label>
+                <label
+                  ><input id="feat-clearcoat" type="checkbox" />
+                  clearcoat</label
+                >
+                <label><input id="feat-sheen" type="checkbox" /> sheen</label>
+                <label
+                  ><input id="feat-iridescence" type="checkbox" />
+                  iridescence</label
+                >
+                <label
+                  ><input id="feat-retroreflection" type="checkbox" />
+                  retroreflection</label
+                >
+              </div>
+              <div class="row">
+                <label
+                  title="Derives a tangent frame from UV/tangent attributes the ray-traced proxy box lacks"
+                  ><input type="checkbox" disabled /> anisotropy</label
+                >
+                <label
+                  title="Samples the framebuffer behind the hit at a refracted screen position — impossible per-hit in one forward pass"
+                  ><input type="checkbox" disabled /> transmission</label
+                >
+                <label
+                  title="Requires transmission; same framebuffer limitation"
+                  ><input type="checkbox" disabled /> dispersion</label
+                >
+              </div>
+              <div class="hint">
+                Toggling a feature rebuilds the shader. Feature values are
+                per-surface, in each row's material panel above.
+              </div>
             </div>
-            <div class="capture-field">
-              <label for="capture-height">height (px)</label>
-              <input id="capture-height" type="number" min="1" value="512" />
+          </details>
+
+          <details>
+            <summary>Lights</summary>
+            <div class="row">
+              <label
+                ><input id="manipulate" type="checkbox" /> manipulate lights
+                (click marker, drag gizmo)</label
+              >
             </div>
+            <div class="row">
+              <label
+                >gizmo
+                <select id="light-transform-mode" title="Transform gizmo mode">
+                  <option value="translate">Translate</option>
+                  <option value="rotate">Rotate</option>
+                </select></label
+              >
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-light-0" type="checkbox" /> show key light
+                (area)</label
+              >
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-light-1" type="checkbox" /> show fill light
+                (point)</label
+              >
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-light-2" type="checkbox" /> show rim light
+                (directional)</label
+              >
+            </div>
+          </details>
+
+          <details>
+            <summary>Algorithm</summary>
+            <div class="row">
+              <label for="nodes">interpolation nodes</label>
+              <select id="nodes">
+                <option value="equidistant">equidistant</option>
+                <option value="chebyshev" selected>chebyshev</option>
+                <option value="chebyshev-lobatto">chebyshev-lobatto</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="tolerance"
+                >bisection tolerance <span class="val" id="tolerance-val"></span
+              ></label>
+              <input
+                id="tolerance"
+                type="range"
+                min="-7"
+                max="-1"
+                step="0.5"
+                value="-5"
+              />
+            </div>
+          </details>
+
+          <details>
+            <summary>Misc</summary>
+            <div class="row">
+              <label for="bg-color">background color</label>
+              <input id="bg-color" type="color" value="#ffffff" />
+            </div>
+            <div class="row">
+              <label for="bg-opacity"
+                >background opacity <span class="val" id="bg-opacity-val"></span
+              ></label>
+              <input
+                id="bg-opacity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value="0"
+              />
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-proxy" type="checkbox" /> show proxy
+                geometry</label
+              >
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-clip" type="checkbox" /> show clip
+                geometry</label
+              >
+            </div>
+            <div class="row">
+              <label
+                ><input id="show-reference" type="checkbox" /> show reference
+                sphere (mesh)</label
+              >
+            </div>
+            <div class="row">
+              <label for="antialias">anti-aliasing</label>
+              <select id="antialias">
+                <option value="off">off</option>
+                <option value="fxaa" selected>FXAA</option>
+                <option value="ssaa">SSAA</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="ssaa-level"
+                >super-sampling level
+                <span class="val" id="ssaa-level-val"></span
+              ></label>
+              <input
+                id="ssaa-level"
+                type="range"
+                min="0"
+                max="5"
+                step="1"
+                value="2"
+              />
+            </div>
+            <div class="row">
+              <label
+                ><input id="benchmark" type="checkbox" /> benchmark (show FPS,
+                render every frame)</label
+              >
+            </div>
+          </details>
+          <details>
+            <summary>Capture</summary>
+            <div class="row capture-row">
+              <div class="capture-field">
+                <label for="capture-width">width (px)</label>
+                <input id="capture-width" type="number" min="1" value="512" />
+              </div>
+              <div class="capture-field">
+                <label for="capture-height">height (px)</label>
+                <input id="capture-height" type="number" min="1" value="512" />
+              </div>
+            </div>
+            <div class="row">
+              <label for="capture-ssaa-level"
+                >super-sampling level
+                <span class="val" id="capture-ssaa-level-val"></span
+              ></label>
+              <input
+                id="capture-ssaa-level"
+                type="range"
+                min="0"
+                max="5"
+                step="1"
+                value="4"
+              />
+            </div>
+            <div class="row capture-actions">
+              <button id="show-capture-button" type="button">
+                Capture & Show
+              </button>
+              <button id="download-capture-button" type="button">
+                Capture & Download
+              </button>
+            </div>
+          </details>
+          <div class="hint">
+            Drag to rotate. Variables x, y, z; any other letter is a live
+            parameter with its own slider.
           </div>
-          <div class="row">
-            <label for="capture-ssaa-level"
-              >super-sampling level
-              <span class="val" id="capture-ssaa-level-val"></span
-            ></label>
-            <input
-              id="capture-ssaa-level"
-              type="range"
-              min="0"
-              max="5"
-              step="1"
-              value="4"
-            />
-          </div>
-          <div class="row capture-actions">
-            <button id="show-capture-button" type="button">
-              Capture & Show
-            </button>
-            <button id="download-capture-button" type="button">
-              Capture & Download
-            </button>
-          </div>
-        </details>
-        <div class="hint">
-          Drag to rotate. Variables x, y, z; any other letter is a live
-          parameter with its own slider.
         </div>
+        <!-- /#panel-body -->
       </div>
-      <!-- /#panel-body -->
+      <div id="panel-closed-view">
+        <button
+          id="panel-open-toggle"
+          class="panel-icon-btn"
+          type="button"
+          aria-expanded="false"
+          title="Toggle panel (P)"
+        >
+          ▸
+        </button>
+        <button
+          id="fullscreen-toggle-closed"
+          class="panel-icon-btn"
+          type="button"
+          aria-pressed="false"
+          title="Toggle fullscreen (F)"
+        >
+          ⛶
+        </button>
+      </div>
     </div>
     <template id="surface-row-template">
       <div class="surface-row">

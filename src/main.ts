@@ -424,22 +424,23 @@ const panel = new ParameterPanel(paramsEl, (name, value) => {
 // as a no-op and is re-pointed at the renderer right after bootstrap.
 let requestRender: () => void = () => {};
 
-// Fullscreen toggle reference (may be created later). Declared early so helper
-// functions below can reference it without TDZ errors.
-// Fullscreen toggle reference. Actual element and wiring created below once
-// panel DOM is available.
-let _fullscreenToggle: HTMLButtonElement | null = null;
+// Fullscreen toggle buttons (one in each panel view). Declared early so helper
+// functions below can reference them without TDZ errors.
+const _fullscreenToggles: HTMLButtonElement[] = [];
 
-// Panel collapse toggle (session-only state).
-// Keep DOM id lookups local to avoid colliding with `panel` ParameterPanel
+// Panel collapse toggles (one per view). Keep DOM id lookups local to avoid
+// colliding with `panel` ParameterPanel.
 const _panelRoot = document.getElementById("panel");
 const _panelToggle = document.getElementById(
   "panel-toggle",
 ) as HTMLButtonElement | null;
-// Fullscreen toggle button present in DOM (index.html). Wire reference.
-_fullscreenToggle = document.getElementById(
-  "fullscreen-toggle",
+const _panelOpenToggle = document.getElementById(
+  "panel-open-toggle",
 ) as HTMLButtonElement | null;
+for (const id of ["fullscreen-toggle", "fullscreen-toggle-closed"]) {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLButtonElement) _fullscreenToggles.push(el);
+}
 // Wire fullscreen behaviors after element creation
 function isFullscreen(): boolean {
   return !!document.fullscreenElement;
@@ -455,37 +456,47 @@ async function exitFullscreen(): Promise<void> {
 }
 
 function updateFullscreenButtonState() {
-  const pressed = String(isFullscreen());
-  if (_fullscreenToggle)
-    _fullscreenToggle.setAttribute("aria-pressed", pressed);
+  const active = isFullscreen();
+  const pressed = String(active);
+  for (const btn of _fullscreenToggles) {
+    btn.textContent = active ? "⤡" : "⛶";
+    btn.setAttribute("aria-pressed", pressed);
+  }
   requestRender();
 }
 
-if (_fullscreenToggle) {
-  _fullscreenToggle.addEventListener("click", async () => {
-    try {
-      if (isFullscreen()) await exitFullscreen();
-      else await enterFullscreen();
-    } catch {}
-    updateFullscreenButtonState();
-  });
+async function toggleFullscreen(): Promise<void> {
+  try {
+    if (isFullscreen()) await exitFullscreen();
+    else await enterFullscreen();
+  } catch {}
+  updateFullscreenButtonState();
+}
+
+for (const btn of _fullscreenToggles)
+  btn.addEventListener("click", toggleFullscreen);
+if (_fullscreenToggles.length > 0) {
   window.addEventListener("fullscreenchange", updateFullscreenButtonState);
   updateFullscreenButtonState();
 }
-/** Toggle panel collapsed state. */
+/** Toggle panel collapsed state (shows the open or collapsed view via CSS). */
 function setPanelCollapsed(collapsed: boolean) {
-  if (!_panelRoot || !_panelToggle) return;
+  if (!_panelRoot) return;
   _panelRoot.classList.toggle("collapsed", collapsed);
-  _panelToggle.setAttribute("aria-expanded", String(!collapsed));
-
+  const expanded = String(!collapsed);
+  if (_panelToggle) _panelToggle.setAttribute("aria-expanded", expanded);
+  if (_panelOpenToggle)
+    _panelOpenToggle.setAttribute("aria-expanded", expanded);
   requestRender();
 }
 
-if (_panelToggle && _panelRoot) {
-  _panelToggle.addEventListener("click", () => {
-    const collapsed = !_panelRoot!.classList.contains("collapsed");
+if (_panelRoot) {
+  const togglePanel = () => {
+    const collapsed = !_panelRoot.classList.contains("collapsed");
     setPanelCollapsed(collapsed);
-  });
+  };
+  if (_panelToggle) _panelToggle.addEventListener("click", togglePanel);
+  if (_panelOpenToggle) _panelOpenToggle.addEventListener("click", togglePanel);
 
   // keyboard shortcut: 'p' toggles panel. ignore when focus in editable fields
   window.addEventListener("keydown", (e) => {
@@ -519,7 +530,7 @@ if (_panelToggle && _panelRoot) {
       return;
     if (e.key === "f" || e.key === "F") {
       e.preventDefault();
-      if (_fullscreenToggle) _fullscreenToggle.click();
+      void toggleFullscreen();
     }
   });
 }
