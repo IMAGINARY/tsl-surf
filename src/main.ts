@@ -472,62 +472,13 @@ if (_fullscreenToggle) {
   window.addEventListener("fullscreenchange", updateFullscreenButtonState);
   updateFullscreenButtonState();
 }
-// Transition handler ref to remove listeners when toggling rapidly
-let _panelTransitionHandler: ((ev: TransitionEvent) => void) | null = null;
-
-/**
- * Toggle panel collapsed state.
- * opts.animate=false will suppress the animating class and listener.
- */
-function setPanelCollapsed(collapsed: boolean, opts?: { animate?: boolean }) {
+/** Toggle panel collapsed state. */
+function setPanelCollapsed(collapsed: boolean) {
   if (!_panelRoot || !_panelToggle) return;
-  const animate = opts?.animate ?? true;
-
-  // remove any previous handler to avoid leaks when toggling quickly
-  if (_panelTransitionHandler) {
-    _panelRoot.removeEventListener(
-      "transitionend",
-      _panelTransitionHandler as EventListener,
-    );
-    _panelTransitionHandler = null;
-  }
-
-  if (animate) _panelRoot.classList.add("animating");
   _panelRoot.classList.toggle("collapsed", collapsed);
   _panelToggle.setAttribute("aria-expanded", String(!collapsed));
 
   requestRender();
-
-  if (animate) {
-    _panelTransitionHandler = (ev: TransitionEvent) => {
-      if (ev.target !== _panelRoot) return;
-      // On open, max-height finishes last; on close, width finishes last.
-      if (!collapsed && ev.propertyName === "max-height") {
-        _panelRoot.classList.remove("animating");
-        if (_panelTransitionHandler) {
-          _panelRoot.removeEventListener(
-            "transitionend",
-            _panelTransitionHandler as EventListener,
-          );
-          _panelTransitionHandler = null;
-        }
-      }
-      if (collapsed && ev.propertyName === "width") {
-        _panelRoot.classList.remove("animating");
-        if (_panelTransitionHandler) {
-          _panelRoot.removeEventListener(
-            "transitionend",
-            _panelTransitionHandler as EventListener,
-          );
-          _panelTransitionHandler = null;
-        }
-      }
-    };
-    _panelRoot.addEventListener(
-      "transitionend",
-      _panelTransitionHandler as EventListener,
-    );
-  }
 }
 
 if (_panelToggle && _panelRoot) {

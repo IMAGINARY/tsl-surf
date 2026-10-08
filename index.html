@@ -187,26 +187,12 @@
         background: rgba(255, 255, 255, 0.02);
       }
 
-      /* Sequential open: width then vertical. Sequential close: vertical then width.
-         Achieve by swapping transition delays between normal and collapsed states. */
-      #panel {
-        /* open state: width immediate, max-height delayed */
-        transition:
-          width 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 0ms,
-          max-height 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 180ms,
-          padding 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 0ms;
-      }
       #panel.collapsed {
-        /* collapsed state: max-height immediate (vertical close first), width delayed */
         /* Wider collapsed width so header can contain both panel and fullscreen toggles */
         width: 96px;
         padding: 8px;
         max-height: 48px; /* header-only height when collapsed */
         overflow: hidden;
-        transition:
-          width 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 180ms,
-          max-height 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 0ms,
-          padding 180ms cubic-bezier(0.2, 0.9, 0.2, 1) 0ms;
       }
       /* center header content when collapsed and remove heading margin */
       #panel.collapsed .panel-header {
@@ -215,11 +201,6 @@
       }
       #panel.collapsed .panel-header span {
         display: none;
-      }
-      /* keep fullscreen button visible when collapsed; panel widened to fit */
-      /* Hide scrollbars while animating; reveal after animation completes */
-      #panel.animating {
-        overflow: hidden;
       }
       /* ensure panel width fixed so no horizontal scroll appears */
       #panel {
@@ -419,8 +400,7 @@
                 title="Samples the framebuffer behind the hit at a refracted screen position — impossible per-hit in one forward pass"
                 ><input type="checkbox" disabled /> transmission</label
               >
-              <label
-                title="Requires transmission; same framebuffer limitation"
+              <label title="Requires transmission; same framebuffer limitation"
                 ><input type="checkbox" disabled /> dispersion</label
               >
             </div>
@@ -762,7 +742,13 @@
                   🔗
                 </button></label
               >
-              <input class="m-ior" type="range" min="1" max="2.33" step="0.01" />
+              <input
+                class="m-ior"
+                type="range"
+                min="1"
+                max="2.33"
+                step="0.01"
+              />
             </div>
             <div class="row" data-field="specularColor">
               <label
@@ -1018,9 +1004,7 @@
               />
             </div>
             <div class="row" data-field="ior">
-              <label
-                >ior <span class="val m-back-ior-val"></span></label
-              >
+              <label>ior <span class="val m-back-ior-val"></span></label>
               <input
                 class="m-back-ior"
                 type="range"
@@ -1036,8 +1020,8 @@
             <div class="row" data-field="specularIntensity">
               <label
                 >specular intensity
-                <span class="val m-back-specular-intensity-val"></span></label
-              >
+                <span class="val m-back-specular-intensity-val"></span
+              ></label>
               <input
                 class="m-back-specular-intensity"
                 type="range"
@@ -1048,8 +1032,8 @@
             </div>
             <div class="row" data-field="clearcoat">
               <label
-                >clearcoat <span class="val m-back-clearcoat-val"></span></label
-              >
+                >clearcoat <span class="val m-back-clearcoat-val"></span
+              ></label>
               <input
                 class="m-back-clearcoat"
                 type="range"
@@ -1061,8 +1045,8 @@
             <div class="row" data-field="clearcoatRoughness">
               <label
                 >clearcoat roughness
-                <span class="val m-back-clearcoat-roughness-val"></span></label
-              >
+                <span class="val m-back-clearcoat-roughness-val"></span
+              ></label>
               <input
                 class="m-back-clearcoat-roughness"
                 type="range"
@@ -1078,8 +1062,8 @@
             <div class="row" data-field="sheenRoughness">
               <label
                 >sheen roughness
-                <span class="val m-back-sheen-roughness-val"></span></label
-              >
+                <span class="val m-back-sheen-roughness-val"></span
+              ></label>
               <input
                 class="m-back-sheen-roughness"
                 type="range"
@@ -1090,9 +1074,8 @@
             </div>
             <div class="row" data-field="iridescence">
               <label
-                >iridescence
-                <span class="val m-back-iridescence-val"></span></label
-              >
+                >iridescence <span class="val m-back-iridescence-val"></span
+              ></label>
               <input
                 class="m-back-iridescence"
                 type="range"
@@ -1104,8 +1087,8 @@
             <div class="row" data-field="iridescenceIOR">
               <label
                 >iridescence ior
-                <span class="val m-back-iridescence-ior-val"></span></label
-              >
+                <span class="val m-back-iridescence-ior-val"></span
+              ></label>
               <input
                 class="m-back-iridescence-ior"
                 type="range"
@@ -1117,8 +1100,8 @@
             <div class="row" data-field="iridescenceThickness">
               <label
                 >iridescence thickness (nm)
-                <span class="val m-back-iridescence-thickness-val"></span></label
-              >
+                <span class="val m-back-iridescence-thickness-val"></span
+              ></label>
               <input
                 class="m-back-iridescence-thickness"
                 type="range"
@@ -1130,8 +1113,8 @@
             <div class="row" data-field="retroreflectivity">
               <label
                 >retroreflectivity
-                <span class="val m-back-retroreflectivity-val"></span></label
-              >
+                <span class="val m-back-retroreflectivity-val"></span
+              ></label>
               <input
                 class="m-back-retroreflectivity"
                 type="range"
