@@ -13,7 +13,12 @@ import {
   type Mesh,
 } from "three";
 
-import { parseProgram, ParseError, ErrorCode, formatParseError } from "./expression/parser";
+import {
+  parseProgram,
+  ParseError,
+  ErrorCode,
+  formatParseError,
+} from "./expression/parser";
 import { collectParams } from "./expression/ast";
 import { polyDegree } from "./expression/degree";
 import { differentiateProgram } from "./expression/differentiate";
@@ -310,14 +315,12 @@ function restoreMaterial(
     if (c.backRoughness !== undefined) pair.back.setRoughness(c.backRoughness);
   }
   if (pair.front instanceof SurfacePhongMaterialProperties) {
-    if (c.frontSpecular !== undefined)
-      pair.front.setSpecular(c.frontSpecular);
+    if (c.frontSpecular !== undefined) pair.front.setSpecular(c.frontSpecular);
     if (c.frontShininess !== undefined)
       pair.front.setShininess(c.frontShininess);
   }
   if (pair.back instanceof SurfacePhongMaterialProperties) {
-    if (c.backSpecular !== undefined)
-      pair.back.setSpecular(c.backSpecular);
+    if (c.backSpecular !== undefined) pair.back.setSpecular(c.backSpecular);
     if (c.backShininess !== undefined) pair.back.setShininess(c.backShininess);
   }
 }
@@ -528,39 +531,9 @@ function setPanelCollapsed(collapsed: boolean, opts?: { animate?: boolean }) {
 }
 
 if (_panelToggle && _panelRoot) {
-  let userCollapsed = false; // explicit user preference
-  let autoCollapsed = false; // auto-hide flag
-  let pointerInsidePanel = false; // true while mouse/pointer is inside the panel
-  let inactivityTimer: number | undefined;
-
-  function clearInactivityTimer() {
-    if (inactivityTimer !== undefined) {
-      clearTimeout(inactivityTimer);
-      inactivityTimer = undefined;
-    }
-  }
-
-  function resetInactivityTimer() {
-    clearInactivityTimer();
-    if (userCollapsed) return; // respect explicit user collapse
-    inactivityTimer = window.setTimeout(() => {
-      if (_panelRoot && !_panelRoot.classList.contains("collapsed")) {
-        setPanelCollapsed(true);
-        autoCollapsed = true;
-      }
-    }, 10000);
-  }
-
   _panelToggle.addEventListener("click", () => {
     const collapsed = !_panelRoot!.classList.contains("collapsed");
     setPanelCollapsed(collapsed);
-    userCollapsed = collapsed;
-    // user explicitly opened the panel: clear any auto-collapsed state so
-    // future activity can restart the inactivity timer as expected.
-    if (!collapsed) {
-      autoCollapsed = false;
-      resetInactivityTimer();
-    } else clearInactivityTimer();
   });
 
   // keyboard shortcut: 'p' toggles panel. ignore when focus in editable fields
@@ -578,11 +551,6 @@ if (_panelToggle && _panelRoot) {
       e.preventDefault();
       const collapsed = !_panelRoot.classList.contains("collapsed");
       setPanelCollapsed(collapsed);
-      userCollapsed = collapsed;
-      if (!collapsed) {
-        autoCollapsed = false;
-        resetInactivityTimer();
-      } else clearInactivityTimer();
     }
   });
 
@@ -603,98 +571,6 @@ if (_panelToggle && _panelRoot) {
       if (_fullscreenToggle) _fullscreenToggle.click();
     }
   });
-
-  const activityEvents = [
-    "pointermove",
-    "mousemove",
-    "keydown",
-    "wheel",
-    "touchstart",
-    "mousedown",
-  ];
-  function onUserActivity() {
-    // If the pointer is within the panel, keep it open — do not restart the
-    // inactivity timer or allow activity to reopen/affect auto-collapse. This
-    // ensures the panel remains visible while the user is interacting with
-    // controls inside it.
-    if (pointerInsidePanel) return;
-
-    // If panel was auto-collapsed, do not reopen on activity. Keep hidden
-    // until user explicitly toggles it. If panel is visible, refresh timer.
-    if (autoCollapsed && !userCollapsed) return;
-    if (_panelRoot && !_panelRoot.classList.contains("collapsed"))
-      resetInactivityTimer();
-  }
-  for (const ev of activityEvents)
-    window.addEventListener(ev, onUserActivity, { passive: true });
-
-  // Keep the panel open while the pointer is inside it. Clearing the
-  // inactivity timer on entry prevents the auto-hide from firing while the
-  // user is interacting; restarting it on leave resumes the usual behavior.
-  _panelRoot.addEventListener("pointerenter", () => {
-    pointerInsidePanel = true;
-    clearInactivityTimer();
-  });
-  _panelRoot.addEventListener("pointerleave", () => {
-    pointerInsidePanel = false;
-    // Only restart the timer if the panel is open and the user hasn't
-    // explicitly collapsed it.
-    if (!_panelRoot.classList.contains("collapsed") && !userCollapsed)
-      resetInactivityTimer();
-  });
-
-  // initialize pointerInsidePanel based on current hover state. If the
-  // pointer is already within the panel when we attach listeners, don't
-  // start the inactivity timer so the panel won't auto-hide immediately.
-  try {
-    pointerInsidePanel = _panelRoot.matches(":hover");
-  } catch {}
-  if (pointerInsidePanel) {
-    clearInactivityTimer();
-  } else if (!userCollapsed) resetInactivityTimer();
-
-  // It's possible the browser hasn't applied the :hover state yet when this
-  // script runs (pointer started inside the panel before load). Re-check on
-  // the next animation frame and on the first pointermove to robustly detect
-  // that case and prevent the panel auto-hiding immediately.
-  requestAnimationFrame(() => {
-    try {
-      if (_panelRoot.matches(":hover")) {
-        pointerInsidePanel = true;
-        clearInactivityTimer();
-      }
-    } catch {}
-  });
-
-  const firstPointerMoveHandler = (e: PointerEvent) => {
-    try {
-      const r = _panelRoot.getBoundingClientRect();
-      const inside =
-        e.clientX >= r.left &&
-        e.clientX <= r.right &&
-        e.clientY >= r.top &&
-        e.clientY <= r.bottom;
-      if (inside) {
-        pointerInsidePanel = true;
-        clearInactivityTimer();
-      } else {
-        pointerInsidePanel = false;
-        if (!_panelRoot.classList.contains("collapsed") && !userCollapsed)
-          resetInactivityTimer();
-      }
-    } catch {}
-    // remove this one-shot handler
-    window.removeEventListener(
-      "pointermove",
-      firstPointerMoveHandler as EventListener,
-      { capture: true },
-    );
-  };
-  window.addEventListener(
-    "pointermove",
-    firstPointerMoveHandler as EventListener,
-    { capture: true, passive: true },
-  );
 }
 
 function showError(err: unknown): void {
