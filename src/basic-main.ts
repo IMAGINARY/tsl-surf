@@ -596,7 +596,7 @@ function snapshotUi(): PersistedUi {
   );
   return {
     panelWidth: Number.isFinite(panelWidth) ? panelWidth : undefined,
-    panelHidden: panelEl.hidden,
+    panelHidden: panelEl.hidden !== false,
     captureFormat: captureFormatSelect.value,
     captureQuality: Number(captureQualityInput.value),
     captureSize: Number(captureSizeInput.value),
