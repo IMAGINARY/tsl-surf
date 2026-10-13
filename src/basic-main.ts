@@ -12,6 +12,7 @@ import type {
   EquationValidationResult,
   JsurfStateResult,
   SetEquationResult,
+  ShaderCode,
   StateImportResult,
   ValidatedSurfaceEquation,
 } from "./basic";
@@ -678,12 +679,14 @@ declare global {
     exportBasic?: () => string;
     importBasic?: (text: string) => StateImportResult;
     importBasicJsurf?: (text: string) => JsurfStateResult;
+    shaderBasic?: () => Promise<ShaderCode>;
   }
 }
 window.basicUI = ui;
 window.exportBasic = () => renderer.export();
 window.importBasic = (text) => renderer.import(text);
 window.importBasicJsurf = (text) => jsurfToState(text);
+window.shaderBasic = () => renderer.getShaderCode();
 window.captureBasic = (
   size = 512,
   mode = AAMode.ssaa,

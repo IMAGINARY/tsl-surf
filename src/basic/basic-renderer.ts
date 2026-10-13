@@ -37,7 +37,7 @@ import {
   type AnalyzedSurface,
   type ValidatedSurfaceEquation,
 } from "./build";
-import { AAMode } from "../types";
+import { AAMode, RendererType } from "../types";
 import { brand } from "../rt/types";
 import { colorToCss, cssToColor } from "./utils";
 import { paddingViewOffset, type Padding } from "./viewport";
@@ -260,6 +260,17 @@ export type StateValidationResult =
 
 /** Result of {@link BasicRenderer.import}. */
 export type StateImportResult = { ok: true } | StateValidationFailure;
+
+/**
+ * Debug payload for {@link BasicRenderer.getShaderCode}: the compiled shader
+ * pair for the current surface material, as emitted for the active backend.
+ */
+export interface ShaderCode {
+  /** Backend the code was compiled for. */
+  backend: RendererType;
+  vertexShader: string;
+  fragmentShader: string;
+}
 
 /** Initial parameter value convention (matches the app's parameter panel). */
 function defaultParameterValue(name: string): number {
@@ -944,6 +955,28 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
     this.#controls.dispose();
     this.#currentMaterial?.dispose();
     super.dispose();
+  }
+
+  // --- debug ----------------------------------------------------------------
+
+  /**
+   * Debug: the compiled shader pair for the current surface material, as
+   * emitted for the active backend (WGSL on WebGPU, GLSL on WebGL2). Thin
+   * wrapper over three's `renderer.debug.getShaderAsync`, which recompiles the
+   * material on each call — invoke on demand, never per frame.
+   */
+  async getShaderCode(): Promise<ShaderCode> {
+    const { vertexShader, fragmentShader } =
+      await this.renderer.debug.getShaderAsync(
+        this.scene,
+        this.getCamera(),
+        this.#mesh,
+      );
+    return {
+      backend: this.getRendererType(),
+      vertexShader: vertexShader ?? "",
+      fragmentShader: fragmentShader ?? "",
+    };
   }
 
   // --- internals ------------------------------------------------------------

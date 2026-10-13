@@ -13,6 +13,7 @@ export type {
   BasicRendererEvents,
   BasicRendererOptions,
   DeepReadonly,
+  ShaderCode,
   StateImportResult,
   StateValidationFailure,
   StateValidationResult,
