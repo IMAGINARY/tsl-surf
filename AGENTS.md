@@ -7,9 +7,11 @@ of them.
 
 ## Commits
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
-(`type: subject`, e.g. `feat: ...`, `fix: ...`, `chore: ...`). Keep subjects
-short and imperative.
+Committing involves two agent skills: `conventional-commits` for the message
+shape and style, and `commit-assisted-by` to append the `Assisted-by:` trailer.
+
+Merge commits use the special type `merge`, with the subject
+`merge: <source-branch> into <target-branch>`, e.g. `merge: feature/x into main`.
 
 ## Mental model
 
