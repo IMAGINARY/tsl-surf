@@ -41,6 +41,14 @@ Type an equation for the surface `f(x, y, z) = 0` in the input box.
 - **Operators:** `+ - * / ^`, unary minus, parentheses. Multiplication must
   always be explicit: `4*a`, `2*(x+1)`, `x*y*z`. Juxtaposition (`4a`, `x x`) is
   a syntax error, and a bare multi-letter name like `xyz` is one parameter.
+- **Partial derivatives:** `diff(expr, var)` differentiates `expr` with respect
+  to `x`, `y` or `z` (e.g. `diff(x^2+y^2+z^2, x)` is `2*x`). It is evaluated
+  symbolically while the expression is parsed, so the result is an ordinary
+  expression: a polynomial stays polynomial (its degree drops by one) and a
+  general expression stays general. Nest the calls for higher order:
+  `diff(diff(x^3, x), x)` is `6*x`. Sub-expression references are expanded
+  before differentiating, and `diff` on its own is still a normal parameter
+  name.
 - **Polynomials** are exact: division by constants/parameters (`x/2`, `x/a`),
   `^` with non-negative integer literal exponents, and math functions on
   constant/parameter arguments (`sin(a)`, `sqrt(a*a+1)`) keep a well-defined

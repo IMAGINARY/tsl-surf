@@ -1,9 +1,15 @@
 import type { Expression, GenNode, Resolve, Span, Var } from "./ast";
 import * as A from "./ast";
+import { differentiate } from "./differentiate";
 import { ErrorCode, ParseError } from "./errors";
 import { tokenize, TokenKind, type Token } from "./tokenizer";
 
-export { ErrorCode, ParseError, TokenizeError, formatParseError } from "./errors";
+export {
+  ErrorCode,
+  ParseError,
+  TokenizeError,
+  formatParseError,
+} from "./errors";
 
 const VARS: ReadonlySet<string> = new Set(["x", "y", "z"]);
 
@@ -63,6 +69,12 @@ class Parser {
   private defs = new Map<string, PNode>();
   /** Resolves a definition name to its body; feeds asConst/asPoly/collectParams. */
   readonly resolve: Resolve<SpanData> = (name) => this.defs.get(name);
+  /**
+   * Name of the definition whose right-hand side is currently being parsed;
+   * `undefined` outside a def body. Feeds the `diff` operator's self-reference
+   * guard (differentiation would otherwise fold the param leaf to 0).
+   */
+  private currentDefName?: string;
 
   constructor(private input: string) {
     this.tokens = tokenize(input);
@@ -144,7 +156,11 @@ class Parser {
           nameTok.end,
         );
       this.expect(TokenKind.Equals);
+      // Track the LHS name so the `diff` operator can catch a direct
+      // self-reference before differentiation folds the param leaf to 0.
+      this.currentDefName = nameTok.value;
       const node = this.parseExpr();
+      this.currentDefName = undefined;
       // `name` is not in scope in its own RHS, so a direct self-reference
       // parses as a param node; catch it here. Transitive cycles cannot
       // occur: a later def already resolves the earlier ones to refs.
@@ -374,8 +390,47 @@ class Parser {
 
   private parseCall(nameTok: Token, nameSpan: Span): PNode {
     this.expect(TokenKind.LParen);
-    const argExpr = this.parseExpr();
+    const args = [this.parseExpr()];
+    while (this.peek().type === TokenKind.Comma) {
+      this.next();
+      args.push(this.parseExpr());
+    }
     const close = this.expect(TokenKind.RParen);
+    const span = { start: nameSpan.start, end: close.end };
+
+    // `diff(expr, var)` — the partial-differentiation operator. It is lowered
+    // at parse time to the analytic derivative AST (see `differentiate`), so
+    // the operator leaves no trace in the node graph: downstream passes
+    // (degree, gradient, TSL compilation) see an ordinary expression.
+    if (nameTok.value === "diff") {
+      if (args.length !== 2)
+        this.fail(
+          `Function 'diff' takes exactly 2 arguments (diff(expr, var)), got ${args.length}`,
+          ErrorCode.UnknownFunction,
+          nameTok.start,
+          nameTok.end,
+        );
+      const v = this.derivativeVar(args[1], nameTok);
+      // `differentiate` folds a bare parameter leaf to 0, hiding a direct
+      // self-reference (`a = diff(a, x)`); catch it on the raw operand.
+      if (
+        this.currentDefName !== undefined &&
+        this.hasParam(args[0], this.currentDefName)
+      )
+        this.fail(
+          `Sub-expression '${this.currentDefName}' references itself`,
+          ErrorCode.SelfReference,
+          nameTok.start,
+          nameTok.end,
+        );
+      // `differentiate` synthesizes nodes with no userdata, but the parser
+      // reads `spanOf` on every node it combines, so a following operator
+      // (`diff(...)^2`, `2*diff(...)`, `diff(...)+1`, …) would crash. Stamp the
+      // operator's own source span onto the derivative root.
+      const derivative = differentiate(args[0], v, this.resolve);
+      return { ...derivative, data: { span } } as PNode;
+    }
+
     if (!A.isFuncName(nameTok.value))
       this.fail(
         `Unknown function '${nameTok.value}'. Supported: ${Object.keys(A.FUNCTIONS).join(", ")}.`,
@@ -383,9 +438,27 @@ class Parser {
         nameTok.start,
         nameTok.end,
       );
-    const span = { start: nameSpan.start, end: close.end };
+    if (args.length !== 1)
+      this.fail(
+        `Function '${nameTok.value}' takes exactly 1 argument, got ${args.length}`,
+        ErrorCode.UnknownFunction,
+        nameTok.start,
+        nameTok.end,
+      );
     // Constant argument → ConstNode; argument involving x/y/z → GenNode.
-    return A.func(nameTok.value, A.asConst(argExpr) ?? argExpr, { span });
+    return A.func(nameTok.value, A.asConst(args[0]) ?? args[0], { span });
+  }
+
+  /** Require a bare `x`/`y`/`z` node as the `diff` differentiation variable. */
+  private derivativeVar(node: PNode, nameTok: Token): Var {
+    if (node.kind !== "var")
+      this.fail(
+        "The differentiation variable in 'diff' must be x, y or z",
+        ErrorCode.InvalidDerivativeVariable,
+        nameTok.start,
+        nameTok.end,
+      );
+    return node.name;
   }
 }
 

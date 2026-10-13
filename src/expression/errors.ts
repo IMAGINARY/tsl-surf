@@ -29,14 +29,12 @@ export enum ErrorCode {
   DuplicateName = "duplicate-name",
   /** Semantic: a name used in its own definition's right-hand side. */
   SelfReference = "self-reference",
+  /** Semantic: `diff` used with a differentiation variable that is not x/y/z. */
+  InvalidDerivativeVariable = "invalid-derivative-variable",
 }
 
 /** Render `message` followed by the input line and a caret under `pos`. */
-function formatError(
-  message: string,
-  input: string,
-  pos: number,
-): string {
+function formatError(message: string, input: string, pos: number): string {
   const col = Math.max(0, Math.min(pos, input.length));
   return `${message}\n  ${input}\n  ${" ".repeat(col)}^`;
 }

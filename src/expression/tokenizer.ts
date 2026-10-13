@@ -12,6 +12,7 @@ export enum TokenKind {
   RParen = "rparen",
   Semicolon = "semicolon",
   Equals = "equals",
+  Comma = "comma",
   Eof = "eof",
 }
 
@@ -37,6 +38,7 @@ const SINGLE: Record<string, TokenKind> = {
   ")": TokenKind.RParen,
   ";": TokenKind.Semicolon,
   "=": TokenKind.Equals,
+  ",": TokenKind.Comma,
 };
 
 /**

@@ -1120,6 +1120,142 @@ check(
   }
 }
 
+// --- diff(expr, var): partial-differentiation operator ---------------------
+{
+  const env = { x: 0.3, y: -0.7, z: 0.5, a: 2 };
+  const fd = (node, e, v) => {
+    const h = 1e-6;
+    return (
+      (evalAst(node, { ...e, [v]: e[v] + h }) -
+        evalAst(node, { ...e, [v]: e[v] - h })) /
+      (2 * h)
+    );
+  };
+
+  // value: matches the analytic derivative of the same expression + FD
+  for (const [src, ref, v] of [
+    ["diff(x^2+y^2+z^2, x)", "x^2+y^2+z^2", "x"],
+    ["diff(x^2+y^2+z^2, y)", "x^2+y^2+z^2", "y"],
+    ["diff(x^2+y^2+z^2, z)", "x^2+y^2+z^2", "z"],
+    ["diff(x^3*y+z, x)", "x^3*y+z", "x"],
+    ["diff(sin(x)+y, x)", "sin(x)+y", "x"],
+  ]) {
+    const got = parseExpression(src).node;
+    const refNode = parseExpression(ref).node;
+    const want = differentiate(refNode, v);
+    check(
+      `diff ${src} = d/d${v}`,
+      approx(evalAst(got, env), evalAst(want, env), 1e-9),
+    );
+    check(
+      `diff ${src} matches FD`,
+      approx(evalAst(got, env), fd(refNode, env, v), 1e-4),
+    );
+  }
+
+  // classification/degree survive the operator
+  const g = parseExpression("diff(x^2+y^2+z^2, x)");
+  check("diff: result is polynomial", g.type === "polynomial");
+  check("diff: degree drops to 1", totalDegree(g.node) === 1);
+  check(
+    "diff: general result stays general",
+    parseExpression("diff(exp(x), x)").type === "general",
+  );
+  check(
+    "diff: 3*y w.r.t. x is constant 0",
+    parseExpression("diff(3*y, x)").type === "constant",
+  );
+
+  // higher order via nesting
+  const h2 = parseExpression("diff(diff(x^3, x), x)");
+  check(
+    "diff: second derivative 6*x",
+    approx(evalAst(h2.node, env), 6 * env.x, 1e-9),
+  );
+
+  // the derivative result must survive further operators (span regression):
+  // synthetic derivative nodes carry no userdata, so combining one with ^, *
+  // or + must not crash on a missing span.
+  for (const [src, val] of [
+    ["diff(x^2, x)^2 - 1", 4 * env.x * env.x - 1],
+    ["2*diff(x^2, x)", 4 * env.x],
+    ["diff(x^2, x) + diff(y^2, y)", 2 * env.x + 2 * env.y],
+  ]) {
+    check(
+      `diff: operator after diff (${src})`,
+      approx(evalAst(parseExpression(src).node, env), val, 1e-9),
+    );
+  }
+
+  // through sub-expression refs (inline)
+  const p = parseProgram("p=x^2+y^2; diff(p, x)");
+  check(
+    "diff: through a ref",
+    approx(evalAst(p.expr.node, env), 2 * env.x, 1e-9),
+  );
+
+  // parameters stay symbolic coefficients
+  const pa = parseExpression("diff(a*x + x^2, x)").node;
+  check(
+    "diff: keeps param a",
+    approx(evalAst(pa, env), env.a + 2 * env.x, 1e-9),
+  );
+
+  // errors
+  const expectCode = (src, code, name) => {
+    let got;
+    try {
+      parseExpression(src);
+    } catch (e) {
+      got = e instanceof ParseError ? e.code : undefined;
+    }
+    check(name, got === code);
+  };
+  expectCode(
+    "diff(x, t)",
+    ErrorCode.InvalidDerivativeVariable,
+    "diff: non-xyz variable",
+  );
+  expectCode(
+    "diff(x, 2)",
+    ErrorCode.InvalidDerivativeVariable,
+    "diff: numeric variable",
+  );
+  expectCode("diff(x)", ErrorCode.UnknownFunction, "diff: too few arguments");
+  expectCode(
+    "diff(x, y, z)",
+    ErrorCode.UnknownFunction,
+    "diff: too many arguments",
+  );
+  expectCode(
+    "sin(x, y)",
+    ErrorCode.UnknownFunction,
+    "unary function: too many arguments",
+  );
+
+  // self-reference through the operator is caught (differentiation would fold
+  // the bare param leaf to 0, hiding it from the post-parse check)
+  {
+    let code;
+    try {
+      parseProgram("a = diff(a, x); a");
+    } catch (e) {
+      code = e instanceof ParseError ? e.code : undefined;
+    }
+    check("diff: self-reference rejected", code === ErrorCode.SelfReference);
+  }
+
+  // non-regression: `diff` stays usable as a bare parameter name
+  check(
+    "diff: bare param stays a parameter",
+    parseExpression("diff*x + 1").type === "polynomial",
+  );
+  check(
+    "diff: bare param collected",
+    [...collectParams(parseExpression("diff*x+y").node)].includes("diff"),
+  );
+}
+
 // --- BasicRenderer state wire schema ---------------------------------------
 
 {
