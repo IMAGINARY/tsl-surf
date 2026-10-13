@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node test/bundle.mjs && node node_modules/.cache/algo-test.mjs && node test/backend-contract.test.mjs",
     "test:gpu": "node test/gpu/run.mjs",
-    "jsurf-to-json": "tsx scripts/jsurf-to-json.ts"
+    "jsurf-to-json": "tsx scripts/jsurf-to-json.ts",
+    "prepare": "husky"
   },
   "dependencies": {
     "eventemitter3": "^5.0.4",
@@ -19,8 +20,11 @@
     "three": "^0.186.0"
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.2.3",
+    "@commitlint/config-conventional": "^21.2.3",
     "@types/stats.js": "^0.17.4",
     "@types/three": "^0.186.0",
+    "husky": "^9.1.7",
     "prettier": "^3.9.6",
     "puppeteer": "^25.8.0",
     "tsx": "^4.23.15",
