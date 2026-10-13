@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import {
   BasicUI,
   SCALE_MAX,
@@ -7,12 +8,20 @@ import {
   jsurfToState,
 } from "./basic";
 import type {
+  BasicRendererStateV1,
   EquationValidationResult,
   JsurfStateResult,
   SetEquationResult,
   StateImportResult,
   ValidatedSurfaceEquation,
 } from "./basic";
+import {
+  clearState,
+  loadState,
+  saveState,
+  type PersistedBasic,
+  type PersistedUi,
+} from "./basic/dev-persist";
 import {
   AAMode,
   ImageFormat,
@@ -75,18 +84,16 @@ function setPanelWidth(width: number): void {
   );
 }
 
-panelClose.addEventListener("click", () => {
-  panelEl.hidden = true;
-  panelClose.hidden = true;
-  panelOpen.hidden = false;
-  panelOpen.setAttribute("aria-expanded", "false");
-});
-panelOpen.addEventListener("click", () => {
-  panelEl.hidden = false;
-  panelClose.hidden = false;
-  panelOpen.hidden = true;
-  panelOpen.setAttribute("aria-expanded", "true");
-});
+/** Show/hide the sidebar (keeps the close/open buttons in sync). */
+function applyPanelHidden(hidden: boolean): void {
+  panelEl.hidden = hidden;
+  panelClose.hidden = hidden;
+  panelOpen.hidden = !hidden;
+  panelOpen.setAttribute("aria-expanded", String(!hidden));
+}
+
+panelClose.addEventListener("click", () => applyPanelHidden(true));
+panelOpen.addEventListener("click", () => applyPanelHidden(false));
 
 panelResize.addEventListener("pointerdown", (e) => {
   e.preventDefault();
@@ -149,6 +156,30 @@ function writeForcedWebGL(forceWebGL: boolean): void {
 let ui = await BasicUI.createBasicUI({ forceWebGL: readForcedWebGL() });
 app.appendChild(ui.domElement);
 let renderer = ui.renderer;
+
+// Dev-only: restore the renderer + sidebar state captured just before the last
+// Vite full reload. `loadState` consumes the snapshot, so a Vite reload
+// preserves state while a manual reload (Cmd+Shift+R) or a fresh tab starts
+// clean. `?reset` clears it and boots defaults.
+let savedPersist: PersistedBasic | null = null;
+if (import.meta.env.DEV) {
+  const params = new URLSearchParams(location.search);
+  if (params.has("reset")) {
+    clearState(sessionStorage);
+    params.delete("reset");
+    const query = params.toString();
+    history.replaceState(null, "", query ? `?${query}` : location.pathname);
+  }
+  savedPersist = loadState(sessionStorage);
+  if (savedPersist) {
+    const result = renderer.import(JSON.stringify(savedPersist.renderer));
+    if (!result.ok)
+      console.warn("basic: ignored invalid persisted state:", result.message);
+    if (savedPersist.ui?.panelWidth !== undefined)
+      setPanelWidth(savedPersist.ui.panelWidth);
+    if (savedPersist.ui?.panelHidden) applyPanelHidden(true);
+  }
+}
 
 // Backend switcher. WebGPURenderer's `forceWebGL` is construction-time, so a
 // switch snapshots the current state, disposes this UI, and boots a fresh
@@ -540,6 +571,49 @@ function syncCaptureFormat(): void {
 captureQualityInput.addEventListener("input", syncCaptureFormat);
 captureFormatSelect.addEventListener("change", syncCaptureFormat);
 syncCaptureFormat();
+
+// Restore dev-only capture preferences (the renderer state is restored at boot;
+// capture settings are UI chrome, applied here once the inputs exist).
+if (savedPersist?.ui) {
+  const { captureFormat, captureQuality, captureSize } = savedPersist.ui;
+  if (
+    captureFormat !== undefined &&
+    Array.from(captureFormatSelect.options).some(
+      (o) => o.value === captureFormat,
+    )
+  )
+    captureFormatSelect.value = captureFormat;
+  if (captureQuality !== undefined)
+    captureQualityInput.value = String(captureQuality);
+  if (captureSize !== undefined) captureSizeInput.value = String(captureSize);
+  syncCaptureFormat();
+}
+
+/** UI chrome captured alongside the renderer state for dev persistence. */
+function snapshotUi(): PersistedUi {
+  const panelWidth = parseFloat(
+    document.documentElement.style.getPropertyValue("--panel-width"),
+  );
+  return {
+    panelWidth: Number.isFinite(panelWidth) ? panelWidth : undefined,
+    panelHidden: panelEl.hidden,
+    captureFormat: captureFormatSelect.value,
+    captureQuality: Number(captureQualityInput.value),
+    captureSize: Number(captureSizeInput.value),
+  };
+}
+
+// Dev-only: persist state right before a Vite full reload (any edit to a module
+// in this page's graph). A manual reload fires no such event, so it starts
+// clean; the snapshot is consumed once on the next boot.
+if (import.meta.hot) {
+  import.meta.hot.on("vite:beforeFullReload", () => {
+    saveState(sessionStorage, {
+      renderer: JSON.parse(renderer.export()) as BasicRendererStateV1,
+      ui: snapshotUi(),
+    });
+  });
+}
 
 captureButton.addEventListener("click", async () => {
   // Open synchronously so the user gesture is still active (popup blockers

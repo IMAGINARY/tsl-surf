@@ -33,6 +33,12 @@ import {
 } from "../src/basic/serialize.ts";
 import { paddingViewOffset } from "../src/basic/viewport.ts";
 import { runJsurfTests } from "./jsurf.test.mjs";
+import {
+  PERSIST_KEY,
+  loadState,
+  saveState,
+  clearState,
+} from "../src/basic/dev-persist.ts";
 
 let failed = 0;
 function check(name, cond) {
@@ -1348,6 +1354,128 @@ check(
       clamped.width > 0 &&
       clamped.height > 0,
   );
+}
+
+// --- dev-persist: one-shot snapshot load/save/clear ------------------------
+{
+  const makeStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    };
+  };
+
+  const wire = {
+    version: "1",
+    equation: "x^2+y^2+z^2-1",
+    parameters: { a: 0.5 },
+    positiveColor: "#b37a75",
+    negativeColor: "#d6113f",
+    opacity: 1,
+    backgroundColor: "#ffffff",
+    backgroundOpacity: 1,
+    fov: 0,
+    scale: 0.66,
+    rotation: { w: 1, x: 0, y: 0, z: 0 },
+  };
+  const snapshot = {
+    renderer: wire,
+    ui: { panelWidth: 512, panelHidden: true, captureFormat: "image/png" },
+  };
+
+  // round-trip + one-shot consume
+  {
+    const s = makeStorage();
+    saveState(s, snapshot);
+    check("dpersist: save writes the key", s.getItem(PERSIST_KEY) !== null);
+    const loaded = loadState(s);
+    check("dpersist: load returns the snapshot", loaded !== null);
+    check(
+      "dpersist: renderer round-trips",
+      loaded !== null &&
+        loaded.renderer.equation === wire.equation &&
+        loaded.renderer.scale === 0.66,
+    );
+    check(
+      "dpersist: ui round-trips",
+      loaded !== null &&
+        loaded.ui.panelWidth === 512 &&
+        loaded.ui.panelHidden === true,
+    );
+    check(
+      "dpersist: load consumes the key (one-shot)",
+      s.getItem(PERSIST_KEY) === null,
+    );
+    check("dpersist: second load is empty", loadState(s) === null);
+  }
+
+  // absent key
+  check("dpersist: absent key -> null", loadState(makeStorage()) === null);
+
+  // malformed payloads are cleared and ignored
+  for (const bad of ["not json", "[]", "{}", '{"renderer":3}', "null"]) {
+    const s = makeStorage();
+    s.setItem(PERSIST_KEY, bad);
+    check(
+      `dpersist: malformed ${JSON.stringify(bad)} -> null`,
+      loadState(s) === null,
+    );
+    check(
+      `dpersist: malformed ${JSON.stringify(bad)} consumes the key`,
+      s.getItem(PERSIST_KEY) === null,
+    );
+  }
+
+  // ui is optional
+  {
+    const s = makeStorage();
+    saveState(s, { renderer: wire });
+    const loaded = loadState(s);
+    check("dpersist: ui optional", loaded !== null && loaded.ui === undefined);
+  }
+
+  // custom key isolates storage
+  {
+    const s = makeStorage();
+    saveState(s, snapshot, "custom");
+    check("dpersist: custom key written", s.getItem("custom") !== null);
+    check("dpersist: default key untouched", loadState(s) === null);
+    check("dpersist: custom key load", loadState(s, "custom") !== null);
+  }
+
+  // clear removes the key
+  {
+    const s = makeStorage();
+    saveState(s, snapshot);
+    clearState(s);
+    check("dpersist: clear removes the key", s.getItem(PERSIST_KEY) === null);
+  }
+
+  // storage failures never throw
+  {
+    const throwing = {
+      getItem() {
+        throw new Error("denied");
+      },
+      setItem() {
+        throw new Error("denied");
+      },
+      removeItem() {
+        throw new Error("denied");
+      },
+    };
+    let threw = false;
+    try {
+      check("dpersist: load throws-safe -> null", loadState(throwing) === null);
+      saveState(throwing, snapshot);
+      clearState(throwing);
+    } catch {
+      threw = true;
+    }
+    check("dpersist: storage errors swallowed", !threw);
+  }
 }
 
 runJsurfTests(check, approx);
