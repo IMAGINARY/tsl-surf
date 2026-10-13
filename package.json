@@ -17,7 +17,7 @@
   "dependencies": {
     "eventemitter3": "^5.0.4",
     "stats.js": "^0.17.0",
-    "three": "^0.186.0"
+    "three": "^0.186.1"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
