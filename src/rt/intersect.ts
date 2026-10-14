@@ -1,7 +1,7 @@
-import { Fn, select, uint } from "three/tsl";
+import { Fn } from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
 import type { TSLNode } from "../expression/compile-tsl";
-import { makeSignCounter } from "./intersect/nsign";
+import { makeClassifier } from "./intersect/nsign";
 import { makeBisector } from "./intersect/refine";
 import { traverseIntervals } from "./intersect/traverse";
 import type { NodeType } from "../algorithm/interpolation";
@@ -10,7 +10,7 @@ import type { NormalizedRay, TSLFn, Vec3Node } from "./types";
 /**
  * One surface's build-time intersection signature: the degree-dependent
  * interpolation data. The nodes li and the Bernstein matrix B are built
- * from (degree, nodeType) inside `makeSignCounter` via `buildInterpolation`.
+ * from (degree, nodeType) inside `makeClassifier` via `buildInterpolation`.
  * Everything derived from it (node sampling, B-matrix multiply, Bernstein
  * sign count) is unrolled in JavaScript per surface into
  * straight-line TSL (AGENTS.md invariant 1) — no dynamic array indexing, no
@@ -38,9 +38,9 @@ export interface IntersectSurface {
   /** Fᵢ(point) in box-local space — `intersect` composes it with the ray. */
   F: (point: Vec3Node) => TSLNode;
   /**
-   * Value-level enable flag: false skips the surface (its nsign contributes
-   * 0 to the per-interval sum, so it is never the contributor). Toggling
-   * never rebuilds the shader.
+   * Value-level enable flag: false skips the surface (its classifier reports
+   * zeros, so it never contributes an interior root and never emits an
+   * endpoint root). Toggling never rebuilds the shader.
    */
   enabled: Node<"bool">;
 }
@@ -67,17 +67,19 @@ export interface IntersectOptions {
  * (clip.ts) and passes the resulting interval as `bounds`.
  *
  * The multi-surface scheme is the nsign-sum of ADR-0001, wired as one
- * `{boundRoots, refine}` RootFinder per surface (traverse.ts): each DFS
- * interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last surface index
+ * `{classify, refine}` RootFinder per surface (traverse.ts): each DFS
+ * interval computes `cnt = Σᵢ classifyᵢ(a,b).x` plus the last surface index
  * with a positive count (both unrolled in JS over K). `cnt == 0` prunes,
  * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
  * dispatch — the contributing surface's refiner produces the root — then
- * `onRoot(t, contributor)` reports it (contributor is the surface index as
- * `uint`) for the caller to shade + composite. The sum
- * carries non-contributing surfaces: a surface with boundRootsᵢ == 0 on an
- * interval is never re-searched in that subtree. Sub-tolerance overlapping
- * roots resolve in reverse surface order (last contributor wins — accepted
- * v1 limitation).
+ * `onRoot(t, contributor, multiplicity)` reports it (contributor is the
+ * surface index as `uint`) for the caller to shade + composite. A root that
+ * falls exactly on an interval endpoint is detected via the classifier's
+ * endpoint multiplicities and reported without refinement (see traverse.ts).
+ * The sum carries non-contributing surfaces: a surface whose classifier
+ * reports 0 on an interval is never re-searched in that subtree.
+ * Sub-tolerance overlapping roots resolve in reverse surface order (last
+ * contributor wins — accepted v1 limitation).
  *
  * The runtime loops are the DFS interval search and the bisection
  * refinement. Emits `If`/`Loop` control flow: call `intersect` from within
@@ -88,38 +90,46 @@ export interface IntersectOptions {
  * `[bounds.l, bounds.u]` (the caller resolves the sphere clip and any
  * clamping; call only inside `If(valid, …)`), front-to-back, reporting each
  * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
- * signature the caller classified the surface with. `onRoot(t, contributor)`
- * receives the refined t and the contributing surface's index (`uint`) — the
- * caller resolves that surface's shade values, runs the single stock lighting
- * read outside any per-surface dispatch, and composites, returning the stop
- * flag (true ends the traversal, e.g. accumulated opacity saturated).
+ * signature the caller classified the surface with. `onRoot(t, contributor,
+ * multiplicity)` receives the refined t, the contributing surface's index
+ * (`uint`) and the hit's root multiplicity (1 for a refined interior root,
+ * `≥ 1` for an endpoint root) — the caller resolves that surface's shade
+ * values, runs the single stock lighting read outside any per-surface
+ * dispatch, and composites, returning the stop flag (true ends the traversal,
+ * e.g. accumulated opacity saturated).
  */
 export function intersect(
   ray: NormalizedRay,
   surfaces: readonly IntersectSurface[],
   bounds: IntersectBounds,
-  onRoot: (t: TSLNode, index: Node<"uint">) => Node<"bool">,
+  onRoot: (
+    t: TSLNode,
+    index: Node<"uint">,
+    multiplicity: Node<"uint">,
+  ) => Node<"bool">,
   opts: IntersectOptions,
 ): void {
   if (surfaces.length === 0) return;
 
   // Per-surface root finders (concept-named in traverse.ts):
-  // boundRoots = the Bernstein sign count gated by the value-level
-  // enable flag (disabled surfaces contribute 0 to the per-interval
-  // sum, so they are never the contributor), refine = the bisector Fn.
+  // classify = the Bernstein classifier (interior sign count + endpoint root
+  // multiplicities), gated by the value-level enable flag inside
+  // makeClassifier (a disabled surface reports zeros, so it is never the
+  // contributor and never emits an endpoint root), refine = the bisector Fn.
   // The ray composition p(t) = Fᵢ(ray(t)) happens once per evaluator and is
   // shared by both consumers.
   const finders = surfaces.map((s) => {
     const p: TSLFn<[TSLNode], TSLNode> = Fn(([t]: [TSLNode]): TSLNode =>
       s.F(ray.at(t)),
     );
-    const countSigns = makeSignCounter(p, s.desc.degree, s.desc.nodeType);
-    const boundRoots: TSLFn<[TSLNode, TSLNode], Node<"uint">> = Fn(
-      ([a, b]: [TSLNode, TSLNode]): Node<"uint"> =>
-        select(s.enabled, countSigns(a, b), uint(0)),
+    const classify = makeClassifier(
+      p,
+      s.desc.degree,
+      s.desc.nodeType,
+      s.enabled,
     );
     const refine = makeBisector(p, opts.tolerance);
-    return { boundRoots, refine };
+    return { classify, refine };
   });
 
   traverseIntervals(bounds.l, bounds.u, finders, onRoot, {

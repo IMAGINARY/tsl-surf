@@ -44,4 +44,17 @@ export const BISECTOR_CASES = [
     want: 0.25,
     tol: 1e-6,
   },
+  {
+    // Lower endpoint is a double root (f(0) = 0), so the old v0-anchored
+    // bisector read f(a) = 0 as "always straddling" and returned the lower
+    // endpoint. The single interior root 0.5 must still be found by the
+    // upper-anchored version, which never reads f at the lower endpoint.
+    name: "lower endpoint is a root (f(a)=0)",
+    f: (t) => t.mul(t).mul(t.sub(0.5)),
+    a: 0,
+    b: 1,
+    tolerance: 1e-5,
+    want: 0.5,
+    tol: 1e-3,
+  },
 ];

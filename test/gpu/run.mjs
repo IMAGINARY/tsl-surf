@@ -115,6 +115,13 @@ try {
               Math.abs(s - want.surface) < 0.5,
             );
           }
+          if (want.mult !== undefined) {
+            const m = got.roots[i][5];
+            check(
+              `${key}: root[${i}] mult=${want.mult} (got ${m})`,
+              Math.abs(m - want.mult) < 0.5,
+            );
+          }
         }
       }
     }

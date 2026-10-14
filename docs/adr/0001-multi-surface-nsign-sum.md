@@ -34,7 +34,7 @@ one), `cnt > 1` descends.
   order is already front-to-back, so hits emit in the right order with no
   merge step at all. The contributing-surface index makes `cnt == 1`
   intervals attributable: refinement and shading run on that surface only.
-  The DFS traversal (`traverse.ts`) takes one `{boundRoots, refine}` root
+  The DFS traversal (`traverse.ts`) takes one `{classify, refine}` root
   finder per surface and owns the sum, contributor, and refine dispatch
   itself — there are no cursors, phases, or scheduler state.
 

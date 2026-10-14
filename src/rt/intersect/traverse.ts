@@ -58,13 +58,14 @@ export interface TraverseOpts {
 }
 
 /**
- * One surface's root-finding pair, concept-named: `boundRoots` bounds the
- * number of roots on an interval (implemented by the Bernstein sign count
- * in nsign.ts), `refine` converges a bracketed root (implemented by
- * bisection in refine.ts, a TSL Fn — structurally branch-safe).
+ * One surface's root-finding pair, concept-named: `classify` reports the
+ * open-interval (interior) root count plus the endpoint root multiplicities —
+ * the Bernstein classifier in nsign.ts, returning a `ClassifierResult` struct
+ * (`cnt` / `multA` / `multB`) — and `refine` converges a bracketed interior
+ * root (bisection in refine.ts, a TSL Fn — structurally branch-safe).
  */
 export interface RootFinder {
-  boundRoots: TSLFn<[TSLNode, TSLNode], Node<"uint">>;
+  classify: TSLFn<[TSLNode, TSLNode], Node>;
   refine: TSLFn<[TSLNode, TSLNode], TSLNode>;
 }
 
@@ -75,16 +76,28 @@ export interface RootFinder {
  * in refine.ts). Traversal is always front-to-back (near to far).
  *
  * Multi-surface union (ADR-0001): each interval computes the per-finder
- * counts `cᵢ = finders[i].boundRoots(a,b)` (JS-unrolled over K, invariant 2),
- * `cnt = Σ cᵢ`, and the last positive contributor. `cnt == 0` prunes,
- * `cnt > 1` descends, `cnt == 1` runs the unrolled `If(contributor == i)`
- * dispatch — the contributing finder's `refine` produces the root — and
- * `onRoot(t, contributor)` consumes it, returning a stop flag (true ends the
+ * `classifyᵢ(a,b) = (cntᵢ, multAᵢ, multBᵢ)` (JS-unrolled over K, invariant 2),
+ * `cnt = Σ cntᵢ`, the last interior contributor, and the last lower/upper
+ * endpoint contributors. `cnt == 0` prunes (after emitting any endpoint root
+ * it owns), `cnt > 1` descends, `cnt == 1` refines the contributor's interior
+ * root via the unrolled `If(contributor == i)` dispatch. `onRoot(t,
+ * contributor, multiplicity)` consumes each root (interior: multiplicity 1;
+ * endpoint: the zero-run multiplicity) and returns a stop flag (true ends the
  * traversal, e.g. accumulated opacity saturated). `contributor` is the
  * contributing surface's index as a `uint`; the intersector is root-finding
  * only — the caller resolves that surface's shade values and runs the single
  * stock lighting read outside its own per-surface dispatch. `onRoot` runs
  * OUTSIDE the refine dispatch branches.
+ *
+ * Endpoint roots: a root exactly on an interval endpoint is invisible to the
+ * open-interval sign count, so it is detected from the classifier's endpoint
+ * multiplicities. An interior dyadic point is emitted once, by the first
+ * NON-descending interval on the left spine, as that point's lower endpoint
+ * (a descending interval re-visits the same lower edge, so it never emits).
+ * The global upper endpoint `u` has no successor, so the first non-descending
+ * interval on the right spine (`id == 2*s - 1`) emits it. An interval whose
+ * interior contributor has a root at its upper endpoint is deferred (never
+ * refined across a root).
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). The `id/s - 1` interval offsets live in `interval()`.
@@ -93,7 +106,11 @@ export function traverseIntervals(
   l: TSLNode,
   u: TSLNode,
   finders: readonly RootFinder[],
-  onRoot: (t: TSLNode, contributor: Node<"uint">) => Node<"bool">,
+  onRoot: (
+    t: TSLNode,
+    contributor: Node<"uint">,
+    multiplicity: Node<"uint">,
+  ) => Node<"bool">,
   opts: TraverseOpts,
 ): void {
   const { tolerance } = opts;
@@ -107,50 +124,111 @@ export function traverseIntervals(
       Break();
     }).Else(() => {
       const { a, b, size } = interval(l, u, id);
-      // TODO: assume root of multiplicity > 1 for size <= tolerance.
-      //       Classify and emit!
+
+      // Interval-width early stop. Sub-tolerance intervals are dropped
+      // (accepted resolution limit; an endpoint root needs a full-width
+      // interval to be classified).
       If(size.lessThan(tolerance), () => {
         id.assign(next(id));
         Continue();
       });
 
-      // Per-finder counts + last positive contributor (unrolled over K).
-      // Sentinel = surface count (out of the valid 0..K-1 range); unreachable
-      // at emit: onRoot only runs in the cnt == 1 branch, where a contributor
-      // was assigned.
+      // Rightmost interval at its level iff `id == 2*s - 1` (`s = gets(id)`),
+      // i.e. its upper edge is the global search bound `u`. Exact integer
+      // test — no float comparison against `u`. Used to emit a root sitting
+      // exactly on the global upper endpoint: unlike an interior dyadic
+      // point, `u` has no successor interval to (re)attribute it to.
+      const s = gets(id);
+      const isRightmost = id.equal(s.shiftLeft(uint(1)).sub(uint(1)));
+
+      // Per-classifier aggregation (unrolled over K, invariant 2); sentinels
+      // = surface count (outside 0..K-1). `contributor` = last surface with
+      // an interior root; `loContrib`/`hiContrib` = last surface with a root
+      // on the lower/upper endpoint; `contribHi` = the interior contributor's
+      // upper-endpoint multiplicity (only that surface's polynomial blocks a
+      // bisection across `b`). Every aggregate is read only in the branch
+      // that emits it.
       const contributor = uint(K).toVar();
+      const loContrib = uint(K).toVar();
+      const hiContrib = uint(K).toVar();
+      const loMult = uint(0).toVar();
+      const hiMult = uint(0).toVar();
+      const contribHi = uint(0).toVar();
       let cnt: Node<"uint"> = uint(0);
       for (let i = 0; i < K; i++) {
-        const c = finders[i].boundRoots(a, b).toVar();
-        cnt = cnt.add(c);
-        If(c.greaterThan(uint(0)), () => {
+        const cls = finders[i].classify(a, b);
+        const ci = cls.get("cnt") as Node<"uint">;
+        const mi = cls.get("multA") as Node<"uint">;
+        const mbi = cls.get("multB") as Node<"uint">;
+        cnt = cnt.add(ci);
+        If(ci.greaterThan(uint(0)), () => {
           contributor.assign(uint(i));
+        });
+        If(mi.greaterThan(uint(0)), () => {
+          loContrib.assign(uint(i));
+          loMult.assign(mi);
+        });
+        If(mbi.greaterThan(uint(0)), () => {
+          hiContrib.assign(uint(i));
+          hiMult.assign(mbi);
+        });
+        If(ci.greaterThan(uint(0)).and(mbi.greaterThan(uint(0))), () => {
+          contribHi.assign(mbi);
         });
       }
 
+      // Refine the isolated (single) interior root and report it. Unrolled
+      // dispatch over the K refiners (no dynamic indexing, invariant 2); the
+      // refiners are TSL Fns — function-local state, structurally
+      // branch-safe.
       const emitRefinedRootAndSetIdToSiblingOrStop = () => {
-        // Unrolled dispatch over the K refiners (no dynamic indexing,
-        // invariant 2): refine the contributing surface's root. The
-        // refiners are TSL Fns — function-local state, structurally
-        // branch-safe.
         const t = float(0).toVar();
         for (let i = 0; i < K; i++) {
           If(contributor.equal(uint(i)), () => {
             t.assign(finders[i].refine(a, b));
           });
         }
-        // onRoot runs branch-free, after the dispatch.
-        const stop = onRoot(t, contributor);
+        // onRoot runs branch-free, after the dispatch. An interior root has
+        // multiplicity 1 (a cnt == 1 interval holds one simple interior root).
+        const rootStop = onRoot(t, contributor, uint(1));
         // stop flag set: end traversal; else continue DFS
-        id.assign(select(stop, uint(0), next(id)));
+        id.assign(select(rootStop, uint(0), next(id)));
       };
       const setIdToSibling = () => void id.assign(next(id));
       const setIdToFirstChild = () => void id.assign(id.shiftLeft(uint(1)));
 
-      // Traverse the tree. Refine isolated roots and emit.
-      If(cnt.equal(uint(1)), emitRefinedRootAndSetIdToSiblingOrStop)
-        .ElseIf(cnt.equal(uint(0)), setIdToSibling)
-        .Else(setIdToFirstChild);
+      // Descend when more than one interior root, or when the interior
+      // contributor has a root at the upper endpoint (defer: never refine a
+      // bracket across a root). Otherwise the interval is terminal: emit the
+      // endpoint roots it owns, then refine an isolated interior root.
+      const descend = cnt
+        .greaterThanEqual(uint(2))
+        .or(cnt.equal(uint(1)).and(contribHi.greaterThan(uint(0))));
+
+      const stop = bool(false).toVar();
+      If(descend, setIdToFirstChild).Else(() => {
+        // A root at an interior dyadic point is owned (emitted once) by the
+        // first NON-descending interval on the left spine, as that point's
+        // lower endpoint. The global upper endpoint `u`, which has no
+        // successor, is instead emitted by the first non-descending interval
+        // on the right spine. Descending intervals never emit (so the point
+        // is not re-emitted at every level); the first non-descending one has
+        // no children, so it emits exactly once.
+        If(loMult.greaterThan(uint(0)), () => {
+          stop.assign(stop.or(onRoot(a, loContrib, loMult)));
+        });
+        If(hiMult.greaterThan(uint(0)).and(isRightmost), () => {
+          stop.assign(stop.or(onRoot(u, hiContrib, hiMult)));
+        });
+        If(stop, () => {
+          id.assign(uint(0));
+          Continue();
+        }).Else(() => {
+          If(cnt.equal(uint(0)), setIdToSibling).Else(
+            emitRefinedRootAndSetIdToSiblingOrStop,
+          );
+        });
+      });
     });
   });
 }

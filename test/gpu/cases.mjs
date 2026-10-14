@@ -2,11 +2,11 @@
 // browser page (test/gpu/page.ts, builds and runs the finder on the GPU) and
 // by the node-side runner (test/gpu/run.mjs, asserts the readback).
 
-/** Max roots recorded per dispatch; readback stride is 1 + MAX_ROOTS * 5
- *  (t, point xyz, contributing surface index). */
+/** Max roots recorded per dispatch; readback stride is 1 + MAX_ROOTS * 6
+ *  (t, point xyz, contributing surface index, root multiplicity). */
 export const MAX_ROOTS = 8;
-export const STRIDE = 1 + MAX_ROOTS * 5;
-export const ROOT_SLOTS = 5;
+export const STRIDE = 1 + MAX_ROOTS * 6;
+export const ROOT_SLOTS = 6;
 
 /**
  * Each case: expression source (or `surfaces: [{src, degree}, …]` for a
@@ -253,6 +253,100 @@ export const CASES = [
           { t: 9999.5, tol: 5e-3 },
           { t: 10000.5, tol: 5e-3 },
         ],
+      },
+    ],
+  },
+  {
+    // Root exactly on an interior dyadic subdivision point (0.5 is the
+    // midpoint of [0, 1]). Open-interval sign counting sees cnt == 0 in BOTH
+    // adjacent children ([0, 0.5] has the root at its upper edge, [0.5, 1] at
+    // its lower edge), so it is invisible to the old traversal. The endpoint
+    // machinery emits it once, as the lower endpoint of [0.5, 1].
+    name: "dyadic endpoint root",
+    src: "(x-0.5)*(x-0.6)",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "finds the dyadic root and the interior root",
+        firstOnly: false,
+        roots: [
+          { t: 0.5, tol: 1e-3, surface: 0, mult: 1 },
+          { t: 0.6, tol: 1e-3, surface: 0, mult: 1 },
+        ],
+      },
+      {
+        name: "reversed ray keeps both roots",
+        firstOnly: false,
+        dir: [-1, 0, 0],
+        // ray(s) = -s: roots at s = -0.6, -0.5 (front-to-back)
+        roots: [
+          { t: -0.6, tol: 1e-3, surface: 0, mult: 1 },
+          { t: -0.5, tol: 1e-3, surface: 0, mult: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    // Both roots lie exactly on the clip-sphere exit/entry (s = ±1 = the
+    // global search interval endpoints). They have no sibling interval or
+    // subtree to own them: the leftmost lower endpoint l is emitted as a
+    // lower-endpoint root, and the global upper endpoint u by the rightmost
+    // test.
+    name: "clip-boundary roots",
+    src: "x^2+y^2+z^2-1",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits both endpoints of the clip interval",
+        firstOnly: false,
+        roots: [
+          { t: -1, tol: 1e-4, surface: 0, mult: 1 },
+          { t: 1, tol: 1e-4, surface: 0, mult: 1 },
+        ],
+      },
+      {
+        name: "firstOnly stops at the near clip endpoint",
+        firstOnly: true,
+        roots: [{ t: -1, tol: 1e-4, surface: 0, mult: 1 }],
+      },
+    ],
+  },
+  {
+    // Double root exactly on the global upper endpoint u = 1. Emitted once by
+    // the rightmost-interval test with multiplicity 2 (trailing all-zero
+    // Bernstein run).
+    name: "clip-boundary double root",
+    src: "(x-1)^2",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits u once with multiplicity 2",
+        firstOnly: false,
+        roots: [{ t: 1, tol: 1e-4, surface: 0, mult: 2 }],
+      },
+    ],
+  },
+  {
+    // Double root exactly on the interior dyadic point 0.5. Open-interval
+    // counting keeps cnt == 2 (tangent) at [0, 1] until the DFS reaches the
+    // boundary; the endpoint machinery emits it once as [0.5, 1]'s lower
+    // endpoint, multiplicity 2.
+    name: "dyadic double root",
+    src: "(x-0.5)^2",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits 0.5 once with multiplicity 2",
+        firstOnly: false,
+        roots: [{ t: 0.5, tol: 1e-3, surface: 0, mult: 2 }],
       },
     ],
   },

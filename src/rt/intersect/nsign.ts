@@ -1,5 +1,16 @@
-import { Fn, abs, add, float, mix, sign } from "three/tsl";
+import {
+  Fn,
+  abs,
+  add,
+  float,
+  mix,
+  select,
+  sign,
+  struct,
+  uint,
+} from "three/tsl";
 import type Node from "three/src/nodes/core/Node.js";
+import type StructNode from "three/src/nodes/core/StructNode.js";
 import type { TSLNode } from "../../expression/compile-tsl";
 import type { TSLFn } from "../types";
 import {
@@ -107,4 +118,81 @@ export function makeSignCounter(
   return Fn(([a, b]: [TSLNode, TSLNode]): Node<"uint"> =>
     countBernsteinSignChanges(f, interp, a, b),
   );
+}
+
+/**
+ * Relative threshold for treating a Bernstein coefficient as zero when
+ * detecting a root on an interval endpoint: a coefficient counts as zero when
+ * `|b_k| <= ENDPOINT_ZERO_EPS * max_j |b_j|`. The test is scale-invariant
+ * (invariant under a global rescaling of `f`). f32 carries ~1e-7 relative
+ * precision and the endpoint value is reconstructed from the N+1 samples, so
+ * some slack is needed. Tuned against the GPU endpoint cases in
+ * `test/gpu/cases.mjs` (dyadic roots, clip-boundary roots, tangent roots).
+ */
+export const ENDPOINT_ZERO_EPS = 1e-6;
+
+/**
+ * The classifier's return type — interior root count plus the endpoint root
+ * multiplicities, all `uint`. A named struct rather than a packed vector, so
+ * the traversal reads `cnt` / `multA` / `multB` by name (`.get(...)`) instead
+ * of positional components. Defined once and shared across all surfaces.
+ */
+export const ClassifierResult = struct(
+  { cnt: "uint", multA: "uint", multB: "uint" },
+  "ClassifierResult",
+);
+
+/**
+ * Per-interval classifier: interior root count plus the endpoint root
+ * multiplicities, from a single Bernstein-coefficient pass.
+ *
+ * Returns an inlined TSL `Fn` `(a, b) => ClassifierResult` (a struct), called
+ * once per DFS interval per surface:
+ * - `cnt`   — sign changes of the interior coefficients, i.e. the
+ *   open-interval root count (identical to `makeSignCounter`);
+ * - `multA` — length of the all-zero leading run of the coefficient vector
+ *   (`> 0` iff `p(a) = 0`), the root multiplicity at the lower endpoint `a`;
+ * - `multB` — length of the all-zero trailing run, the multiplicity at the
+ *   upper endpoint `b`.
+ *
+ * The leading/trailing zero-run length is the endpoint multiplicity (F2), so
+ * the DFS can detect roots that fall exactly on an interval endpoint — which
+ * the open-interval sign count cannot see. Everything N-dependent is
+ * unrolled in JS (AGENTS.md invariants 1–2): no dynamic indexing, no control
+ * flow. The value-level `enabled` flag is applied to each member (a `select`
+ * over the whole struct is not portable); a disabled surface reports zeros.
+ */
+export function makeClassifier(
+  f: TSLFn<[TSLNode], TSLNode>,
+  N: number,
+  nodeType: NodeType,
+  enabled: Node<"bool">,
+): TSLFn<[TSLNode, TSLNode], StructNode> {
+  const interp = buildInterpolation(N, nodeType);
+  return Fn(([a, b]: [TSLNode, TSLNode]): StructNode => {
+    const poly = bernsteinCoefficients(f, interp, a, b);
+    const cnt = countSignChanges(poly);
+    let scale: TSLNode = poly[0].abs();
+    for (let k = 1; k < poly.length; k++) scale = scale.max(poly[k].abs());
+    const thr = scale.mul(ENDPOINT_ZERO_EPS);
+    const isZero = (z: TSLNode): Node<"uint"> =>
+      select(z.abs().lessThan(thr), uint(1), uint(0));
+    let multA: Node<"uint"> = uint(0);
+    let prefix: Node<"uint"> = uint(1);
+    for (let k = 0; k < poly.length; k++) {
+      prefix = prefix.mul(isZero(poly[k]));
+      multA = multA.add(prefix);
+    }
+    let multB: Node<"uint"> = uint(0);
+    let suffix: Node<"uint"> = uint(1);
+    for (let k = poly.length - 1; k >= 0; k--) {
+      suffix = suffix.mul(isZero(poly[k]));
+      multB = multB.add(suffix);
+    }
+    return ClassifierResult(
+      select(enabled, cnt, uint(0)),
+      select(enabled, multA, uint(0)),
+      select(enabled, multB, uint(0)),
+    );
+  });
 }

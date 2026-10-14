@@ -241,7 +241,7 @@ function buildSurfaceColorNode<B extends ShadingBackend<any>>(
           enabled: s.enabled,
         })),
         bounds,
-        (t, contributor) => {
+        (t, contributor, _multiplicity) => {
           // Materialize the hit point at the COMMON ANCESTOR of the dispatch
           // branches (shared node — see the viewDir note above).
           const point = cRay.at(t).toVar();

@@ -149,8 +149,9 @@ only: the refine dispatch does ONLY the refinement (the refiners are TSL Fns —
 function-local state, structurally branch-safe), then reports `(t, contributor)`
 — the contributing surface's index as a `uint` — to the caller. The caller
 `buildSurfaceColorNode` (`implicit-surface-node-material.ts`) owns the
-contributor dispatch: its `onRoot(t, contributor)` builds an unrolled
-`If(contributor == i)/ElseIf` chain; each branch computes the hit gradient,
+contributor dispatch: its `onRoot(t, contributor, multiplicity)` builds an
+unrolled `If(contributor == i)/ElseIf` chain; each branch computes the hit
+gradient,
 selects the front/back channels, calls the backend's shade Fn (a real WGSL
 function — function-local state, branch-safe) and composites via
 `compositor.composite`. The stop flag is a common-ancestor `bool` var assigned
@@ -507,19 +508,41 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   robust clip / recentering note in Gotchas).
   Multi-surface
   rendering uses the nsign-SUM over the K surfaces (ADR-0001), wired as one
-  `{boundRoots, refine}` RootFinder per surface passed to
-  `traverseIntervals` (concept names; nsign and bisection are the concrete
-  implementations): each DFS
-  interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` plus the last-positive
+  `{classify, refine}` RootFinder per surface passed to
+  `traverseIntervals` (concept names; the Bernstein classifier and bisection
+  are the concrete implementations): each DFS
+  interval computes `cnt = Σᵢ classifyᵢ(a,b).x` plus the last-positive
   contributor index, all unrolled over K inside the DFS. `cnt == 1` refines
   the contributing surface
   through an unrolled `If(contributor == i)` dispatch, then reports
-  `(t, contributor)` (the surface index as a `uint`) to
+  `(t, contributor, multiplicity)` (the surface index as a `uint`) to
   `buildSurfaceColorNode`'s `onRoot`, which runs the contributor's shade `Fn`
   and composites inside that branch — see the lighting invariant above.
   Overlapping/tangent roots at
   sub-tolerance width resolve in reverse surface order (last contributor
-  wins — accepted v1 limitation). There is no CPU
+  wins — accepted v1 limitation).
+
+  **Endpoint roots (roots exactly on an interval endpoint) come from the
+  classifier, not the sign count.** `makeClassifier` (`intersect/nsign.ts`)
+  returns a `ClassifierResult` struct (`cnt`, `multA`, `multB`, all `uint`;
+  the value-level `enabled` flag is applied per member, since a `select` over
+  a struct is not portable): the interior sign count plus the leading and
+  trailing all-zero Bernstein runs (= the endpoint multiplicities, a
+  coefficient counting as zero when `|b_k| ≤ ENDPOINT_ZERO_EPS · max|b_j|`,
+  so the test is scale-invariant). Roots are emitted without refinement: an
+  interior dyadic point once, by the first NON-descending interval on the left
+  spine, as that point's lower endpoint (a descending interval re-visits the
+  same lower edge, so it never emits); the global upper endpoint `u` by the
+  first non-descending interval on the right spine (`id == 2*s - 1`, no float
+  compare against `u`). An interval whose interior contributor has a root at
+  its upper endpoint is deferred by descending — never refined across a root.
+  The bisector (`intersect/refine.ts`) anchors on the upper endpoint (never
+  reads `f` at the lower one) and returns early on an exact midpoint root.
+  `onRoot`'s third argument is the hit's multiplicity (1 for an interior root,
+  the zero-run length for an endpoint root); the app currently composites once
+  and ignores it. All of this is GPU-tested by the `cases.mjs` cases "dyadic
+  endpoint root", "clip-boundary roots", "clip-boundary double root" and
+  "dyadic double root". There is no CPU
   adapter: end-to-end root-finding is
   tested on the GPU (`npm run test:gpu`,
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +

@@ -106,9 +106,10 @@ async function main() {
       const base = instanceIndex.mul(STRIDE);
       const count = float(0).toVar();
       outBuf.element(base).assign(0);
-      // The intersector reports the contributing surface index directly via
-      // onRoot(t, contributor); the dispatch-free write records (t, point,
-      // surface) per root.
+      // The intersector reports the contributing surface index and hit
+      // multiplicity directly via onRoot(t, contributor, multiplicity); the
+      // dispatch-free write records (t, point xyz, surface, multiplicity) per
+      // root.
       // The caller resolves the unit-sphere clip and gates the search on its
       // validity; bounds are the resolved interval (sentinel uniforms keep an
       // omitted side at the clip value).
@@ -125,7 +126,7 @@ async function main() {
             enabled: uniform(true),
           })),
           { l: l.max(boundL), u: u.min(boundU) },
-          (t, contributor) => {
+          (t, contributor, multiplicity) => {
             const p = ray.at(t);
             If(count.lessThan(MAX_ROOTS), () => {
               const slot = base.add(count.mul(ROOT_SLOTS).add(1).toUint());
@@ -134,6 +135,7 @@ async function main() {
               outBuf.element(slot.add(2)).assign(p.y);
               outBuf.element(slot.add(3)).assign(p.z);
               outBuf.element(slot.add(4)).assign(float(contributor));
+              outBuf.element(slot.add(5)).assign(float(multiplicity));
               count.assign(count.add(1));
               outBuf.element(base).assign(count);
             });
