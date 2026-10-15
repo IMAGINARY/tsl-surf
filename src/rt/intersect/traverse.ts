@@ -7,6 +7,9 @@ import {
   countLeadingZeros,
   countTrailingZeros,
   float,
+  floatBitsToInt,
+  int,
+  intBitsToFloat,
   select,
   uint,
 } from "three/tsl";
@@ -31,6 +34,42 @@ export function next(id: Node<"uint">): Node<"uint"> {
   const ctz = countTrailingZeros(r) as unknown as Node<"uint">;
   r.assign(r.shiftRight(ctz));
   return select(r.equal(uint(1)), uint(0), r) as Node<"uint">;
+}
+
+/**
+ * The next representable float32 strictly greater than `x` — WGSL has no
+ * `nextafter`, so this biases the IEEE-754 bit pattern by one ULP.
+ *
+ * Why it is correct:
+ * - For a fixed sign the float32 bit pattern is monotonic in magnitude, so
+ *   `bits ± 1` is the immediate successor value with NOTHING skipped. A carry
+ *   out of an all-ones mantissa into the exponent is intended and correct —
+ *   it yields the next power of two (`0x3FFFFFFF → 0x40000000`, largest
+ *   subnormal → smallest normal).
+ * - The step must follow the sign: increasing the pattern grows the magnitude,
+ *   so a POSITIVE `x` steps `+1` toward +∞ and a NEGATIVE `x` steps `-1`
+ *   (magnitude shrinks → toward +∞). `bits+1` on a negative `x` would move the
+ *   wrong way.
+ * - Range ends: `nextUp(+FLT_MAX)` overflows to `+Inf` — which is exactly
+ *   `nextafter(+FLT_MAX, +∞)`; only `±Inf`/NaN inputs (unreachable here — `a`
+ *   is a finite interval endpoint) would produce NaN.
+ * - `±0.0`: `x >= 0` is true for `-0.0`, but its pattern is `0x80000000`, so the
+ *   sign step would go the wrong way; both zeros are mapped to the smallest
+ *   positive subnormal `0x00000001` = `nextafter(±0, +∞)`.
+ */
+function nextUp(x: TSLNode): TSLNode {
+  // @types/three types BitcastNode without the Node methods (`add`) and as
+  // `Node<unknown>`, so the intermediate nodes are cast (cf. the documented
+  // TSL typing gaps in standard.ts).
+  const bits = floatBitsToInt(x) as unknown as Node<"int">;
+  const stepped = intBitsToFloat(
+    bits.add(select(x.greaterThan(float(0)), int(1), int(-1))),
+  ) as unknown as TSLNode;
+  return select(
+    x.equal(float(0)),
+    intBitsToFloat(int(1)) as unknown as TSLNode,
+    stepped,
+  ) as unknown as TSLNode;
 }
 
 /**
@@ -81,9 +120,11 @@ export interface RootFinder {
  * endpoint contributors. `cnt == 0` prunes (after emitting any endpoint root
  * it owns), `cnt > 1` descends, `cnt == 1` refines the contributor's interior
  * root via the unrolled `If(contributor == i)` dispatch. `onRoot(t,
- * contributor, multiplicity)` consumes each root (interior: multiplicity 1;
- * endpoint: the zero-run multiplicity) and returns a stop flag (true ends the
- * traversal, e.g. accumulated opacity saturated). `contributor` is the
+ * contributor, multiplicity)` consumes each root (refined simple interior
+ * root: multiplicity 1; endpoint root: the zero-run multiplicity;
+ * sub-tolerance multiple/cluster root: the sign-count bound) and returns a
+ * stop flag (true ends the traversal, e.g. accumulated opacity saturated).
+ * `contributor` is the
  * contributing surface's index as a `uint`; the intersector is root-finding
  * only — the caller resolves that surface's shade values and runs the single
  * stock lighting read outside its own per-surface dispatch. `onRoot` runs
@@ -98,6 +139,17 @@ export interface RootFinder {
  * interval on the right spine (`id == 2*s - 1`) emits it. An interval whose
  * interior contributor has a root at its upper endpoint is deferred (never
  * refined across a root).
+ *
+ * Sub-tolerance roots (ADR-0003): a branch that survives subdivision down to
+ * the tolerance holds a multiple root, or a cluster the classifier cannot
+ * separate. Such an interval is terminal without refinement: for every
+ * surface whose sign count `cnt >= 2`, its MIDPOINT is emitted once with `cnt`
+ * as multiplicity, highest surface index first (reverse surface order,
+ * matching the last-contributor-wins tie-break). A simple root (`cnt == 1`)
+ * is always isolated and refined before reaching the tolerance. `cnt` is only
+ * an upper bound on the real roots, so a tight cluster of simple real roots
+ * or a near-axis complex conjugate pair is indistinguishable from a genuine
+ * multiple root and collapses to one point with that multiplicity.
  *
  * Emits `If`/`Loop` control flow: call from within the caller's Fn body
  * (invariant 3). The `id/s - 1` interval offsets live in `interval()`.
@@ -125,11 +177,26 @@ export function traverseIntervals(
     }).Else(() => {
       const { a, b, size } = interval(l, u, id);
 
-      // Interval-width early stop. Sub-tolerance intervals are dropped
-      // (accepted resolution limit; an endpoint root needs a full-width
-      // interval to be classified).
+      // Interval-width limit. A branch that survives subdivision down to the
+      // tolerance holds a multiple root (or a sub-tolerance cluster we cannot
+      // separate): the classifier's sign count `cnt` is the root-multiplicity
+      // bound, and the interval is too narrow to refine or to own an endpoint
+      // root. Emit the lower endpoint advanced by one ULP (`nextUp` — the point
+      // strictly inside [a, b] closest to the near edge) once per surface whose
+      // bound is >= 2, highest surface index first, matching the
+      // last-contributor-wins tie-break of the multi-surface dispatch
+      // (ADR-0001/0003). A single (cnt < 2) root is isolated and refined before
+      // it can reach here.
       If(size.lessThan(tolerance), () => {
-        id.assign(next(id));
+        const t = nextUp(a).toVar();
+        const stop = bool(false).toVar();
+        for (let i = K - 1; i >= 0; i--) {
+          const mi = finders[i].classify(a, b).get("cnt") as Node<"uint">;
+          If(mi.greaterThanEqual(uint(2)), () => {
+            stop.assign(stop.or(onRoot(t, uint(i), mi)));
+          });
+        }
+        id.assign(select(stop, uint(0), next(id)));
         Continue();
       });
 

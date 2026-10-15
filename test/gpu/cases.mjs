@@ -351,6 +351,70 @@ export const CASES = [
     ],
   },
   {
+    // Double root at x = 0.3, which is NOT a dyadic subdivision point of the
+    // clip interval [-1, 1]. No child interval ever reaches cnt == 1, so the
+    // DFS descends to the tolerance and emits the lower endpoint + 1 ULP once,
+    // with the sign count (2) as multiplicity (ADR-0003).
+    name: "interior double root (off-dyadic)",
+    src: "(x-0.3)^2",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits 0.3 once with multiplicity 2",
+        firstOnly: false,
+        roots: [{ t: 0.3, tol: 1e-3, surface: 0, mult: 2 }],
+      },
+      {
+        name: "reversed ray keeps the double root",
+        firstOnly: false,
+        dir: [-1, 0, 0],
+        // ray(s) = -s: root at s = -0.3
+        roots: [{ t: -0.3, tol: 1e-3, surface: 0, mult: 2 }],
+      },
+    ],
+  },
+  {
+    // Triple root at x = 0.3 (off-dyadic). The sign count is 3, still >= 2, so
+    // the DFS descends to the tolerance and emits the lower endpoint + 1 ULP
+    // with multiplicity 3 — confirming cnt is the multiplicity, not a parity flag.
+    name: "interior triple root (off-dyadic)",
+    src: "(x-0.3)^3",
+    degree: 3,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits 0.3 once with multiplicity 3",
+        firstOnly: false,
+        roots: [{ t: 0.3, tol: 1e-3, surface: 0, mult: 3 }],
+      },
+    ],
+  },
+  {
+    // Two surfaces with the SAME off-dyadic double root: the sub-tolerance
+    // branch emits once per surface, highest index first (reverse surface
+    // order, matching the last-contributor-wins tie-break).
+    name: "two coincident sub-tolerance roots (reverse surface order)",
+    surfaces: [
+      { src: "(x-0.3)^2", degree: 2 },
+      { src: "(x-0.3)^2", degree: 2 },
+    ],
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "emits surface 1 then surface 0",
+        firstOnly: false,
+        roots: [
+          { t: 0.3, tol: 1e-3, surface: 1, mult: 2 },
+          { t: 0.3, tol: 1e-3, surface: 0, mult: 2 },
+        ],
+      },
+    ],
+  },
+  {
     // Near-tangency endpoint regression: F=(x^2-y^2+z^2)^2 vanishes only on
     // the cone; this ray runs at z=0.02 parallel to x, where
     // g = x^2 + 0.0004 > 0, so F > 0 everywhere and there is NO real root.

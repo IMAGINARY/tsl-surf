@@ -76,10 +76,15 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   interval computes `cnt = Σᵢ classifyᵢ(a,b).cnt` over the K surfaces plus the
   last-positive contributor index. `cnt == 0` prunes the subtree, `cnt > 1`
   subdivides, `cnt == 1` refines the contributing surface.
+- **sub-tolerance root** — a branch that survives subdivision down to the
+  tolerance holds a multiple root (or an inseparable cluster; ADR-0003). Its
+  lower endpoint advanced by one ULP (`nextUp`) is emitted once per surface
+  with sign count `cnt ≥ 2`, as a root of multiplicity `cnt` — no refinement.
+  `cnt` upper-bounds the real roots, so a multiple root and a tight cluster of
+  real / near-axis complex roots are indistinguishable.
 - **contributor** — the last surface index whose per-interval count was
   positive. On `cnt == 1` it unambiguously picks the surface to refine and
-  shade; overlapping/tangent roots at sub-tolerance width resolve in reverse
-  surface order (last contributor wins — accepted v1 limitation).
+  shade; sub-tolerance roots emit highest index first (last contributor wins).
 - **front-to-back order** — falls out of the heap-index DFS: intervals are
   visited near-to-far and the nsign-sum never reorders them, so transparent
   compositing needs no merge or sort step.

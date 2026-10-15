@@ -518,9 +518,15 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `(t, contributor, multiplicity)` (the surface index as a `uint`) to
   `buildSurfaceColorNode`'s `onRoot`, which runs the contributor's shade `Fn`
   and composites inside that branch — see the lighting invariant above.
-  Overlapping/tangent roots at
-  sub-tolerance width resolve in reverse surface order (last contributor
-  wins — accepted v1 limitation).
+  A sub-tolerance interval (width below the tolerance) is terminal without
+  refinement: for every surface whose sign count `cnt ≥ 2` the lower endpoint
+  advanced by one ULP (`nextUp(a)`, the point just inside the interval) is
+  reported once as a root of multiplicity `cnt`, highest surface index first
+  (reverse surface order, matching the last-contributor-wins tie-break;
+  ADR-0003). `cnt` is only an upper bound on the real roots, so a genuine
+  multiple root, a tight cluster of simple real roots and a near-axis complex
+  conjugate pair are indistinguishable — all collapse to that one point with
+  multiplicity `cnt`.
 
   **Endpoint roots (roots exactly on an interval endpoint) come from the
   classifier, not the sign count.** `makeClassifier` (`intersect/nsign.ts`)
@@ -539,11 +545,13 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   its upper endpoint is deferred by descending — never refined across a root.
   The bisector (`intersect/refine.ts`) anchors on the upper endpoint (never
   reads `f` at the lower one) and returns early on an exact midpoint root.
-  `onRoot`'s third argument is the hit's multiplicity (1 for an interior root,
-  the zero-run length for an endpoint root); the app currently composites once
-  and ignores it. All of this is GPU-tested by the `cases.mjs` cases "dyadic
-  endpoint root", "clip-boundary roots", "clip-boundary double root" and
-  "dyadic double root". There is no CPU
+  `onRoot`'s third argument is the hit's multiplicity (1 for a refined simple
+  interior root, the zero-run length for an endpoint root, the sign-count
+  bound for a sub-tolerance multiple/cluster root); the app currently
+  composites once and ignores it. All of this is GPU-tested by the `cases.mjs`
+  cases "dyadic endpoint root", "clip-boundary roots", "clip-boundary double
+  root", "dyadic double root", "interior double root (off-dyadic)" and
+  "interior triple root (off-dyadic)". There is no CPU
   adapter: end-to-end root-finding is
   tested on the GPU (`npm run test:gpu`,
   `test/gpu/` — vite + puppeteer headless Chrome, compute dispatch +

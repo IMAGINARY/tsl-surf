@@ -78,8 +78,11 @@ export interface IntersectOptions {
  * endpoint multiplicities and reported without refinement (see traverse.ts).
  * The sum carries non-contributing surfaces: a surface whose classifier
  * reports 0 on an interval is never re-searched in that subtree.
- * Sub-tolerance overlapping roots resolve in reverse surface order (last
- * contributor wins — accepted v1 limitation).
+ * A sub-tolerance interval (width below the tolerance) is terminal: for every
+ * surface whose sign count `cnt >= 2` the lower endpoint advanced by one ULP
+ * (`nextUp(a)`, the point just inside the interval) is reported once as a root
+ * of multiplicity `cnt`, highest surface index first (reverse surface order,
+ * matching the last-contributor-wins tie-break; ADR-0003).
  *
  * The runtime loops are the DFS interval search and the bisection
  * refinement. Emits `If`/`Loop` control flow: call `intersect` from within
@@ -92,8 +95,9 @@ export interface IntersectOptions {
  * accepted root to `onRoot`. `surfaces[i].desc` must match the interpolation
  * signature the caller classified the surface with. `onRoot(t, contributor,
  * multiplicity)` receives the refined t, the contributing surface's index
- * (`uint`) and the hit's root multiplicity (1 for a refined interior root,
- * `≥ 1` for an endpoint root) — the caller resolves that surface's shade
+ * (`uint`) and the hit's root multiplicity (1 for a refined simple interior
+ * root, the zero-run length for an endpoint root, the sign-count bound for a
+ * sub-tolerance multiple/cluster root) — the caller resolves that surface's shade
  * values, runs the single stock lighting read outside any per-surface
  * dispatch, and composites, returning the stop flag (true ends the traversal,
  * e.g. accumulated opacity saturated).
