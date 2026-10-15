@@ -1151,7 +1151,7 @@ export class BasicRenderer extends RendererBase<BasicRendererEvents> {
           material: this.#material,
           enabled: uniform(true),
           degree: analyzed.degree,
-          nodeType: NodeType.chebyshev,
+          nodeType: NodeType.chebyshevLobatto,
         },
       ],
       params: paramNodes,
