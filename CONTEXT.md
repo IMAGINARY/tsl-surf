@@ -66,13 +66,14 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   degree).
 - **active row** — the currently selected surface in the list. Preset picks and
   the reference-sphere material bind target it.
-- **root finder** — one surface's interval pair `{boundRoots, refine}` passed
-  to `traverseIntervals` (`src/rt/intersect/traverse.ts`): `boundRoots(a,b)`
-  bounds the root count on an interval (the Bernstein sign count,
-  `nsign.ts`), `refine(a,b)` converges a bracketed root (bisection,
-  `refine.ts`, a TSL Fn). All K-unrolled in JS — no dynamic indexing.
+- **root finder** — one surface's interval pair `{classify, refine}` passed
+  to `traverseIntervals` (`src/rt/intersect/traverse.ts`): `classify(a,b)`
+  reports the interior root count and endpoint multiplicities (the Bernstein
+  classifier, `nsign.ts`), `refine(a,b)` converges a bracketed root
+  (bisection, `refine.ts`, a TSL Fn). All K-unrolled in JS — no dynamic
+  indexing.
 - **nsign-sum** — the multi-surface classification (ADR-0001): each DFS
-  interval computes `cnt = Σᵢ boundRootsᵢ(a,b)` over the K surfaces plus the
+  interval computes `cnt = Σᵢ classifyᵢ(a,b).cnt` over the K surfaces plus the
   last-positive contributor index. `cnt == 0` prunes the subtree, `cnt > 1`
   subdivides, `cnt == 1` refines the contributing surface.
 - **contributor** — the last surface index whose per-interval count was
@@ -82,7 +83,7 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
 - **front-to-back order** — falls out of the heap-index DFS: intervals are
   visited near-to-far and the nsign-sum never reorders them, so transparent
   compositing needs no merge or sort step.
-- **per-degree unrolling** — each surface's `boundRoots` is emitted with its
+- **per-degree unrolling** — each surface's `classify` is emitted with its
   own Nᵢ/nodes/B matrix (build-time constants), so surfaces of different
   degrees (including per-surface `approxDegree` fallbacks) sum without
   interaction.

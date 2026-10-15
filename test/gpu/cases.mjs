@@ -350,4 +350,18 @@ export const CASES = [
       },
     ],
   },
+  {
+    // Near-tangency endpoint regression: F=(x^2-y^2+z^2)^2 vanishes only on
+    // the cone; this ray runs at z=0.02 parallel to x, where
+    // g = x^2 + 0.0004 > 0, so F > 0 everywhere and there is NO real root.
+    // A loose endpoint-zero threshold reported the closest-approach point as
+    // a phantom root (fattening the cone apex into a hyperboloid); the exact
+    // endpoint-zero test rejects it.
+    name: "cone apex near-miss (no endpoint phantom)",
+    src: "(x^2-y^2+z^2)^2",
+    degree: 4,
+    origin: [0, 0, 0.02],
+    dir: [1, 0, 0],
+    variants: [{ name: "no roots", firstOnly: false, roots: [] }],
+  },
 ];

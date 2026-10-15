@@ -121,17 +121,6 @@ export function makeSignCounter(
 }
 
 /**
- * Relative threshold for treating a Bernstein coefficient as zero when
- * detecting a root on an interval endpoint: a coefficient counts as zero when
- * `|b_k| <= ENDPOINT_ZERO_EPS * max_j |b_j|`. The test is scale-invariant
- * (invariant under a global rescaling of `f`). f32 carries ~1e-7 relative
- * precision and the endpoint value is reconstructed from the N+1 samples, so
- * some slack is needed. Tuned against the GPU endpoint cases in
- * `test/gpu/cases.mjs` (dyadic roots, clip-boundary roots, tangent roots).
- */
-export const ENDPOINT_ZERO_EPS = 1e-6;
-
-/**
  * The classifier's return type — interior root count plus the endpoint root
  * multiplicities, all `uint`. A named struct rather than a packed vector, so
  * the traversal reads `cnt` / `multA` / `multB` by name (`.get(...)`) instead
@@ -148,8 +137,12 @@ export const ClassifierResult = struct(
  *
  * Returns an inlined TSL `Fn` `(a, b) => ClassifierResult` (a struct), called
  * once per DFS interval per surface:
- * - `cnt`   — sign changes of the interior coefficients, i.e. the
- *   open-interval root count (identical to `makeSignCounter`);
+ * - `cnt`   — sign changes of the interior coefficients (identical to
+ *   `makeSignCounter`): an upper bound on the interior real roots, and the
+ *   root multiplicity for a pure multiple root. At a sub-tolerance interval
+ *   the traversal reads it as the multiplicity bound (ADR-0003); it cannot
+ *   distinguish a multiple root from a tight cluster of real or near-axis
+ *   complex roots;
  * - `multA` — length of the all-zero leading run of the coefficient vector
  *   (`> 0` iff `p(a) = 0`), the root multiplicity at the lower endpoint `a`;
  * - `multB` — length of the all-zero trailing run, the multiplicity at the
@@ -172,22 +165,38 @@ export function makeClassifier(
   return Fn(([a, b]: [TSLNode, TSLNode]): StructNode => {
     const poly = bernsteinCoefficients(f, interp, a, b);
     const cnt = countSignChanges(poly);
-    let scale: TSLNode = poly[0].abs();
-    for (let k = 1; k < poly.length; k++) scale = scale.max(poly[k].abs());
-    const thr = scale.mul(ENDPOINT_ZERO_EPS);
-    const isZero = (z: TSLNode): Node<"uint"> =>
-      select(z.abs().lessThan(thr), uint(1), uint(0));
+    // Endpoint values: for node families that SAMPLE the endpoints the leading/
+    // trailing Bernstein coefficient IS the sampled endpoint value (B row 0 /
+    // row N), i.e. exactly `f(a)`/`f(b)`; other families (chebyshev) reconstruct
+    // it through the cancellation-prone interpolation matrix, so evaluate `f`.
+    const sampledEndpoints =
+      interp.nodes[0] === 0 && interp.nodes[interp.nodes.length - 1] === 1;
+    const aVal = sampledEndpoints ? poly[0] : f(a);
+    const bVal = sampledEndpoints ? poly[poly.length - 1] : f(b);
+    // A root ON an endpoint is invisible to the open-interval sign count; it is
+    // detected by an EXACT zero of the true endpoint value (no epsilon, so a
+    // near-tangency that merely makes `F` small is not mistaken for a root). The
+    // endpoint multiplicity is the run of exactly-zero coefficients from that
+    // end; the counter doubles as the run flag (multA == k iff all coefficients
+    // tested so far were zero, and symmetrically for multB).
+    const isZero = (z: TSLNode): Node<"bool"> => z.equal(float(0.0));
     let multA: Node<"uint"> = uint(0);
-    let prefix: Node<"uint"> = uint(1);
     for (let k = 0; k < poly.length; k++) {
-      prefix = prefix.mul(isZero(poly[k]));
-      multA = multA.add(prefix);
+      const v = k === 0 ? aVal : poly[k];
+      multA = select(
+        multA.equal(uint(k)).and(isZero(v)),
+        multA.add(uint(1)),
+        multA,
+      );
     }
     let multB: Node<"uint"> = uint(0);
-    let suffix: Node<"uint"> = uint(1);
     for (let k = poly.length - 1; k >= 0; k--) {
-      suffix = suffix.mul(isZero(poly[k]));
-      multB = multB.add(suffix);
+      const v = k === poly.length - 1 ? bVal : poly[k];
+      multB = select(
+        multB.equal(uint(poly.length - 1 - k)).and(isZero(v)),
+        multB.add(uint(1)),
+        multB,
+      );
     }
     return ClassifierResult(
       select(enabled, cnt, uint(0)),

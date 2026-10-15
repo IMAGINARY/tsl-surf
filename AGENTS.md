@@ -527,9 +527,10 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   returns a `ClassifierResult` struct (`cnt`, `multA`, `multB`, all `uint`;
   the value-level `enabled` flag is applied per member, since a `select` over
   a struct is not portable): the interior sign count plus the leading and
-  trailing all-zero Bernstein runs (= the endpoint multiplicities, a
-  coefficient counting as zero when `|b_k| ≤ ENDPOINT_ZERO_EPS · max|b_j|`,
-  so the test is scale-invariant). Roots are emitted without refinement: an
+  trailing runs of EXACTLY-zero Bernstein coefficients (= the endpoint
+  multiplicities; the endpoint value is the sampled `b_0`/`b_N` for
+  endpoints-sampling families, else `f(a)`/`f(b)`, so no epsilon is needed).
+  Roots are emitted without refinement: an
   interior dyadic point once, by the first NON-descending interval on the left
   spine, as that point's lower endpoint (a descending interval re-visits the
   same lower edge, so it never emits); the global upper endpoint `u` by the
