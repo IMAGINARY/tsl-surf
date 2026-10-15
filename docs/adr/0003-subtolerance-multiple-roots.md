@@ -13,8 +13,9 @@ general interior case.
 
 ## Decision
 
-The sub-tolerance branch of `traverseIntervals`
-(`src/rt/intersect/traverse.ts`) is terminal without refinement:
+The sub-tolerance handling in `traverseIntervals`
+(`src/rt/intersect/traverse.ts`) short-circuits to emission **only for
+`cnt ≥ 2`**:
 
 - For every surface whose classifier reports `cnt ≥ 2`, the **lower endpoint
   advanced by one ULP** (`nextUp(a)` — the representable float strictly inside
@@ -26,8 +27,13 @@ The sub-tolerance branch of `traverseIntervals`
 - Surfaces are visited **highest index first** (`i` from `K-1` down to `0`),
   matching the last-contributor-wins tie-break of the multi-surface dispatch:
   coincident sub-tolerance roots composite in reverse surface order.
-- A refined simple root (`cnt == 1`) never reaches this path; the gate is
-  `cnt ≥ 2` so a lone simple root is never emitted twice.
+- A `cnt ≤ 1` sub-tolerance interval does **not** short-circuit. It falls
+  through to the normal terminal branch, which emits its endpoint roots and
+  refines an isolated simple root (at a sub-tolerance width the bisector
+  returns the midpoint). This is essential: a parent just above the tolerance
+  can split two roots into two `cnt == 1` children just below it; if those were
+  also short-circuited and only `cnt ≥ 2` emitted, both simple roots would be
+  dropped.
 
 The sign count `cnt` of a pure multiple root equals its multiplicity
 (`(x-c)^2 → cnt = 2`, `(x-c)^3 → cnt = 3`), which is why it doubles as the
@@ -40,10 +46,12 @@ reported multiplicity.
 - **Refine anyway.** Rejected: there is no sign change to bracket a root, so
   bisection has nothing to converge — the near edge of the interval is within
   the tolerance by construction.
-- **Emit only for `cnt ≥ 2` vs any `cnt > 0`.** `cnt ≥ 2` chosen: `cnt == 1`
-  is a root the DFS already isolates and refines, so emitting it here would
-  double count it; and the sub-tolerance point is strictly less accurate
-  than the bisected root.
+- **Short-circuit every sub-tolerance interval, emitting only `cnt ≥ 2`.**
+  Rejected: a simple root (`cnt == 1`) whose interval became sub-tolerance by a
+  sibling-forced subdivision is then never refined, so it is dropped — large
+  regions of a surface with close roots disappear, and the loss grows with the
+  tolerance. Only `cnt ≥ 2` short-circuits; `cnt ≤ 1` falls through to
+  refinement.
 - **Emit once for the winning contributor (highest index) only.** Rejected:
   each surface's surface is a distinct coloured layer, so every contributor
   with a root in the interval must emit.
@@ -63,9 +71,9 @@ reported multiplicity.
   sign-count multiplicity.
   The geometry is a single point regardless; this is the accepted resolution
   limit.
-- **The reported `t` is the lower endpoint + 1 ULP, not a refined root** —
-  within the tolerance of the true root, coarser than a bisected simple root.
-  The app composites once and ignores the multiplicity.
+- **The reported `t` is the lower endpoint + 1 ULP for `cnt ≥ 2`, or the
+  bisector's midpoint for `cnt == 1`** — both within the tolerance of the true
+  root. The app composites once and ignores the multiplicity.
 - **No new runtime loop.** The emission is a JS-unrolled loop over the K
   surfaces inside the existing DFS (AGENTS.md invariants 1–2); classification
   is now also run on the terminal sub-tolerance interval instead of being

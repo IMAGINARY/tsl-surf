@@ -518,12 +518,15 @@ camera)` for on-screen output — the pipeline owns the final quad pass; a
   `(t, contributor, multiplicity)` (the surface index as a `uint`) to
   `buildSurfaceColorNode`'s `onRoot`, which runs the contributor's shade `Fn`
   and composites inside that branch — see the lighting invariant above.
-  A sub-tolerance interval (width below the tolerance) is terminal without
-  refinement: for every surface whose sign count `cnt ≥ 2` the lower endpoint
-  advanced by one ULP (`nextUp(a)`, the point just inside the interval) is
-  reported once as a root of multiplicity `cnt`, highest surface index first
-  (reverse surface order, matching the last-contributor-wins tie-break;
-  ADR-0003). `cnt` is only an upper bound on the real roots, so a genuine
+  A sub-tolerance interval (width below the tolerance) short-circuits to
+  emission only for `cnt ≥ 2`: for every surface whose sign count `cnt ≥ 2` the
+  lower endpoint advanced by one ULP (`nextUp(a)`, the point just inside the
+  interval) is reported once as a root of multiplicity `cnt`, highest surface
+  index first (reverse surface order, matching the last-contributor-wins
+  tie-break; ADR-0003). A `cnt ≤ 1` sub-tolerance interval does NOT
+  short-circuit — it falls through to the terminal/refine path so an isolated
+  simple root is not dropped (refinement at a sub-tolerance width returns the
+  midpoint). `cnt` is only an upper bound on the real roots, so a genuine
   multiple root, a tight cluster of simple real roots and a near-axis complex
   conjugate pair are indistinguishable — all collapse to that one point with
   multiplicity `cnt`.

@@ -77,11 +77,13 @@ Domain vocabulary for tsl-surf. Use these terms in code, docs, and review.
   last-positive contributor index. `cnt == 0` prunes the subtree, `cnt > 1`
   subdivides, `cnt == 1` refines the contributing surface.
 - **sub-tolerance root** — a branch that survives subdivision down to the
-  tolerance holds a multiple root (or an inseparable cluster; ADR-0003). Its
-  lower endpoint advanced by one ULP (`nextUp`) is emitted once per surface
-  with sign count `cnt ≥ 2`, as a root of multiplicity `cnt` — no refinement.
-  `cnt` upper-bounds the real roots, so a multiple root and a tight cluster of
-  real / near-axis complex roots are indistinguishable.
+  tolerance holds a multiple root (or an inseparable cluster; ADR-0003). For
+  `cnt ≥ 2` its lower endpoint advanced by one ULP (`nextUp`) is emitted once
+  per surface, as a root of multiplicity `cnt` — no refinement. A `cnt ≤ 1`
+  sub-tolerance interval instead falls through to the terminal path, so its
+  simple root is refined rather than dropped. `cnt` upper-bounds the real
+  roots, so a multiple root and a tight cluster of real / near-axis complex
+  roots are indistinguishable.
 - **contributor** — the last surface index whose per-interval count was
   positive. On `cnt == 1` it unambiguously picks the surface to refine and
   shade; sub-tolerance roots emit highest index first (last contributor wins).

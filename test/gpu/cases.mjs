@@ -428,4 +428,26 @@ export const CASES = [
     dir: [1, 0, 0],
     variants: [{ name: "no roots", firstOnly: false, roots: [] }],
   },
+  {
+    // Two simple roots centred on a 2^-18 subdivision boundary (0.5 + 2^-17),
+    // so a width-2^-17 parent (just above the 1e-5 tolerance) holds both with
+    // cnt == 2 and splits them into two cnt == 1 children just below the
+    // tolerance. Those must be refined, not dropped (the short-circuit applies
+    // only to cnt >= 2).
+    name: "close simple root pair (not dropped at tolerance)",
+    src: "(x-0.50000762939453125)^2-0.000000000004",
+    degree: 2,
+    origin: [0, 0, 0],
+    dir: [1, 0, 0],
+    variants: [
+      {
+        name: "finds both roots",
+        firstOnly: false,
+        roots: [
+          { t: 0.50000762939453125 - 0.000002, tol: 1e-3 },
+          { t: 0.50000762939453125 + 0.000002, tol: 1e-3 },
+        ],
+      },
+    ],
+  },
 ];

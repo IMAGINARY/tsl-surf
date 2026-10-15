@@ -176,29 +176,7 @@ export function traverseIntervals(
       Break();
     }).Else(() => {
       const { a, b, size } = interval(l, u, id);
-
-      // Interval-width limit. A branch that survives subdivision down to the
-      // tolerance holds a multiple root (or a sub-tolerance cluster we cannot
-      // separate): the classifier's sign count `cnt` is the root-multiplicity
-      // bound, and the interval is too narrow to refine or to own an endpoint
-      // root. Emit the lower endpoint advanced by one ULP (`nextUp` — the point
-      // strictly inside [a, b] closest to the near edge) once per surface whose
-      // bound is >= 2, highest surface index first, matching the
-      // last-contributor-wins tie-break of the multi-surface dispatch
-      // (ADR-0001/0003). A single (cnt < 2) root is isolated and refined before
-      // it can reach here.
-      If(size.lessThan(tolerance), () => {
-        const t = nextUp(a).toVar();
-        const stop = bool(false).toVar();
-        for (let i = K - 1; i >= 0; i--) {
-          const mi = finders[i].classify(a, b).get("cnt") as Node<"uint">;
-          If(mi.greaterThanEqual(uint(2)), () => {
-            stop.assign(stop.or(onRoot(t, uint(i), mi)));
-          });
-        }
-        id.assign(select(stop, uint(0), next(id)));
-        Continue();
-      });
+      const subTol = size.lessThan(tolerance).toVar();
 
       // Rightmost interval at its level iff `id == 2*s - 1` (`s = gets(id)`),
       // i.e. its upper edge is the global search bound `u`. Exact integer
@@ -222,9 +200,11 @@ export function traverseIntervals(
       const hiMult = uint(0).toVar();
       const contribHi = uint(0).toVar();
       let cnt: Node<"uint"> = uint(0);
+      const cis: Node<"uint">[] = [];
       for (let i = 0; i < K; i++) {
         const cls = finders[i].classify(a, b);
         const ci = cls.get("cnt") as Node<"uint">;
+        cis.push(ci);
         const mi = cls.get("multA") as Node<"uint">;
         const mbi = cls.get("multB") as Node<"uint">;
         cnt = cnt.add(ci);
@@ -243,6 +223,30 @@ export function traverseIntervals(
           contribHi.assign(mbi);
         });
       }
+
+      // Sub-tolerance multiple-root/cluster emission (ADR-0003). Only this case
+      // short-circuits the tolerance: a branch that survives subdivision down to
+      // the tolerance with `cnt >= 2` holds a multiple root (or a cluster we
+      // cannot separate). Emit the lower endpoint advanced by one ULP (`nextUp`,
+      // the point just inside [a, b]) once per contributing surface,
+      // multiplicity = its sign count, highest surface index first (reverse
+      // surface order, matching the last-contributor-wins tie-break). A
+      // `cnt <= 1` interval does NOT short-circuit: it falls through to the
+      // terminal branch below, which emits its endpoint roots and refines an
+      // isolated simple root — at a sub-tolerance width the bisector returns the
+      // midpoint — so a simple root whose interval is already narrower than the
+      // tolerance is not dropped.
+      If(subTol.and(cnt.greaterThanEqual(uint(2))), () => {
+        const t = nextUp(a).toVar();
+        const stop = bool(false).toVar();
+        for (let i = K - 1; i >= 0; i--) {
+          If(cis[i].greaterThanEqual(uint(2)), () => {
+            stop.assign(stop.or(onRoot(t, uint(i), cis[i])));
+          });
+        }
+        id.assign(select(stop, uint(0), next(id)));
+        Continue();
+      });
 
       // Refine the isolated (single) interior root and report it. Unrolled
       // dispatch over the K refiners (no dynamic indexing, invariant 2); the
@@ -268,9 +272,12 @@ export function traverseIntervals(
       // contributor has a root at the upper endpoint (defer: never refine a
       // bracket across a root). Otherwise the interval is terminal: emit the
       // endpoint roots it owns, then refine an isolated interior root.
+      // Never descend once sub-tolerance: a cnt <= 1 sub-tolerance interval is
+      // terminal (handled below); a cnt >= 2 one already emitted above.
       const descend = cnt
         .greaterThanEqual(uint(2))
-        .or(cnt.equal(uint(1)).and(contribHi.greaterThan(uint(0))));
+        .or(cnt.equal(uint(1)).and(contribHi.greaterThan(uint(0))))
+        .and(subTol.not());
 
       const stop = bool(false).toVar();
       If(descend, setIdToFirstChild).Else(() => {
