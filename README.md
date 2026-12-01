@@ -168,6 +168,14 @@ module carries doc comments; see `AGENTS.md` for the design invariants.
 
 Developed by [Christian Stussak](http://github.com/porst17) for IMAGINARY gGmbH.
 
+## Funding
+
+This project was made possible through the financial support of the following institutions:
+
+- [Mathematisches Forschungsinstitut Oberwolfach (MFO)](https://www.mfo.de)
+- [Max Planck Institute for Mathematics in the Sciences (MPI MiS)](https://www.mis.mpg.de)
+- [Weierstrass Institute for Applied Analysis and Stochastics (WIAS), Leibniz Institute in Forschungsverbund Berlin e.V](https://www.wias-berlin.de)
+
 ## License
 
 Licensed under the [MIT License](LICENSE).
